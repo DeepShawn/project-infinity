@@ -1,0 +1,10 @@
+[package]
+name = "inf-core"
+description = "Platform-neutral foundations: deterministic maths, noise, codecs, saves, clocks, jobs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+libm.workspace = true

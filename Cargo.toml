@@ -1,0 +1,63 @@
+# PROJECT ∞ — one engine, many worlds.
+[workspace]
+resolver = "3"
+members = [
+  "engine/core",
+  # "engine/physics",
+  # "engine/dimension",
+  "engine/spacetime",
+  # "engine/universe",
+  # "engine/life",
+  # "engine/scripting",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "MIT"
+repository = "https://github.com/DeepShawn/project-infinity"
+
+[workspace.dependencies]
+inf-core = { path = "engine/core" }
+inf-physics = { path = "engine/physics" }
+inf-dimension = { path = "engine/dimension" }
+inf-spacetime = { path = "engine/spacetime" }
+inf-universe = { path = "engine/universe" }
+inf-life = { path = "engine/life" }
+inf-script = { path = "engine/scripting" }
+inf-audio = { path = "engine/audio" }
+inf-renderer = { path = "engine/renderer" }
+inf-game = { path = "game" }
+libm = "0.2"
+bytemuck = { version = "1", features = ["derive"] }
+log = "0.4"
+
+# Simulation code must stay deterministic: no fast-math flags anywhere, and every
+# transcendental goes through `libm` (see docs/architecture/determinism.md).
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# The web build favours size, except for the crates whose loops dominate a frame.
+[profile.web]
+inherits = "release"
+opt-level = "s"
+[profile.web.package.inf-physics]
+opt-level = 3
+[profile.web.package.inf-spacetime]
+opt-level = 3
+[profile.web.package.inf-dimension]
+opt-level = 3
+[profile.web.package.inf-universe]
+opt-level = 3
+[profile.web.package.inf-life]
+opt-level = 3

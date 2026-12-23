@@ -1,0 +1,10 @@
+[package]
+name = "inf-spacetime"
+description = "Topology (gates between spaces, scales and timelines) and time (snapshots, logs, branches)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+inf-core.workspace = true
