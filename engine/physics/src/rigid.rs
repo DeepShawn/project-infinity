@@ -540,7 +540,9 @@ fn ray_box(o: V4, d: V4, c: V4, h: V4, r: &M4) -> Option<(f64, V4)> {
     (t0 <= t1 && t0 > 0.0).then_some((t0, n))
 }
 /// Follows a ray through solids, bodies and gates, for up to `max` metres.
-pub fn raycast(ar: &Arena, bodies: &[Rigid], mut space: SpaceId, mut o: V4, dir: V4, max: f64, skip: Option<u16>) -> Option<Hit> {
+pub fn raycast(ar: &Arena, bodies: &[Rigid], space: SpaceId, o: V4, dir: V4, max: f64, skip: Option<u16>) -> Option<Hit> { trace(ar, bodies, space, o, dir, max, skip, |_, _, _| {}) }
+/// The same, reporting every straight piece of the path.
+pub fn trace(ar: &Arena, bodies: &[Rigid], mut space: SpaceId, mut o: V4, dir: V4, max: f64, skip: Option<u16>, mut leg: impl FnMut(SpaceId, V4, V4)) -> Option<Hit> {
     let (mut d, mut left, mut map, mut gone, mut gates) = (dir.norm(), max, Sim4::ID, 0.0, 0);
     loop {
         let cross = ar.net.first_crossing(space, o, o + d * left);
@@ -555,6 +557,7 @@ pub fn raycast(ar: &Arena, bodies: &[Rigid], mut space: SpaceId, mut o: V4, dir:
                 Shape::Ball(r) => { let q = b.pos - o; let t = q.dot(d); let e = r * r - (q.len2() - t * t); (e >= 0.0 && t - e.sqrt() > 0.0).then(|| { let t = t - e.sqrt(); (t, (o + d * t - b.pos).norm()) }) }
             }, What::Body(b.id));
         }
+        leg(space, o, o + d * hit.map_or(lim, |h| h.0));
         if let Some((t, normal, what)) = hit { return Some(Hit { what, space, point: o + d * t, normal, dist: gone + t / map.s, map, gates }) }
         let c = cross?;
         gates += 1;

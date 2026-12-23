@@ -69,6 +69,15 @@ impl<W: World> Timeline<W> {
         t.snapshot();
         t
     }
+    /// Puts a history back together from its first state, every input since, and the last state.
+    pub fn resume(first: W, inputs: impl IntoIterator<Item = W::Input>, now: W, every: u32, budget: usize) -> Self {
+        let mut t = Self::new(first, every, budget);
+        for i in inputs { t.log.push(i) }
+        t.now = now;
+        t.tick = t.log.end;
+        if t.tick > 0 { t.snapshot() }
+        t
+    }
     pub fn start(&self) -> u64 { self.log.start }
     /// The last tick that has been lived through; later than `tick` while looking back.
     pub fn end(&self) -> u64 { self.log.end }

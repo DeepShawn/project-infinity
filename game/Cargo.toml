@@ -1,0 +1,19 @@
+[package]
+name = "inf-game"
+description = "The game: worlds, puzzles, laws, stories. Knows nothing about operating systems."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+inf-core.workspace = true
+inf-physics.workspace = true
+inf-dimension.workspace = true
+inf-spacetime.workspace = true
+inf-universe.workspace = true
+inf-renderer.workspace = true
+log.workspace = true
+
+[lints]
+workspace = true

@@ -93,7 +93,7 @@ macro_rules! prim { ($($t:ty, $e:ident, $d:ident, $as:ty);+) => { $(impl Codec f
     fn enc(&self, w: &mut Writer) { w.$e(*self as $as) }
     fn dec(r: &mut Reader) -> R<Self> { <$t>::try_from(r.$d()?).map_err(|_| DecodeError::BadValue(stringify!($t))) }
 })+ } }
-prim!(u8, uint, uint, u64; u16, uint, uint, u64; u32, uint, uint, u64; u64, uint, uint, u64; i16, int, int, i64; i32, int, int, i64; i64, int, int, i64);
+prim!(u8, uint, uint, u64; i8, int, int, i64; u16, uint, uint, u64; u32, uint, uint, u64; u64, uint, uint, u64; i16, int, int, i64; i32, int, int, i64; i64, int, int, i64);
 impl Codec for usize { fn enc(&self, w: &mut Writer) { w.uint(*self as u64) } fn dec(r: &mut Reader) -> R<Self> { Ok(r.uint()? as usize) } }
 impl Codec for bool { fn enc(&self, w: &mut Writer) { w.bool(*self) } fn dec(r: &mut Reader) -> R<Self> { r.bool() } }
 impl Codec for f32 { fn enc(&self, w: &mut Writer) { w.f32(*self) } fn dec(r: &mut Reader) -> R<Self> { r.f32() } }

@@ -1,0 +1,145 @@
+//! One visit to a chamber: its history, and travelling in it.
+
+use crate::{chamber::*, level::*};
+use inf_core::{Codec, DecodeError, Reader, Writer, save::{Kind, Save}};
+use inf_physics::rigid::Rigid;
+use inf_spacetime::{Timeline, World, time::Log};
+use std::sync::Arc;
+
+/// Someone who has stepped out of time and watches it from outside.
+#[derive(Clone)]
+pub struct Outside { /** The moment that was left. */ pub from: u64, pub actor: Actor, pub cargo: Option<(Rigid, Tag)>, branch: Option<Arc<Branch>> }
+
+pub struct Session {
+    pub tl: Timeline<Chamber>,
+    pub outside: Option<Outside>,
+    /// The tick before the present one, for drawing between ticks.
+    pub before: Option<Chamber>,
+    /// Most lives that may exist side by side.
+    pub most: usize,
+}
+const EVERY: u32 = 45;
+const BUDGET: usize = 6 << 20;
+
+impl Session {
+    pub fn new(level: Level) -> Session { Session { tl: Timeline::new(Chamber::new(Arc::new(level)), EVERY, BUDGET), outside: None, before: None, most: 9 } }
+    pub fn now(&self) -> &Chamber { &self.tl.now }
+    pub fn level(&self) -> &Level { &self.tl.now.level }
+    /// The one through whose eyes the room is seen.
+    pub fn me(&self) -> Option<&Actor> { self.outside.as_ref().map(|o| &o.actor).or_else(|| self.tl.now.me()) }
+    pub fn step(&mut self, i: Input) {
+        self.outside = None;
+        self.before = Some(self.tl.now.clone());
+        self.tl.step(i);
+    }
+    /// Steps out of time.
+    pub fn leave(&mut self, fork: bool) -> bool {
+        if self.outside.is_some() { return true }
+        let c = &self.tl.now;
+        if c.level.powers & power::REWIND == 0 || c.lives.len() >= self.most { return false }
+        let Some(a) = c.me().cloned() else { return false };
+        let cargo = a.held.filter(|_| c.level.powers & power::CARRY != 0).and_then(|h| c.bodies.iter().position(|b| b.id == h)).map(|k| (c.bodies[k].clone(), c.tags[k]));
+        let branch = (fork && c.level.powers & power::FORK != 0).then(|| Arc::new(c.branch(c.sheet_of(a.space))));
+        self.outside = Some(Outside { from: self.tl.tick, actor: a, cargo, branch });
+        self.before = None;
+        true
+    }
+    /// Looks at another moment without changing anything.
+    pub fn watch(&mut self, t: u64) {
+        let Some(o) = &self.outside else { return };
+        let t = t.min(o.from);
+        let lives = self.tl.now.lives.clone();
+        self.tl.seek(t);
+        self.tl.now.lives = lives;
+        self.tl.now.events.clear();
+    }
+    /// Returns to the moment that was left.
+    pub fn give_up(&mut self) {
+        let Some(o) = &self.outside else { return };
+        let t = o.from;
+        self.watch(t);
+        self.outside = None;
+        self.tl.settle();
+    }
+    /// Steps back into time at the moment being watched. Who one was goes on as an echo.
+    pub fn arrive(&mut self) -> bool {
+        let Some(o) = self.outside.take() else { return false };
+        let t = self.tl.tick;
+        if t >= o.from { return false }
+        let id = o.actor.life as usize;
+        let mut lives = (*self.tl.now.lives).clone();
+        let start = lives[id].start;
+        let mut log = Log::new(start);
+        for i in self.tl.track(start..o.from) { log.push(i) }
+        lives[id].track = Some(Arc::new(log));
+        lives[id].took = o.cargo.is_some();
+        let mut actor = Actor { held: None, thread: None, ..o.actor };
+        let n = self.tl.now.places() as u16;
+        let shift = if o.branch.is_some() { actor.space / n * n } else { 0 };
+        actor.space -= shift;
+        let cargo = o.cargo.map(|(b, tag)| (Rigid { space: b.space - (b.space / n * n).min(shift), ..b }, Tag { debt: Some(id as u32), ..tag }));
+        lives.push(Life { start: t, actor, cargo, branch: o.branch, track: None, took: false });
+        self.tl.settle();
+        self.tl.now.lives = Arc::new(lives);
+        true
+    }
+    /// Seconds one can go back.
+    pub fn depth(&self) -> f64 { self.tl.tick as f64 * DT }
+
+    // ---- keeping a visit ---------------------------------------------------------------------------
+
+    /// Everything needed to go on later: the level, all lives, and the present.
+    pub fn store(&self) -> Save {
+        let c = &self.tl.now;
+        let mut s = Save::new(Kind::Replay);
+        s.put(b"LEVL", &*c.level);
+        let mut w = Writer::new();
+        w.uint(c.lives.len() as u64);
+        for l in c.lives.iter() {
+            l.start.enc(&mut w);
+            l.actor.enc(&mut w);
+            l.cargo.enc(&mut w);
+            l.branch.as_deref().cloned().enc(&mut w);
+            l.took.enc(&mut w);
+            w.bool(l.track.is_some());
+            let t = match &l.track { Some(t) => (**t).clone(), None => { let mut g = Log::new(l.start); for i in self.tl.track(l.start..self.tl.tick) { g.push(i) } g } };
+            let r = t.range();
+            w.uint(r.end);
+            w.uint(t.runs() as u64);
+            let mut k = r.start;
+            while k < r.end { let x = t.at(k).unwrap(); let mut n = 1; while k + n < r.end && t.at(k + n) == Some(x) { n += 1 } w.uint(n); x.enc(&mut w); k += n }
+        }
+        s.chunks.push((inf_core::save::tag(b"LIVE"), w.buf));
+        let mut w = Writer::new();
+        c.save(&mut w);
+        s.chunks.push((inf_core::save::tag(b"NOW_"), w.buf));
+        s
+    }
+    pub fn restore(s: &Save) -> Result<Session, DecodeError> {
+        let bad = |m| DecodeError::BadValue(m);
+        let level: Level = s.get(b"LEVL")?.ok_or(bad("关卡"))?;
+        if let Some(f) = level.fault() { return Err(bad(f)) }
+        let mut first = Chamber::new(Arc::new(level));
+        let mut r = Reader::new(s.raw(b"LIVE").ok_or(bad("经历"))?);
+        let n = r.len(8)?;
+        let mut lives = vec![];
+        let mut last = Log::new(0);
+        for _ in 0..n {
+            let (start, actor, cargo) = (u64::dec(&mut r)?, Actor::dec(&mut r)?, Option::<(Rigid, Tag)>::dec(&mut r)?);
+            let (branch, took, over, end, runs) = (Option::<Branch>::dec(&mut r)?.map(Arc::new), r.bool()?, r.bool()?, r.uint()?, r.len(4)?);
+            if end < start || end - start > 60 * 60 * 60 * 12 { return Err(bad("时刻")) }
+            let mut t = Log::new(start);
+            for _ in 0..runs { let k = r.uint()?; let x = Input::dec(&mut r)?; if t.range().end + k > end { return Err(bad("时刻")) } for _ in 0..k { t.push(x.clone()) } }
+            if t.range().end != end { return Err(bad("时刻")) }
+            if !over { last = t.clone() }
+            lives.push(Life { start, actor, cargo, branch, track: over.then(|| Arc::new(t)), took });
+        }
+        first.lives = Arc::new(lives);
+        let now = first.load(&mut Reader::new(s.raw(b"NOW_").ok_or(bad("现在"))?))?;
+        let r = last.range();
+        if r.end != now.tick { return Err(bad("时刻")) }
+        let inputs = (0..r.start).map(|_| Input::default()).chain(r.map(|t| last.at(t).unwrap().clone()));
+        let tl = Timeline::resume(first, inputs, now, EVERY, BUDGET);
+        Ok(Session { tl, outside: None, before: None, most: 9 })
+    }
+}

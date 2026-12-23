@@ -376,6 +376,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "inf-game"
+version = "0.1.0"
+dependencies = [
+ "inf-core",
+ "inf-dimension",
+ "inf-physics",
+ "inf-renderer",
+ "inf-spacetime",
+ "inf-universe",
+ "log",
+]
+
+[[package]]
 name = "inf-physics"
 version = "0.1.0"
 dependencies = [
