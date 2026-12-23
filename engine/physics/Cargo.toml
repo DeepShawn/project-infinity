@@ -1,0 +1,11 @@
+[package]
+name = "inf-physics"
+description = "Gravity for any number of bodies in any dimension, short-range swarms, and 4D rigid bodies."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+inf-core.workspace = true
+inf-spacetime.workspace = true

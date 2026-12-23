@@ -10,6 +10,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "inf-dimension"
+version = "0.1.0"
+dependencies = [
+ "inf-core",
+]
+
+[[package]]
+name = "inf-physics"
+version = "0.1.0"
+dependencies = [
+ "inf-core",
+ "inf-spacetime",
+]
+
+[[package]]
 name = "inf-spacetime"
 version = "0.1.0"
 dependencies = [
