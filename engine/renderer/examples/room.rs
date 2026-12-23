@@ -1,7 +1,7 @@
 //! Draws a test room to a PNG: `cargo run -p inf-renderer --example room -- out.png [w h] [view]`.
 use inf_core::{Biv4, M4, Rot4, Sim4, V4, v3, v4};
 use inf_dimension::polytope::Kind;
-use inf_renderer::{Align, Frame, Gpu, Look, Quality, Renderer, Scene, chamber::*};
+use inf_renderer::{Align, Frame, Gpu, Look, Quality, Renderer, Layer, chamber::*};
 use inf_spacetime::{Gate, GateNet};
 
 fn main() {
@@ -69,7 +69,7 @@ fn main() {
         ui.para(gpu, text, uw * 0.5, 84.0, uw - 60.0, 13.0, 1.7, "门的另一边比墙更厚。你可以走进去，也可以把它折起来。", Align::Center, [1.0, 1.0, 1.0, 0.7]);
         let room = Room { moods: &moods, up: &up, fixed: &fixed, rev: 1, moving: &moving, cells: &cells, gates: &gates, lamps: &[], beams: &[Beam { space: 0, a: v4(-4.0, 1.2, -9.0, 0.0), b: v4(4.0, 1.2, -9.0, 0.0), width: 0.02, color: [1.0, 0.25, 0.12, 1.0] }], motes: &[], figures: &figures, eye, time: 1.0 + i as f32, hint: if tilt > 0.0 { 1.0 } else { 0.0 } };
         let look = Look { ao: 0.9, tan: eye.tan.map(|v| v as f32), ..Look::default() };
-        r.render_to(&Frame { scene: Scene::Room(room), look, mirror: false }, &v);
+        r.render_to(&Frame { layers: &[Layer::Room(room, false)], look, mirror: false }, &v);
     }
     let px = r.gpu.read(&tex);
     println!("three frames {:?}, spaces {:?}", t0.elapsed(), r.room_stats());

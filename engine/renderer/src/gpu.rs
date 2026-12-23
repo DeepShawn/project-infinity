@@ -74,8 +74,10 @@ impl Gpu {
         self.config.height = h;
         if let Some(s) = &self.surface { s.configure(&self.device, &self.config) }
     }
-    pub fn module(&self, name: &str, src: &str) -> ShaderModule {
-        let full = [include_str!("../../../shaders/common.wgsl"), src].concat();
+    pub fn module(&self, name: &str, src: &str) -> ShaderModule { self.modules(name, &[src]) }
+    /// A shader made of several files; the common part always comes first.
+    pub fn modules(&self, name: &str, src: &[&str]) -> ShaderModule {
+        let full = [include_str!("../../../shaders/common.wgsl"), &src.concat()].concat();
         self.device.create_shader_module(ShaderModuleDescriptor { label: Some(name), source: ShaderSource::Wgsl(full.into()) })
     }
     pub fn target(&self, name: &str, w: u32, h: u32, format: TextureFormat, samples: u32, usage: TextureUsages) -> TextureView {
@@ -93,6 +95,15 @@ impl Gpu {
         if !data.is_empty() { self.queue.write_buffer(&b, 0, &pad(data)) }
         b
     }
+}
+/// `v / 65536` as an IEEE half float.
+fn half(v: u32) -> u16 {
+    if v == 0 { return 0 }
+    let e = 31 - v.leading_zeros() as i32;
+    let exp = e - 16 + 15;
+    if exp <= 0 { return 0 }
+    let mant = if e >= 10 { (v >> (e - 10)) & 0x3ff } else { (v << (10 - e)) & 0x3ff };
+    (exp as u16) << 10 | mant as u16
 }
 fn pad(d: &[u8]) -> std::borrow::Cow<'_, [u8]> { if d.len().is_multiple_of(4) { d.into() } else { let mut v = d.to_vec(); v.resize(d.len().next_multiple_of(4), 0); v.into() } }
 
@@ -146,14 +157,15 @@ impl Shared {
             tex(6, TextureViewDimension::D2Array, TextureSampleType::Depth), smp(7, SamplerBindingType::Comparison), tex(8, TextureViewDimension::D2, f), tex(9, TextureViewDimension::D2, f),
         ] });
         let pipes = d.create_pipeline_layout(&PipelineLayoutDescriptor { label: Some("shared"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
-        let s = |a, m, c| d.create_sampler(&SamplerDescriptor { address_mode_u: a, address_mode_v: a, address_mode_w: a, mag_filter: m, min_filter: m, compare: c, ..Default::default() });
+        let s = |a, m, c: Option<CompareFunction>| d.create_sampler(&SamplerDescriptor { address_mode_u: a, address_mode_v: a, address_mode_w: a, mag_filter: m, min_filter: m, mipmap_filter: if c.is_some() { MipmapFilterMode::Nearest } else { MipmapFilterMode::Linear }, compare: c, ..Default::default() });
         let (linear, clamp, compare) = (s(AddressMode::Repeat, FilterMode::Linear, None), s(AddressMode::ClampToEdge, FilterMode::Linear, None), s(AddressMode::ClampToEdge, FilterMode::Linear, Some(CompareFunction::LessEqual)));
         // Four independent layers of random bytes, tiling every 64 texels.
         let n = 64u32;
-        let noise = g.texture("noise", (n, n, n), TextureDimension::D3, TextureFormat::Rgba8Unorm, TextureUsages::COPY_DST);
+        // Half floats, because eight bits show steps wherever noise is magnified.
+        let noise = g.texture("noise", (n, n, n), TextureDimension::D3, TextureFormat::Rgba16Float, TextureUsages::COPY_DST);
         let mut r = inf_core::Rng::new(0x0153);
-        let bytes: Vec<u8> = (0..n * n * n).flat_map(|_| r.next_u32().to_le_bytes()).collect();
-        g.upload(&noise, (0, 0, 0), (n, n, n), 4, &bytes);
+        let bytes: Vec<u8> = (0..n * n * n * 2).flat_map(|_| { let v = r.next_u32(); let (a, b) = (half(v & 0xffff), half(v >> 16)); [a as u8, (a >> 8) as u8, b as u8, (b >> 8) as u8] }).collect();
+        g.upload(&noise, (0, 0, 0), (n, n, n), 8, &bytes);
         let one = |name, layers, format, dim: TextureViewDimension, usage| {
             let t = g.texture(name, (1, 1, layers), TextureDimension::D2, format, usage);
             if format == TextureFormat::Rgba8Unorm { g.upload(&t, (0, 0, 0), (1, 1, layers), 4, &vec![0u8; 4 * layers as usize]) }
@@ -189,6 +201,11 @@ impl Shared {
     /// The shared set with other pictures in the `screen` and `life` slots.
     pub fn custom(&self, g: &Gpu, screen: &TextureView, life: &TextureView) -> BindGroup {
         let v = Views { screen: screen.clone(), life: life.clone(), ..self.blank.clone() };
+        Self::bind(g, &self.layout, self.uni.buf(), &v, &self.linear, &self.clamp, &self.compare)
+    }
+    /// The full shared set with another picture in the `screen` slot.
+    pub fn with_screen(&self, g: &Gpu, screen: &TextureView) -> BindGroup {
+        let v = Views { screen: screen.clone(), ..self.views.clone() };
         Self::bind(g, &self.layout, self.uni.buf(), &v, &self.linear, &self.clamp, &self.compare)
     }
     pub fn uniform<T: Pod>(&mut self, v: &T) -> u32 { debug_assert!(size_of::<T>() as u64 <= WINDOW); self.uni.push(std::slice::from_ref(v)) }

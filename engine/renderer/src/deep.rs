@@ -1,0 +1,121 @@
+//! Cosmic webs and galaxies: a few buffers that never change, moved by formulas on the GPU.
+
+use crate::gpu::*;
+use bytemuck::{Pod, Zeroable};
+use inf_core::V3;
+use inf_universe::{galaxy::{Galaxy, Mote}, web::{Parcel, Web}};
+use std::collections::HashMap;
+use wgpu::*;
+
+/// A camera in open space. Positions are f64 in the layer's own unit of length.
+#[derive(Clone, Copy, Debug)]
+pub struct Camera { pub eye: V3, /** Right, up, back. */ pub axes: [V3; 3], pub tan: [f64; 2], pub time: f32 }
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub struct Cam { pub right: [f32; 4], pub top: [f32; 4], pub back: [f32; 4], pub eye: [f32; 4], pub size: [f32; 4] }
+impl Camera {
+    /// `near` and `far` shape the depth curve; nothing is clipped at either end.
+    pub fn gpu(&self, size: (u32, u32), fade: f32, near: f64, far: f64) -> Cam {
+        let f = |v: V3, w: f32| [v.x as f32, v.y as f32, v.z as f32, w];
+        let k = 1.0 / near;
+        Cam { right: f(self.axes[0], self.tan[0] as f32), top: f(self.axes[1], self.tan[1] as f32), back: f(self.axes[2], self.time), eye: f(self.eye, fade), size: [size.0 as f32, size.1 as f32, k as f32, (1.0 / inf_core::m::log2(far * k + 1.0)) as f32] }
+    }
+}
+
+/// A universe seen as a ball of glass, in units of its radius.
+#[derive(Clone, Copy, Debug)]
+pub struct WebView { pub key: u64, pub cam: Camera, pub fade: f32, /** Growth factor: 0 at the beginning, 1 today. */ pub growth: f32, pub hue: f32, pub bright: f32, pub glass: bool }
+/// A galaxy in units of its radius.
+#[derive(Clone, Copy, Debug)]
+pub struct GalaxyView { pub key: u64, pub cam: Camera, pub fade: f32, pub time: f64, pub bright: f32 }
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct U { c: Cam, a: [f32; 4], b: [f32; 4], d: [f32; 4], e: [f32; 4] }
+static TWO: [VertexAttribute; 2] = vertex_attr_array![0 => Float32x4, 1 => Float32x4];
+
+struct WebBuf { buf: Buffer, n: u32 }
+struct GalBuf { buf: Buffer, n: [usize; 3], g: Galaxy }
+struct Pipes { web: RenderPipeline, star: RenderPipeline, cloud: RenderPipeline, dust: RenderPipeline, glass: RenderPipeline, samples: u32 }
+pub struct Deep { module: Option<ShaderModule>, pipes: Vec<Pipes>, webs: HashMap<u64, WebBuf>, gals: HashMap<u64, GalBuf> }
+/// What to draw this frame, after its uniforms were written.
+pub enum Ready { Web(u64, u32, bool), Galaxy(u64, u32) }
+
+impl Deep {
+    pub fn new() -> Deep { Deep { module: None, pipes: vec![], webs: HashMap::new(), gals: HashMap::new() } }
+    pub fn has_web(&self, key: u64) -> bool { self.webs.contains_key(&key) }
+    pub fn has_galaxy(&self, key: u64) -> bool { self.gals.contains_key(&key) }
+    pub fn add_web(&mut self, g: &Gpu, key: u64, w: &Web) {
+        if self.webs.len() > 2 { self.webs.clear() }
+        debug_assert_eq!(size_of::<Parcel>(), 32);
+        self.webs.insert(key, WebBuf { buf: g.buffer("web", bytemuck::cast_slice(&w.parcels), BufferUsages::VERTEX), n: w.parcels.len() as u32 });
+    }
+    pub fn add_galaxy(&mut self, g: &Gpu, key: u64, gal: &Galaxy, stars: usize) {
+        if self.gals.len() > 3 { self.gals.clear() }
+        let (v, n) = gal.motes(stars);
+        self.gals.insert(key, GalBuf { buf: g.buffer("galaxy", bytemuck::cast_slice::<Mote, u8>(&v), BufferUsages::VERTEX), n, g: gal.clone() });
+    }
+    fn pipes(&mut self, g: &Gpu, s: &Shared, samples: u32) {
+        if self.pipes.iter().any(|p| p.samples == samples) { return }
+        let m = self.module.get_or_insert_with(|| g.module("deep", include_str!("../../../shaders/deep.wgsl")));
+        let b = [vertex(&TWO, 32, true)];
+        let on = |name, vs, fs, blend| Pipe { buffers: &b, format: Some(g.caps.hdr), samples, blend, depth: Some((false, CompareFunction::Always)), strip: true, ..Pipe::new(name, m, vs, fs) }.build(g, s);
+        self.pipes.push(Pipes {
+            web: on("web", "vs_web", "fs_soft", Blend::Add), star: on("stars", "vs_star", "fs_soft", Blend::Add), cloud: on("clouds", "vs_cloud", "fs_cloud", Blend::Add), dust: on("dust", "vs_dust", "fs_dust", Blend::Multiply),
+            glass: Pipe { format: Some(g.caps.hdr), samples, blend: Blend::Add, depth: Some((false, CompareFunction::Always)), ..Pipe::new("glass", m, "vs_glass", "fs_glass") }.build(g, s), samples,
+        });
+    }
+    pub fn prepare_web(&mut self, g: &Gpu, s: &mut Shared, v: &WebView, size: (u32, u32), samples: u32) -> Option<Ready> {
+        self.pipes(g, s, samples);
+        let b = self.webs.get(&v.key)?;
+        // The same light spread over more parcels.
+        let share = 90_000.0 / b.n as f32;
+        let u = U { c: v.cam.gpu(size, v.fade, 1e-3, 100.0), a: [v.growth, 0.0052 * share.powf(0.33), v.bright * share.powf(0.8), v.hue], b: [1.06, 0.0, 0.0, 0.0], d: [0.0; 4], e: [0.0; 4] };
+        Some(Ready::Web(v.key, s.uniform(&u), v.glass))
+    }
+    pub fn prepare_galaxy(&mut self, g: &Gpu, s: &mut Shared, v: &GalaxyView, size: (u32, u32), samples: u32) -> Option<Ready> {
+        self.pipes(g, s, samples);
+        let b = self.gals.get(&v.key)?;
+        // The disc's own axes: its spin is `tilt`.
+        let y = b.g.tilt;
+        let x = y.any_perp();
+        let z = x.cross(y);
+        let f = |v: V3| [v.x as f32, v.y as f32, v.z as f32, 0.0];
+        let share = 60_000.0 / b.n[0] as f32;
+        // `turn(a)` is linear beyond an inner radius; the shader needs its slope and that radius.
+        let inner = if b.g.turn(0.3) == 0.0 { 0.32 } else { 0.0 };
+        let slope = (b.g.turn(1.0) - b.g.turn(0.5)) / 0.5;
+        let u = U { c: v.cam.gpu(size, v.fade, 1e-4, 100.0), a: [(v.time % 4000.0) as f32, slope as f32, inner, v.bright * share], b: f(x), d: f(y), e: f(z) };
+        Some(Ready::Galaxy(v.key, s.uniform(&u)))
+    }
+    pub fn draw(&self, s: &Shared, p: &mut RenderPass, r: &Ready, samples: u32) { self.draw_on(s, &s.main, p, r, samples) }
+    /// Draws with a given bind group: a pass that paints the sky must not have the sky bound.
+    pub fn draw_on(&self, s: &Shared, bind: &BindGroup, p: &mut RenderPass, r: &Ready, samples: u32) {
+        let _ = s;
+        let Some(pp) = self.pipes.iter().find(|p| p.samples == samples) else { return };
+        match r {
+            Ready::Web(k, off, glass) => {
+                let b = &self.webs[k];
+                p.set_bind_group(0, bind, &[*off]);
+                p.set_pipeline(&pp.web);
+                p.set_vertex_buffer(0, b.buf.slice(..));
+                p.draw(0..4, 0..b.n);
+                if *glass { p.set_pipeline(&pp.glass); p.draw(0..3, 0..1) }
+            }
+            Ready::Galaxy(k, off) => {
+                let b = &self.gals[k];
+                p.set_bind_group(0, bind, &[*off]);
+                p.set_vertex_buffer(0, b.buf.slice(..));
+                let (a, c, d) = (b.n[0] as u32, (b.n[0] + b.n[1]) as u32, (b.n[0] + b.n[1] + b.n[2]) as u32);
+                p.set_pipeline(&pp.cloud);
+                p.draw(0..4, a..c);
+                p.set_pipeline(&pp.star);
+                p.draw(0..4, 0..a);
+                if d > c { p.set_pipeline(&pp.dust); p.draw(0..4, c..d) }
+            }
+        }
+    }
+}
+impl Default for Deep { fn default() -> Self { Deep::new() } }
+/// Direction and position helpers for a galaxy's disc: where `Galaxy::place` ends up in the frame the shader uses.
+pub fn in_disc(g: &Galaxy, p: V3) -> V3 { let y = g.tilt; let x = y.any_perp(); let z = x.cross(y); x * p.x + y * p.y + z * p.z }

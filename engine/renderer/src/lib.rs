@@ -4,8 +4,12 @@
 //! affordable. The game's rules never read anything back from here.
 
 pub mod chamber;
+pub mod deep;
 pub mod gpu;
+pub mod land;
+pub mod micro;
 pub mod post;
+pub mod space;
 pub mod text;
 pub mod ui;
 
@@ -32,12 +36,16 @@ impl Quality {
     pub const EXTREME: Quality = Quality { pixels: 4096, scale: 1.0, msaa: true, ao: true, bloom: true, smooth: true, shadow: 4096, depth: 12, views: 40, detail: 1.6 };
 }
 
-pub enum Scene<'a> { Empty, Room(chamber::Room<'a>) }
-pub struct Frame<'a> { pub scene: Scene<'a>, pub look: Look, /** Whether anything in the picture shows the picture. */ pub mirror: bool }
+/// One scale of the world. A frame is a stack of them, the largest scale first; each is placed in
+/// its own unit of length, so no coordinate ever has to span more than a few powers of ten.
+pub enum Layer<'a> { Web(deep::WebView), Galaxy(deep::GalaxyView), Space(space::SpaceView<'a>), Land(land::LandView<'a>), Crystal(micro::CrystalView), Beads(micro::BeadView<'a>), Cloud(micro::CloudView), /** Rooms; `true` keeps what was drawn before as their sky. */ Room(chamber::Room<'a>, bool) }
+pub struct Frame<'a> { pub layers: &'a [Layer<'a>], pub look: Look, /** Whether anything in the picture shows the picture. */ pub mirror: bool }
+enum Ready { Deep(deep::Ready), Space(space::Ready), Land(land::Ready), Micro(micro::Ready), Room }
 
 pub struct Renderer {
     pub gpu: Gpu, pub shared: gpu::Shared, pub text: text::Text, pub ui: Ui,
     post: Post, ui_pass: ui::UiPass, chamber: chamber::Chamber,
+    pub deep: deep::Deep, pub space: space::Space, pub land: land::Land, micro: micro::Micro,
     targets: Targets, quality: Quality, epoch: u64,
 }
 impl Renderer {
@@ -45,7 +53,7 @@ impl Renderer {
         let shared = gpu::Shared::new(&gpu);
         let text = text::Text::new(&gpu, font)?;
         let targets = Self::targets(&gpu, &quality);
-        Ok(Renderer { post: Post::new(&gpu), ui_pass: ui::UiPass::new(&gpu, &shared), chamber: chamber::Chamber::new(&gpu), text, ui: Ui::new(), targets, quality, epoch: 1, shared, gpu })
+        Ok(Renderer { post: Post::new(&gpu), ui_pass: ui::UiPass::new(&gpu, &shared), chamber: chamber::Chamber::new(&gpu), deep: Default::default(), space: Default::default(), land: Default::default(), micro: Default::default(), text, ui: Ui::new(), targets, quality, epoch: 1, shared, gpu })
     }
     fn targets(g: &Gpu, q: &Quality) -> Targets {
         let (w, h) = (g.config.width, g.config.height);
@@ -90,17 +98,60 @@ impl Renderer {
         let s = &mut self.shared;
         let samples = self.targets.samples;
         let steps = Steps { bloom: q.bloom && f.look.bloom > 0.0, ao: q.ao && f.look.ao > 0.0 && g.caps.hdr == TextureFormat::Rgba16Float, smooth: q.smooth && samples == 1, shot: f.mirror };
-        if let Scene::Room(r) = &f.scene { self.chamber.prepare(g, s, r, chamber::Limits { depth: q.depth, views: q.views, shadow: q.shadow }, used, samples) }
+        let part = [used.0 as f32 / self.targets.w as f32, used.1 as f32 / self.targets.h as f32];
+        let bend = (150.0 * q.detail).clamp(56.0, 220.0) as u32;
+        let air = (18.0 * q.detail).clamp(8.0, 24.0) as u32;
+        let mut ready = vec![];
+        for l in f.layers {
+            ready.push(match l {
+                Layer::Web(v) => { let Some(r) = self.deep.prepare_web(g, s, v, used, samples) else { continue }; Ready::Deep(r) }
+                Layer::Galaxy(v) => { let Some(r) = self.deep.prepare_galaxy(g, s, v, used, samples) else { continue }; Ready::Deep(r) }
+                Layer::Space(v) => Ready::Space(self.space.prepare(g, s, v, used, part, samples, bend)),
+                Layer::Land(v) => Ready::Land(self.land.prepare(g, s, v, used, samples, air)),
+                Layer::Crystal(v) => Ready::Micro(self.micro.crystal(g, s, v, used, samples, q.detail)),
+                Layer::Beads(v) => Ready::Micro(self.micro.beads(g, s, v, used, samples)),
+                Layer::Cloud(v) => Ready::Micro(self.micro.cloud(g, s, v, used, samples, q.detail)),
+                Layer::Room(r, over) => { self.chamber.prepare(g, s, r, chamber::Limits { depth: q.depth, views: q.views, shadow: q.shadow }, used, samples, *over); Ready::Room }
+            });
+        }
         let off = self.post.prepare(s, &self.targets, used, &f.look, steps);
         self.ui_pass.prepare(s, &self.ui, (g.config.width, g.config.height));
         if s.uni.cpu.len() + 1024 > s.uni.capacity() { self.epoch += 1 }
         s.flush(g);
         let mut e = g.device.create_command_encoder(&Default::default());
-        if let Scene::Room(_) = f.scene { self.chamber.shadows(s, &mut e) }
-        {
-            let mut p = self.targets.scene(&mut e, true);
-            p.set_viewport(0.0, 0.0, used.0 as f32, used.1 as f32, 0.0, 1.0);
-            if let Scene::Room(_) = f.scene { self.chamber.draw(s, &mut p) }
+        if ready.iter().any(|r| matches!(r, Ready::Room)) { self.chamber.shadows(s, &mut e) }
+        let mut i = 0;
+        let mut first = true;
+        // A black hole has to read what lies behind it, which splits the pass in two.
+        while first || i < ready.len() {
+            let mut lens = None;
+            {
+                let mut p = self.targets.scene(&mut e, first);
+                first = false;
+                p.set_viewport(0.0, 0.0, used.0 as f32, used.1 as f32, 0.0, 1.0);
+                p.set_scissor_rect(0, 0, used.0, used.1);
+                if i > 0 && let Ready::Space(r) = &ready[i - 1] && space::Space::needs_copy(r) { self.space.draw_lens(g, s, &self.targets, self.epoch, &mut p, r) }
+                while i < ready.len() {
+                    i += 1;
+                    match &ready[i - 1] {
+                        Ready::Deep(r) => self.deep.draw(s, &mut p, r, samples),
+                        Ready::Space(r) => { self.space.draw(s, &mut p, r); if space::Space::needs_copy(r) { lens = Some(r); break } }
+                        Ready::Land(r) => self.land.draw(s, &mut p, r),
+                        Ready::Micro(r) => self.micro.draw(s, &mut p, r),
+                        Ready::Room => self.chamber.draw(s, &mut p),
+                    }
+                }
+            }
+            if let Some(r) = lens {
+                let fresh = self.targets.back.is_none();
+                self.space.copy(&self.post, g, s, &mut self.targets, &mut e, r);
+                if fresh { self.epoch += 1 }
+                if i >= ready.len() {
+                    let mut p = self.targets.scene(&mut e, false);
+                    p.set_viewport(0.0, 0.0, used.0 as f32, used.1 as f32, 0.0, 1.0);
+                    self.space.draw_lens(g, s, &self.targets, self.epoch, &mut p, r);
+                }
+            }
         }
         {
             let mut p = self.post.run(g, s, &self.targets, used, steps, &off, self.epoch, &mut e, out);

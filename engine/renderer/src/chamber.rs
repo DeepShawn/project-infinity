@@ -157,7 +157,7 @@ struct Job { layer: usize, off: u32, fixed: Key, sent: Option<u32>, moving: (u32
 pub struct Chamber {
     module: ShaderModule, pipes: Option<Pipes>, meshes: HashMap<Key, Mesh>, rev: u64, frame: u64,
     shapes: HashMap<Kind, Polytope>, lathe: Buffer, lathe_n: u32, collar: f32,
-    shadows: Option<Shadows>, nodes: Vec<Node>, size: (u32, u32), buf: Vec<Vtx>, sec: Section,
+    shadows: Option<Shadows>, nodes: Vec<Node>, size: (u32, u32), over: bool, buf: Vec<Vtx>, sec: Section,
     /// Numbers for the performance panel: spaces drawn and triangles in the last frame.
     pub stats: (usize, u32),
 }
@@ -179,7 +179,7 @@ impl Chamber {
                 v.extend([p(k, w[0], s0), p(k, w[1], s1), p(k + 1, w[0], s0), p(k + 1, w[0], s0), p(k, w[1], s1), p(k + 1, w[1], s1)]);
             }
         }
-        Chamber { module: g.module("chamber", include_str!("../../../shaders/chamber.wgsl")), pipes: None, meshes: HashMap::new(), rev: u64::MAX, frame: 0, shapes: HashMap::new(), lathe: g.buffer("figure", bytemuck::cast_slice(&v), BufferUsages::VERTEX), lathe_n: v.len() as u32, collar: 1.40, shadows: None, nodes: vec![], size: (1, 1), buf: vec![], sec: Section::default(), stats: (0, 0) }
+        Chamber { module: g.module("chamber", include_str!("../../../shaders/chamber.wgsl")), pipes: None, meshes: HashMap::new(), rev: u64::MAX, frame: 0, shapes: HashMap::new(), lathe: g.buffer("figure", bytemuck::cast_slice(&v), BufferUsages::VERTEX), lathe_n: v.len() as u32, collar: 1.40, shadows: None, nodes: vec![], size: (1, 1), over: false, buf: vec![], sec: Section::default(), stats: (0, 0) }
     }
     fn pipes(&mut self, g: &Gpu, s: &Shared, samples: u32) {
         if self.pipes.as_ref().is_some_and(|p| p.samples == samples) { return }
@@ -221,9 +221,10 @@ impl Chamber {
     }
 
     /// Decides what is visible and writes this frame's data. `size` is the picture in pixels.
-    pub fn prepare(&mut self, g: &Gpu, s: &mut Shared, r: &Room, lim: Limits, size: (u32, u32), samples: u32) {
+    pub fn prepare(&mut self, g: &Gpu, s: &mut Shared, r: &Room, lim: Limits, size: (u32, u32), samples: u32, over: bool) {
         self.pipes(g, s, samples);
         self.size = size;
+        self.over = over;
         self.frame += 1;
         self.nodes.clear();
         if self.rev != r.rev { self.rev = r.rev; self.meshes.clear() }
@@ -442,7 +443,17 @@ impl Chamber {
             if j.moving.1 > 0 { p.set_vertex_buffer(0, s.stream.at(j.moving.0)); p.draw(0..j.moving.1, 0..1) }
         }
     }
-    pub fn draw(&self, s: &Shared, p: &mut RenderPass) { if !self.nodes.is_empty() { self.draw_node(s, p, 0) } }
+    pub fn draw(&self, s: &Shared, p: &mut RenderPass) {
+        if self.nodes.is_empty() { return }
+        if self.over {
+            // Rooms stand in front of whatever was drawn, with a depth of their own.
+            p.set_bind_group(0, &s.main, &[self.nodes[0].off]);
+            p.set_stencil_reference(0);
+            p.set_pipeline(&self.pipes.as_ref().unwrap().reset);
+            p.draw(0..3, 0..1);
+        }
+        self.draw_node(s, p, 0)
+    }
     fn draw_node(&self, s: &Shared, p: &mut RenderPass, id: usize) {
         let (n, pp) = (&self.nodes[id], self.pipes.as_ref().unwrap());
         let (w, h) = (self.size.0 as f64, self.size.1 as f64);
@@ -465,8 +476,7 @@ impl Chamber {
             p.draw(0..self.lathe_n, 0..n.bodies.1);
         }
         for d in n.doors.iter().filter(|d| d.closed) { p.set_pipeline(&pp.pool); mesh(p, d.veil) }
-        p.set_pipeline(&pp.sky);
-        p.draw(0..3, 0..1);
+        if id > 0 || !self.over { p.set_pipeline(&pp.sky); p.draw(0..3, 0..1) }
         for d in n.doors.iter().filter(|d| !d.closed) {
             let Some(c) = d.child else { p.set_pipeline(&pp.far); mesh(p, d.mark); p.set_pipeline(&pp.veil); mesh(p, d.veil); continue };
             p.set_pipeline(&pp.mark);

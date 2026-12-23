@@ -69,3 +69,21 @@ fn hit_sphere(o: vec3<f32>, d: vec3<f32>, r: f32) -> vec2<f32> {
     let s = sqrt(h);
     return vec2(-b - s, -b + s);
 }
+
+// ---- open space: everything is placed relative to the camera, depth is logarithmic ----
+struct Cam {
+    right: vec4<f32>,  // w: tangent of half the horizontal field of view
+    top: vec4<f32>,    // w: the same, vertical
+    back: vec4<f32>,   // w: time
+    eye: vec4<f32>,    // position in the layer's own unit; w: opacity of the layer
+    size: vec4<f32>,   // picture in pixels, then the two constants of the depth curve
+};
+fn depth_of(c: Cam, z: f32) -> f32 { return clamp(log2(max(z, 0.0) * c.size.z + 1.0) * c.size.w, 0.0, 1.0); }
+/// Clip position of a point given relative to the camera.
+fn project(c: Cam, q: vec3<f32>) -> vec4<f32> {
+    let z = -dot(q, c.back.xyz);
+    return vec4(dot(q, c.right.xyz) / c.right.w, dot(q, c.top.xyz) / c.top.w, depth_of(c, z) * z, z);
+}
+/// Size in world units of one pixel at distance z.
+fn pixel(c: Cam, z: f32) -> f32 { return 2.0 * c.top.w * z / c.size.y; }
+fn ray(c: Cam, q: vec2<f32>) -> vec3<f32> { return normalize(c.right.xyz * q.x * c.right.w + c.top.xyz * q.y * c.top.w - c.back.xyz); }

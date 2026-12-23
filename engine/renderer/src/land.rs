@@ -1,0 +1,117 @@
+//! The ground of the planet in focus: streamed tiles, sky, sea and clouds.
+
+use crate::{deep::{Cam, Camera}, gpu::*};
+use bytemuck::{Pod, Zeroable};
+use inf_core::{Quat, V3};
+use inf_universe::planet::{self, Tile, TileId, Vert};
+use std::collections::HashMap;
+use wgpu::*;
+
+#[derive(Clone, Copy, Debug)]
+pub struct LandView<'a> {
+    /// Metres from the planet's centre, in the frame that turns with it.
+    pub planet: u64, pub cam: Camera, pub radius: f64,
+    pub tiles: &'a [TileId], /** Opacity of the ground: below 1 the disc drawn by the space layer shows through. */ pub fade: f32,
+    pub sun: V3, pub sun_color: [f32; 3], pub bright: f32,
+    /// Scattering colour times density, height over which air thins.
+    pub air: [f32; 3], pub scale: f64, pub cloud: f32, pub cloud_tint: [f32; 3], pub cloud_height: f64,
+    pub seed: f32, /** 0 none, 1 water, 2 lava. */ pub sea: u8, pub plant: [f32; 3], /** Whether the life map belongs to this planet. */ pub living: bool,
+    pub sky: f32, pub sky_turn: Quat,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct U { c: Cam, beta: [f32; 4], size: [f32; 4], sun: [f32; 4], color: [f32; 4], up: [f32; 4], cloud: [f32; 4], look: [f32; 4], sky: [f32; 4], plant: [f32; 4], more: [f32; 4] }
+static VERT: [VertexAttribute; 4] = vertex_attr_array![0 => Float32x3, 1 => Float32, 2 => Snorm8x4, 3 => Unorm8x4];
+static TILE: [VertexAttribute; 2] = vertex_attr_array![4 => Float32x4, 5 => Float32x4];
+
+struct Mesh { buf: Buffer, center: V3, used: u64 }
+struct Pipes { land: RenderPipeline, sky: RenderPipeline, cloud: RenderPipeline, clear: RenderPipeline, samples: u32 }
+pub struct Land { module: Option<ShaderModule>, pipes: Option<Pipes>, index: Option<(Buffer, u32)>, tiles: HashMap<(u64, TileId), Mesh>, frame: u64, life: Option<(Texture, (u32, u32))> }
+pub struct Ready { off: u32, tiles: Vec<((u64, TileId), u32)>, cloud: bool, sky: bool }
+
+impl Land {
+    pub fn new() -> Land { Land { module: None, pipes: None, index: None, tiles: HashMap::new(), frame: 0, life: None } }
+    pub fn has(&self, planet: u64, id: TileId) -> bool { self.tiles.contains_key(&(planet, id)) }
+    pub fn count(&self) -> usize { self.tiles.len() }
+    pub fn add(&mut self, g: &Gpu, planet: u64, t: &Tile) {
+        self.tiles.insert((planet, t.id), Mesh { buf: g.buffer("tile", bytemuck::cast_slice::<Vert, u8>(&t.verts), BufferUsages::VERTEX), center: t.center, used: self.frame });
+    }
+    /// Forgets the tiles that were not needed for longest.
+    pub fn trim(&mut self, keep: usize) {
+        if self.tiles.len() <= keep { return }
+        let mut age: Vec<_> = self.tiles.iter().map(|(k, t)| (t.used, *k)).collect();
+        age.sort_unstable();
+        for (_, k) in &age[..self.tiles.len() - keep] { self.tiles.remove(k); }
+    }
+    /// The map of living things: plants, lamps, fields and herds in the four channels.
+    pub fn set_life(&mut self, g: &Gpu, s: &mut Shared, w: u32, h: u32, map: &[[u8; 4]]) {
+        if self.life.as_ref().is_none_or(|l| l.1 != (w, h)) {
+            let t = g.texture("life", (w, h, 1), TextureDimension::D2, TextureFormat::Rgba8Unorm, TextureUsages::COPY_DST);
+            s.views.life = t.create_view(&Default::default());
+            s.rebind(g);
+            self.life = Some((t, (w, h)));
+        }
+        g.upload(&self.life.as_ref().unwrap().0, (0, 0, 0), (w, h, 1), 4, bytemuck::cast_slice(map));
+    }
+    fn pipes(&mut self, g: &Gpu, s: &Shared, samples: u32) {
+        if self.pipes.as_ref().is_some_and(|p| p.samples == samples) { return }
+        let m = self.module.get_or_insert_with(|| g.modules("land", &[include_str!("../../../shaders/air.wgsl"), include_str!("../../../shaders/land.wgsl")]));
+        let b = [vertex(&VERT, size_of::<Vert>(), false), vertex(&TILE, 32, true)];
+        let le = CompareFunction::LessEqual;
+        let f = Some(g.caps.hdr);
+        self.index.get_or_insert_with(|| { let v = planet::indices(); (g.buffer("tile index", bytemuck::cast_slice(&v), BufferUsages::INDEX), v.len() as u32) });
+        self.pipes = Some(Pipes {
+            land: Pipe { buffers: &b, format: f, samples, depth: Some((true, CompareFunction::Less)), ..Pipe::new("land", m, "vs", "fs_land") }.build(g, s),
+            sky: Pipe { format: f, samples, depth: Some((false, le)), ..Pipe::new("land sky", m, "vs_full", "fs_sky") }.build(g, s),
+            cloud: Pipe { format: f, samples, blend: Blend::Over, depth: Some((false, le)), ..Pipe::new("clouds", m, "vs_full", "fs_cloud") }.build(g, s),
+            clear: Pipe { format: f, samples, blend: Blend::Hidden, depth: Some((true, CompareFunction::Always)), ..Pipe::new("clear", m, "vs_full", "fs_clear") }.build(g, s),
+            samples,
+        });
+    }
+    pub fn prepare(&mut self, g: &Gpu, s: &mut Shared, v: &LandView, size: (u32, u32), samples: u32, steps: u32) -> Ready {
+        self.pipes(g, s, samples);
+        self.frame += 1;
+        let r = v.cam.eye.len();
+        let h = r - v.radius;
+        let up = v.cam.eye / r;
+        let f = |v: V3, w: f32| [v.x as f32, v.y as f32, v.z as f32, w];
+        let c = |c: [f32; 3], w: f32| [c[0], c[1], c[2], w];
+        let haze = 0.06 * (v.air[0] * 0.2 + v.air[1] * 0.7 + v.air[2] * 0.1);
+        let near = (h.abs() * 0.02).clamp(0.05, 1000.0);
+        let u = U {
+            c: v.cam.gpu(size, 1.0, near, 4.0 * v.radius), beta: c(v.air.map(|a| a * 0.27), haze), size: [v.radius as f32, v.scale as f32, (7.0 * v.scale) as f32, 11.0 * v.bright],
+            sun: f(v.sun, 1.0), color: c(v.sun_color, steps as f32 * 0.7), up: f(up, h as f32), cloud: c(v.cloud_tint, v.cloud), look: [v.seed, v.sea as f32, v.cloud_height as f32, v.fade],
+            sky: [v.sky_turn.x as f32, v.sky_turn.y as f32, v.sky_turn.z as f32, v.sky_turn.w as f32], plant: c(v.plant, v.living as u8 as f32), more: [v.sky, steps as f32, 0.0, 0.0],
+        };
+        let off = s.uniform(&u);
+        let mut tiles = vec![];
+        for id in v.tiles {
+            let k = (v.planet, *id);
+            let Some(m) = self.tiles.get_mut(&k) else { continue };
+            m.used = self.frame;
+            let o = m.center - v.cam.eye;
+            // The finest detail noise repeats every 8192 m.
+            let b = |x: f64| x.rem_euclid(8192.0);
+            tiles.push((k, s.stream.push(&[[f(o, 1.0), [b(m.center.x) as f32, b(m.center.y) as f32, b(m.center.z) as f32, id.level as f32]]])));
+        }
+        // Near things first, so that hidden ones cost nothing.
+        tiles.sort_by(|a, b| { let d = |k: &(u64, TileId)| (self.tiles[k].center - v.cam.eye).len(); d(&a.0).total_cmp(&d(&b.0)) });
+        Ready { off, tiles, cloud: v.cloud > 0.02 && v.cloud_height > 0.0, sky: v.fade >= 1.0 }
+    }
+    pub fn draw(&self, s: &Shared, p: &mut RenderPass, r: &Ready) {
+        let (Some(pp), Some((ib, n))) = (&self.pipes, &self.index) else { return };
+        p.set_bind_group(0, &s.main, &[r.off]);
+        p.set_pipeline(&pp.clear);
+        p.draw(0..3, 0..1);
+        p.set_pipeline(&pp.land);
+        p.set_index_buffer(ib.slice(..), IndexFormat::Uint16);
+        for (k, o) in &r.tiles {
+            p.set_vertex_buffer(0, self.tiles[k].buf.slice(..));
+            p.set_vertex_buffer(1, s.stream.at(*o));
+            p.draw_indexed(0..*n, 0, 0..1);
+        }
+        if r.sky { p.set_pipeline(&pp.sky); p.draw(0..3, 0..1) }
+        if r.cloud { p.set_pipeline(&pp.cloud); p.draw(0..3, 0..1) }
+    }
+}
+impl Default for Land { fn default() -> Self { Land::new() } }
