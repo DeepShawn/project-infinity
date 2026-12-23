@@ -5,12 +5,15 @@
 //! is why it can be undone by turning time back, and why a whole history fits into a link.
 //! Whoever acts in the past does not overwrite the future but grows a new one beside it.
 
+pub mod realm;
 pub mod scenes;
 pub mod view;
 
 use inf_core::{Codec, DecodeError, Quat, Reader, V3, V4, Writer, codec_struct, damp, m, save::{Kind, Save}, v3};
 use inf_physics::cosmos::*;
+use inf_script::Fault;
 use inf_spacetime::{Multiverse, Timeline, time::Log};
+use realm::{Finger, Law, Mind, Realm, Scroll, Turn};
 use scenes::{Recipe, Unit};
 
 /// A door between two histories: whatever flies into it leaves the one and enters the other.
@@ -34,10 +37,10 @@ pub fn speed(lever: f64) -> f64 { let a = lever.abs(); if a < 0.05 { 0.0 } else 
 pub enum Acted { Done, /** History has split; the old future is still there. */ Forked, /** Too many histories. */ Full }
 
 pub struct World {
-    pub recipe: Recipe, pub many: Multiverse<Cosmos>, pub unit: Unit, /** Units of time per second at the pace of the scene. */ pub rate: f64,
+    pub recipe: Recipe, pub many: Multiverse<Realm>, pub unit: Unit, /** Units of time per second at the pace of the scene. */ pub rate: f64,
     pub lever: f64, pub gate: Option<Gate>,
     /// The history that is shown beside the one we are in.
-    pub twin: Option<usize>, shadow: Option<(u64, Cosmos)>,
+    pub twin: Option<usize>, shadow: Option<(u64, Realm)>,
     /// What happened during the last call of `live`, and whether time ran slower than asked.
     pub happened: Vec<Event>, pub crossed: Vec<Body>, pub limited: bool,
     /// The moment we are travelling to.
@@ -45,6 +48,8 @@ pub struct World {
     /// Whether the first history begins with the recipe, so that a link can tell it.
     pub pure: bool,
     pub tier: usize, due: f64, inside: Vec<u32>, tilt: V3,
+    /// What the hand did since the last tick, for a program that listens.
+    fingers: Vec<Finger>, lean: Option<V3>,
 }
 fn price(c: &Cosmos) -> f64 {
     let (n, d) = (c.bodies.len() as f64, c.dust.len() as f64);
@@ -55,9 +60,11 @@ fn price(c: &Cosmos) -> f64 {
 impl World {
     pub fn new(recipe: Recipe, tier: usize) -> World {
         let s = recipe.scene();
-        World { many: Multiverse::new(Timeline::new(recipe.build(), EVERY, BUDGET[tier.min(3)])), recipe, unit: s.unit, rate: s.rate, lever: DETENT, gate: None, twin: None, shadow: None, happened: vec![], crossed: vec![], limited: false, goal: None, pure: true, tier: tier.min(3), due: 0.0, inside: vec![], tilt: V3::ZERO }
+        World { many: Multiverse::new(Timeline::new(recipe.realm(), EVERY, BUDGET[tier.min(3)])), recipe, unit: s.unit, rate: s.rate, lever: DETENT, gate: None, twin: None, shadow: None, happened: vec![], crossed: vec![], limited: false, goal: None, pure: true, tier: tier.min(3), due: 0.0, inside: vec![], tilt: V3::ZERO, fingers: vec![], lean: None }
     }
-    pub fn now(&self) -> &Cosmos { &self.many.cur().now }
+    pub fn now(&self) -> &Cosmos { &self.many.cur().now.cosmos }
+    /// The program that rules here, if there is one.
+    pub fn mind(&self) -> Option<&Mind> { self.many.cur().now.mind.as_ref() }
     pub fn tick(&self) -> u64 { self.many.cur().tick }
     /// Whether what follows has already been lived through once.
     pub fn past(&self) -> bool { let t = self.many.cur(); t.tick < t.end() }
@@ -65,23 +72,60 @@ impl World {
     pub fn ghost(&self) -> Option<&Cosmos> {
         let (i, t) = (self.twin?, self.tick());
         let l = &self.many.lines.get(i)?.time;
-        if l.tick == t { return Some(&l.now) }
-        self.shadow.as_ref().filter(|s| s.0 == t).map(|s| &s.1)
+        if l.tick == t { return Some(&l.now.cosmos) }
+        self.shadow.as_ref().filter(|s| s.0 == t).map(|s| &s.1.cosmos)
     }
 
     // ---- doing ---------------------------------------------------------------------------------------
     /// Does something to the universe at this moment. In the past this begins another history.
-    pub fn act(&mut self, cmd: Cmd) -> Acted {
+    pub fn act(&mut self, cmd: Cmd) -> Acted { self.turn(Turn::of(cmd)) }
+    fn turn(&mut self, t: Turn) -> Acted {
         self.goal = None;
         // Running on backwards would undo it at once.
         if self.lever < 0.0 { self.lever = DETENT }
         let forked = self.past();
         if forked && !self.split() { return Acted::Full }
         self.many.cur_mut().settle();
-        self.many.cur_mut().step(Input { dt: 0.0, cmds: vec![cmd] });
+        self.many.cur_mut().step(t);
         self.happened.extend(self.many.cur().now.events.iter().cloned());
         self.keep_twin(1);
         if forked { Acted::Forked } else { Acted::Done }
+    }
+    /// Gives the universe a program of its own, or takes it away. `go_on` keeps what the one before
+    /// remembers, if it has the same names.
+    pub fn teach(&mut self, text: &str, go_on: bool) -> Result<Acted, Fault> {
+        if !text.trim().is_empty() { Law::read(text)?; }
+        self.fingers.clear();
+        Ok(self.turn(Turn { law: Some(Scroll { text: text.into(), go_on }), ..Turn::default() }))
+    }
+    /// Back to the moment at which the program began, as if nothing had been done since.
+    pub fn again(&mut self) -> bool {
+        // The tick that began it stays.
+        let Some(t) = self.mind().map(|m| m.since + 1) else { return false };
+        if !self.many.restart(t) { return false }
+        self.twin = self.twin.filter(|t| *t != self.many.active);
+        (self.goal, self.lever, self.shadow) = (None, DETENT, None);
+        self.fingers.clear();
+        self.inside = self.within();
+        true
+    }
+    /// Tells the program about a finger. In the past this begins another history.
+    pub fn touch(&mut self, f: Finger) -> Acted {
+        if speed(self.lever) == 0.0 { return Acted::Done }
+        let forked = self.past();
+        if self.lever < 0.0 { self.lever = DETENT }
+        self.goal = None;
+        if forked && !self.split() { return Acted::Full }
+        // Holding still is said once a tick.
+        if f.what == 1 { self.fingers.retain(|g| g.what != 1) }
+        if self.fingers.len() < 12 { self.fingers.push(f) }
+        if forked { Acted::Forked } else { Acted::Done }
+    }
+    /// Tells the program how the device is held, one for upright.
+    pub fn held(&mut self, down: V3) {
+        let q = (down * 24.0).arr().map(|v| v.round() / 24.0);
+        let v = v3(q[0], q[1], q[2]);
+        if v != self.tilt && !self.past() { self.tilt = v; self.lean = Some(v) }
     }
     /// Leaves the known future behind and begins another one.
     fn split(&mut self) -> bool {
@@ -145,10 +189,10 @@ impl World {
             if let Some(g) = &mut self.gate { g.to = to as u32 }
         }
         self.shadow = None;
-        self.many.lines[to].time.step(Input { dt: 0.0, cmds: vec![Cmd::Many(bodies.clone())] });
+        self.many.lines[to].time.step(Turn::of(Cmd::Many(bodies.clone())));
         let me = self.many.cur_mut();
         me.settle();
-        me.step(Input { dt: 0.0, cmds: bodies.iter().map(|b| Cmd::Remove(b.id)).collect() });
+        me.step(Turn { matter: Input { dt: 0.0, cmds: bodies.iter().map(|b| Cmd::Remove(b.id)).collect() }, ..Turn::default() });
         self.crossed.extend(bodies);
         true
     }
@@ -160,8 +204,8 @@ impl World {
         if end >= t { return true }
         self.many.lines[i].time.seek(end);
         for k in end..t.min(end.saturating_add(most)) {
-            let dt = self.many.lines[me].time.input_at(k).map_or(0.0, |i| i.dt);
-            self.many.lines[i].time.step(Input { dt, cmds: vec![] });
+            let dt = self.many.lines[me].time.input_at(k).map_or(0.0, |i| i.matter.dt);
+            self.many.lines[i].time.step(Turn { matter: Input { dt, cmds: vec![] }, ..Turn::default() });
         }
         self.many.lines[i].time.end() >= t
     }
@@ -203,12 +247,14 @@ impl World {
         let c = self.now();
         let beat = (dt * 240.0).round().clamp(1.0, 24.0) / 240.0;
         let want = self.rate * v * beat;
-        let n = (COST[self.tier] / price(c)).clamp(4.0, c.max_sub as f64) as u32;
+        // What a program needs comes on top, about 25 nanoseconds a step on a telephone.
+        let thought = self.mind().map_or(0.0, |m| (inf_script::RATION - m.machine.gas) as f64 * 25e-6);
+        let n = ((COST[self.tier] - thought).max(1.0) / price(c)).clamp(4.0, c.max_sub as f64) as u32;
         let can = if c.bodies.is_empty() { want } else { c.reach(n) };
         let step = if can < want { self.limited = true; m::pow(2.0, (m::log2(can) * 4.0).floor() / 4.0) } else { want };
         let line = self.many.cur_mut();
         line.settle();
-        line.step(Input { dt: step, cmds: vec![] });
+        line.step(Turn { matter: Input { dt: step, cmds: vec![] }, fingers: std::mem::take(&mut self.fingers), law: None, lean: self.lean.take() });
         self.happened.extend(line.now.events.iter().cloned());
         if self.gate.is_some_and(|g| g.to as usize != self.many.active && (g.to as usize) < self.many.lines.len()) {
             let here = self.within();
@@ -268,7 +314,8 @@ impl World {
         let (unit, rate) = (Unit::dec(r)?, r.finite()?);
         let (gate, twin, pure): (Option<Gate>, Option<u32>, bool) = (Codec::dec(r)?, Codec::dec(r)?, Codec::dec(r)?);
         let eye = Eye::dec(r)?;
-        let many = Multiverse::fetch(&Cosmos::new(0), r, EVERY, BUDGET[tier.min(3)])?;
+        let far = recipe.scene().far;
+        let many = Multiverse::fetch(&Realm::new(Cosmos::new(0), far, rate, unit), r, EVERY, BUDGET[tier.min(3)])?;
         let n = many.lines.len();
         let mut w = World { many, unit, rate, gate: gate.filter(|g| (g.to as usize) < n), twin: twin.map(|t| t as usize).filter(|t| *t < n), pure, lever: 0.0, ..World::new(Recipe { grains: 0, ..recipe }, tier) };
         w.recipe = recipe;
@@ -284,8 +331,11 @@ impl World {
             let c = s.to_code();
             if c.len() <= most { return (c, true) }
         }
-        let mut c = self.now().clone();
-        c.dust.clear();
+        let mut c = self.many.cur().now.clone();
+        c.cosmos.dust.clear();
+        // Its beginning is now.
+        c.age = 0;
+        if let Some(m) = &mut c.mind { m.since = 0 }
         let mut w = Writer::new();
         inf_spacetime::World::save(&c, &mut w);
         let mut s = Save::new(Kind::World);
@@ -298,13 +348,13 @@ impl World {
             if !t.recipe.sane() || !(1e-12..1e12).contains(&t.rate) { return None }
             let mut w = World::new(t.recipe, tier);
             w.rate = t.rate;
-            w.many = Multiverse::new(Timeline::awaiting(t.recipe.build(), t.log, EVERY, BUDGET[tier.min(3)]));
+            w.many = Multiverse::new(Timeline::awaiting(t.recipe.realm(), t.log, EVERY, BUDGET[tier.min(3)]));
             return Some((w, t.eye));
         }
         let (recipe, b) = s.get::<(Recipe, Vec<u8>)>(b"STIL").ok()??;
         let (unit, rate, eye) = s.get::<(Unit, f64, Eye)>(b"SEEN").ok()??;
         if !recipe.sane() || !(1e-12..1e12).contains(&rate) { return None }
-        let c = <Cosmos as inf_spacetime::World>::load(&Cosmos::new(0), &mut Reader::new(&b)).ok()?;
+        let c = <Realm as inf_spacetime::World>::load(&Realm::new(Cosmos::new(0), recipe.scene().far, rate, unit), &mut Reader::new(&b)).ok()?;
         if c.bodies.len() > 2000 || c.bodies.iter().any(|b| !b.pos.is_finite() || !b.vel.is_finite() || !b.mass.is_finite() || b.mass <= 0.0) { return None }
         let mut w = World::new(Recipe { grains: 0, ..recipe }, tier);
         (w.recipe, w.unit, w.rate, w.pure) = (recipe, unit, rate, false);
@@ -312,7 +362,7 @@ impl World {
         Some((w, eye))
     }
 }
-struct Tale { recipe: Recipe, rate: f64, log: Log<Input>, eye: Eye }
+struct Tale { recipe: Recipe, rate: f64, log: Log<Turn>, eye: Eye }
 codec_struct!(Tale { recipe, rate, log, eye });
 
 /// Where one looks from.

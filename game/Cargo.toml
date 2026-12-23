@@ -11,6 +11,7 @@ inf-core.workspace = true
 inf-physics.workspace = true
 inf-dimension.workspace = true
 inf-spacetime.workspace = true
+inf-script.workspace = true
 inf-universe.workspace = true
 inf-renderer.workspace = true
 log.workspace = true

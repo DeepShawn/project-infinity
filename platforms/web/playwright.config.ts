@@ -25,8 +25,9 @@ const apple = { ...devices['iPhone 14'], deviceScaleFactor: 1 }
 export default defineConfig({
   testDir: 'tests',
   outputDir: 'test-results',
-  timeout: 90_000,
-  expect: { timeout: 20_000 },
+  // The machines of GitHub draw one or two pictures a second.
+  timeout: process.env.CI ? 200_000 : 90_000,
+  expect: { timeout: process.env.CI ? 60_000 : 20_000 },
   workers: process.env.CI ? 2 : 3,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',

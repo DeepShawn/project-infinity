@@ -392,6 +392,7 @@ dependencies = [
  "inf-dimension",
  "inf-physics",
  "inf-renderer",
+ "inf-script",
  "inf-spacetime",
  "inf-universe",
  "log",
@@ -422,6 +423,13 @@ dependencies = [
  "png",
  "pollster",
  "wgpu",
+]
+
+[[package]]
+name = "inf-script"
+version = "0.1.0"
+dependencies = [
+ "inf-core",
 ]
 
 [[package]]

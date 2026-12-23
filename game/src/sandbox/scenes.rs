@@ -44,6 +44,8 @@ impl Recipe {
     pub fn new(scene: usize, seed: u64, grains: u32) -> Recipe { Recipe { scene: scene as u8, seed, grains, rules: Rules::home() } }
     pub fn scene(&self) -> &'static Scene { &SCENES[(self.scene as usize).min(SCENES.len() - 1)] }
     pub fn sane(&self) -> bool { (self.scene as usize) < SCENES.len() && self.grains <= 120_000 && self.rules.sane() }
+    /// The scene as a universe that a program can live in.
+    pub fn realm(&self) -> super::realm::Realm { let s = self.scene(); super::realm::Realm::new(self.build(), s.far, s.rate, s.unit) }
     pub fn build(&self) -> Cosmos {
         let mut c = Cosmos::new(self.seed);
         c.max_bodies = 420;

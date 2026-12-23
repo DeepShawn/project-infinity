@@ -3,6 +3,9 @@ import { Game } from './game'
 
 type Shared = { shared?: string; infinity?: { game: { peek(): string } } }
 
+test.describe('沙盒的时间', () => {
+// Drawn by a processor and not by a graphics card: the smaller the picture, the sooner time passes.
+test.use({ viewport: { width: 300, height: 540 } })
 test('沙盒：倒回去改变过去，历史就分岔 @gpu', async ({ page, browserName }, info) => {
   const g = await new Game(page, info).open()
   await g.tap('table')
@@ -73,6 +76,7 @@ test('沙盒：一条链接装下一整段历史，在别处逐位重演', async
   expect((await last.jsonValue()).hash).toBe(end.hash)
   g.clean()
   h.clean()
+})
 })
 
 test('沙盒的控件都在屏幕里 @layout', async ({ page }, info) => {

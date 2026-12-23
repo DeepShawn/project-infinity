@@ -91,8 +91,8 @@ impl Painter {
         self.flashes.retain(|f| f.age < 1.6);
         for e in &w.happened {
             let (pos, size, color, wave) = match e {
-                Event::Impact { pos, energy, vapour } => { let r = c.bodies.iter().map(|b| ((b.pos - *pos).len(), b.radius)).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(0.01, |b| b.1); let _ = energy; (*pos, r * if *vapour { 2.6 } else { 1.2 }, [1.0, 0.72, 0.42], *vapour) }
-                Event::HolesMerge { pos, mass } => (*pos, c.laws.schwarzschild(*mass) * 9.0, [0.6, 0.75, 1.0], true),
+                Event::Impact { pos, energy, vapour, .. } => { let r = c.bodies.iter().map(|b| ((b.pos - *pos).len(), b.radius)).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(0.01, |b| b.1); let _ = energy; (*pos, r * if *vapour { 2.6 } else { 1.2 }, [1.0, 0.72, 0.42], *vapour) }
+                Event::HolesMerge { pos, mass, .. } => (*pos, c.laws.schwarzschild(*mass) * 9.0, [0.6, 0.75, 1.0], true),
                 Event::Absorb { pos, by, .. } => (*pos, c.get(*by).map_or(0.01, |b| b.radius * 1.4), [1.0, 0.8, 0.55], false),
                 Event::TidalBreak { pos, .. } => (*pos, c.bodies.iter().map(|b| ((b.pos - *pos).len(), b.radius)).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(0.01, |b| b.1 * 4.0), [1.0, 0.6, 0.35], false),
                 Event::Ignite { id } => { let Some(b) = c.get(*id) else { continue }; (b.pos, b.radius * 3.0, [1.0, 0.92, 0.75], true) }

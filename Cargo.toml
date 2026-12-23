@@ -13,7 +13,7 @@ members = [
   "platforms/web/rust",
   "platforms/web/audio",
   # "engine/life",
-  # "engine/scripting",
+  "engine/scripting",
 ]
 
 [workspace.package]

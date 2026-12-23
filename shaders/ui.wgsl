@@ -34,6 +34,20 @@ fn round_box(q: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
     let d = abs(q) - b + k;
     return min(max(d.x, d.y), 0.0) + length(max(d, vec2(0.0))) - k;
 }
+/// The sixteen colours of the little screen, as they are in `inf-script`.
+fn dot_colour(k: i32) -> vec3<f32> {
+    var c = array<u32, 16>(0x0B0E17u, 0x222F55u, 0x6E2B45u, 0x1E6657u, 0x8F5535u, 0x505565u, 0xB4B6BCu, 0xF4EBD9u, 0xD9483Bu, 0xE88A3Cu, 0xF1C86Au, 0x6FB962u, 0x4F8FD6u, 0x8A7CB5u, 0xE88FA2u, 0xEEC6A0u);
+    let v = c[clamp(k, 0, 15)];
+    return vec3(f32((v >> 16u) & 255u), f32((v >> 8u) & 255u), f32(v & 255u)) / 255.0;
+}
+/// A dot is a small tile; between the tiles lies a little darkness where they are large enough.
+fn dots(uv: vec2<f32>, wide: f32) -> vec3<f32> {
+    let t = uv * vec2<f32>(textureDimensions(t_life));
+    let c = dot_colour(i32(floor(textureLoad(t_life, vec2<i32>(floor(t)), 0).r * 255.0 / 16.0)));
+    let f = abs(fract(t) - 0.5) * 2.0;
+    let edge = smoothstep(1.0 - 2.2 / max(wide, 2.2), 1.0, max(f.x, f.y));
+    return c * (1.0 - 0.22 * edge * smoothstep(2.0, 4.0, wide));
+}
 @fragment fn fs(i: V) -> @location(0) vec4<f32> {
     // Sample first: control flow below depends on per-quad data.
     let glyph = textureSampleLevel(t_life, s_clamp, i.uv, 0.0).r;
@@ -62,6 +76,9 @@ fn round_box(q: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
     } else if (kind < 3.5) {
         a = sat(0.5 - round_box(i.q, i.half, i.p.x));
         c = shot * i.color.rgb;
+    } else if (kind > 4.5) {
+        a = sat(0.5 - round_box(i.q, i.half, i.p.x));
+        c = dots(i.uv, i.half.x / 64.0) * i.color.rgb;
     } else {
         let d = length(i.q / i.half);
         let k = sat(1.0 - d);

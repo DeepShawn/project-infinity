@@ -161,6 +161,8 @@ impl<W: World> Timeline<W> {
         self.tick += 1;
         if self.tick % self.every == 0 { self.snapshot() }
     }
+    /// What was recorded after this moment never happened.
+    pub fn forget(&mut self) { if self.tick < self.log.end { self.forget_future() } }
     fn forget_future(&mut self) {
         let t = self.tick;
         self.log.truncate(t);
@@ -279,6 +281,24 @@ impl<W: World> Multiverse<W> {
         let born = c.tick;
         self.lines.push(Line { time: t, parent: Some(i), born });
         Some(self.lines.len() - 1)
+    }
+    /// Goes back to `t` for good: what the active line lived through afterwards never happened. If
+    /// it only began later, it grows anew out of the line it came from; if others grew out of it
+    /// since, it stays for their sake and a new one is made. Returns false if there are too many.
+    pub fn restart(&mut self, t: u64) -> bool {
+        let a = self.active;
+        let needed = self.lines.iter().any(|l| l.parent == Some(a) && l.born > t);
+        let mut i = a;
+        while self.lines[i].time.start() > t { match self.lines[i].parent { Some(p) => i = p, None => break } }
+        if i == a && !needed { let c = self.cur_mut(); c.seek(t); c.forget(); c.settle(); return true }
+        if needed && self.lines.len() >= self.max { return false }
+        let from = &self.lines[i].time;
+        let mut at = None;
+        from.follow(&mut at, t);
+        let Some((t, w)) = at else { return false };
+        let line = Line { time: Timeline::starting_at(w, t, from.every as u32, from.budget), parent: Some(i), born: t };
+        if needed { self.lines.push(line); self.active = self.lines.len() - 1 } else { self.lines[a] = line }
+        true
     }
     /// Everything that was done from the very beginning to the present of the active line.
     pub fn whole(&self) -> Log<W::Input> {

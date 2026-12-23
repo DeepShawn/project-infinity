@@ -136,10 +136,11 @@ impl Body {
 /// Things that happened during the last tick, for sound, light and vibration.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
-    Impact { pos: V4, energy: f64, vapour: bool },
-    Bounce { pos: V4, energy: f64 },
-    Absorb { pos: V4, by: u32, mass: f64 },
-    HolesMerge { pos: V4, mass: f64 },
+    /// `of` are the two that met; the second may be gone, or both (0 stands for nobody).
+    Impact { pos: V4, energy: f64, vapour: bool, of: [u32; 2] },
+    Bounce { pos: V4, energy: f64, of: [u32; 2] },
+    Absorb { pos: V4, by: u32, mass: f64, what: u32 },
+    HolesMerge { pos: V4, mass: f64, of: [u32; 2] },
     Ignite { id: u32 },
     Collapse { id: u32 },
     TidalBreak { pos: V4, by: u32 },
@@ -555,7 +556,7 @@ impl Cosmos {
                 let p = -(if rubble { 1.3 } else { 1.8 }) * vn * mu;
                 self.bodies[i].vel -= n * (p / a.mass);
                 self.bodies[j].vel += n * (p / b.mass);
-                self.events.push(Event::Bounce { pos: contact, energy: 0.5 * mu * vn * vn });
+                self.events.push(Event::Bounce { pos: contact, energy: 0.5 * mu * vn * vn, of: [a.id, b.id] });
             }
             let gap = a.radius + b.radius - d.len();
             self.bodies[i].pos -= n * (gap * b.mass / mt);
@@ -572,7 +573,7 @@ impl Cosmos {
             k.kind = BodyKind::Hole;
             (k.mass, k.radius, k.vel, k.pos, k.temp) = (mt, r, com_v, com_p, 0.0);
             let id = k.id;
-            self.events.push(if a.kind == b.kind { Event::HolesMerge { pos: com_p, mass: mt } } else { Event::Absorb { pos: b.pos, by: id, mass: b.mass } });
+            self.events.push(if a.kind == b.kind { Event::HolesMerge { pos: com_p, mass: mt, of: [id, b.id] } } else { Event::Absorb { pos: b.pos, by: id, mass: b.mass, what: b.id } });
             return true;
         }
         // With no room for debris the mass has to stay where it is, not disappear.
@@ -644,7 +645,7 @@ impl Cosmos {
             }
             self.bodies[i].vel -= kick / keep;
         }
-        self.events.push(Event::Impact { pos: contact, energy, vapour: lost > 0.0 });
+        self.events.push(Event::Impact { pos: contact, energy, vapour: lost > 0.0, of: [a.id, b.id] });
         true
     }
     /// Whether something much heavier is so close that `a`, together with `more` mass, would be pulled apart.
@@ -809,7 +810,7 @@ impl Cosmos {
             Cmd::Ring { id, inner, outer, count, tint, seed, tilt } => self.ring(*id, *inner, *outer, *count, *tint, *seed, *tilt),
             Cmd::Burst(id) => if let Some(i) = self.bodies.iter().position(|b| b.id == *id) {
                 let a = self.bodies.remove(i);
-                self.events.push(Event::Impact { pos: a.pos, energy: a.mass, vapour: true });
+                self.events.push(Event::Impact { pos: a.pos, energy: a.mass, vapour: true, of: [a.id, 0] });
                 let v = (2.0 * self.laws.big_g() * a.mass / a.radius.max(1e-9)).sqrt();
                 let spin = inf_core::Quat::from_rotvec(self.rng.unit3() * self.rng.range(0.0, m::PI));
                 for k in 0..10 {

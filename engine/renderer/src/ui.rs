@@ -14,6 +14,7 @@ const GLYPH: f32 = 1.0;
 const ARC: f32 = 2.0;
 const SCREEN: f32 = 3.0;
 const GLOW: f32 = 4.0;
+const DOTS: f32 = 5.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Align { Left, Center, Right }
@@ -65,6 +66,8 @@ impl Ui {
     }
     /// Shows the previous frame of the game.
     pub fn screen(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, tint: Rgba) { let k = self.k(); self.put(x + w * 0.5, y + h * 0.5, [w * 0.5, 0.0], [0.0, h * 0.5], [r * k, 0.0, 0.0, SCREEN], [0.0, 0.0, 1.0, 1.0], tint, tint) }
+    /// A little screen made of dots, uploaded with [`Text::dots`].
+    pub fn dots(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, uv: [f32; 4], tint: Rgba) { let k = self.k(); self.put(x + w * 0.5, y + h * 0.5, [w * 0.5, 0.0], [0.0, h * 0.5], [r * k, 0.0, 0.0, DOTS], uv, tint, tint) }
     /// Draws one line of text with its baseline at `y`. Returns the width.
     pub fn text(&mut self, g: &Gpu, t: &mut Text, x: f32, y: f32, px: f32, s: &str, align: Align, c: Rgba) -> f32 { self.spaced(g, t, x, y, px, 0.0, s, align, c) }
     /// The same with extra space between letters, as a fraction of the size.
