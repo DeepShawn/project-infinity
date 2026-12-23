@@ -752,13 +752,14 @@ impl Cosmos {
     fn dust_steps(&self, dt: f64, idx: &[usize]) -> u32 {
         let (g, e2) = (self.laws.big_g(), self.laws.softening * self.laws.softening);
         let d = &self.dust;
-        let every = (d.len() / 400).max(1);
+        // An odd stride that three does not divide, so that it cannot keep step with the way things are made.
+        let every = { let k = (d.len() / 500).max(1) | 1; if k > 1 && k % 3 == 0 { k + 2 } else { k } };
         let mut w: Vec<f64> = (0..d.len()).step_by(every).map(|i| {
             let p = v4(d.x[i] as f64, d.y[i] as f64, d.z[i] as f64, d.w[i] as f64);
             idx.iter().fold(0.0f64, |m, &j| { let b = &self.bodies[j]; let r2 = (b.pos - p).len2(); m.max(g * b.mass * self.laws.force.k(r2 + e2.max(0.16 * b.radius * b.radius)) + b.halo.map_or(0.0, |h| h.k(r2))) })
         }).collect();
         w.sort_by(f64::total_cmp);
-        (dt * w[(w.len() * 24 / 25).min(w.len() - 1)].max(0.0).sqrt() / 0.45).ceil() as u32
+        (dt * w[(w.len() * 79 / 80).min(w.len() - 1)].max(0.0).sqrt() / 0.45).ceil() as u32
     }
 
     fn move_dust(&mut self, dt: f64, sub: u32, from: &[V4]) {
