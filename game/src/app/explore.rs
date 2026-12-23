@@ -305,7 +305,8 @@ impl Explore {
         let [_, st, _, sb] = p.safe;
         p.dim(id("sheet"), 0.52);
         if p.touch.clicked(id("sheet")) { self.sheet = Sheet::None }
-        let (bw, bh) = ((w - 28.0 * u).min(420.0 * u), (h - st - sb - 40.0 * u).min(560.0 * u));
+        let flat = h < 480.0 * u && w > 640.0 * u;
+        let (bw, bh) = ((w - 28.0 * u).min(if flat { 680.0 } else { 420.0 } * u), (h - st - sb - 40.0 * u).min(560.0 * u));
         let (x, y) = (0.5 * (w - bw), st + 0.5 * (h - st - sb - bh));
         p.touch.area(id("body"), x, y, bw, bh);
         p.panel(x, y, bw, bh);
@@ -362,10 +363,15 @@ impl Explore {
                 let has = |l: usize| known[l].0 == known[l].1;
                 let q = &mut self.rules;
                 let rows: [(&str, &str, usize, f64, f64, f64); 7] = [("g", "引力", 0, m::ln(q.g), -1.8, 1.8), ("pow", "引力的形状", 0, q.power, 1.5, 2.5), ("tw", "旋臂", 1, q.twist, 0.0, 3.0), ("w", "第四坐标", 3, q.w, -3.0, 3.0), ("c", "光速", 4, m::ln(q.c), -3.0, 1.4), ("hue", "光的颜色", 4, q.hue * q.tint, 0.0, 1.0), ("life", "生命", 5, m::ln(q.life.max(0.02)), -3.0, 1.6)];
-                let step = ((bh - 196.0 * u) / 7.0).min(42.0 * u);
+                // Side by side where there is no height: a finger needs room.
+                let (per, wide) = if flat { (4, 0.5 * (r - l) - 14.0 * u) } else { (7, r - l) };
+                let step = ((bh - 190.0 * u) / per as f32).min(42.0 * u);
                 let mut busy = false;
+                let (l0, r0) = (l, r);
                 for (i, (key, name, law, mut v, lo, hi)) in rows.into_iter().enumerate() {
-                    let cy = top + 70.0 * u + i as f32 * step;
+                    let l = l0 + (i / per) as f32 * (wide + 28.0 * u);
+                    let r = l + wide;
+                    let cy = top + 72.0 * u + (i % per) as f32 * step;
                     p.text(l, cy + 5.0 * u, 13.0 * u, name, Align::Left, of(IVORY, if has(law) { 0.9 } else { 0.4 }));
                     if !has(law) { p.text(r, cy + 4.0 * u, 11.0 * u, &format!("领会「{}」之后", LAWS[law].name), Align::Right, of(BRASS, 0.45)); continue }
                     let rest = match key { "pow" => 2.0, "tw" => 1.0, _ => 0.0 };
@@ -379,6 +385,7 @@ impl Explore {
                 // The universe is made anew when the hand lets go.
                 apply = !busy && self.rules != self.x.own.unwrap_or(Rules::home());
                 let by = y + bh - 54.0 * u;
+                let (l, r) = (l0, r0);
                 if p.pill(id("words"), l, by, 0.48 * (r - l), 34.0 * u, "用一句话创世", false) { other = Some(true) }
                 if p.pill(id("chance"), r - 0.48 * (r - l), by, 0.48 * (r - l), 34.0 * u, "随便去一个", false) { other = Some(false) }
             }

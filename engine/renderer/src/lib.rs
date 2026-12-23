@@ -39,6 +39,8 @@ impl Quality {
 
 /// One scale of the world. A frame is a stack of them, the largest scale first; each is placed in
 /// its own unit of length, so no coordinate ever has to span more than a few powers of ten.
+// A frame has a handful of these; a box for each would cost more than the room it saves.
+#[allow(clippy::large_enum_variant)]
 pub enum Layer<'a> { Web(deep::WebView), Galaxy(deep::GalaxyView), Isles(deep::IsleView<'a>), Space(space::SpaceView<'a>), Land(land::LandView<'a>), Crystal(micro::CrystalView), Beads(micro::BeadView<'a>), Cloud(micro::CloudView), /** Rooms; `true` keeps what was drawn before as their sky. */ Room(chamber::Room<'a>, bool) }
 pub struct Frame<'a> { pub layers: &'a [Layer<'a>], pub look: Look, /** Whether anything in the picture shows the picture. */ pub mirror: bool }
 enum Ready { Deep(deep::Ready), Space(space::Ready, Option<deep::Ready>), Land(land::Ready), Micro(micro::Ready), Room }

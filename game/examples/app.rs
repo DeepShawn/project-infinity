@@ -1,5 +1,5 @@
 //! Plays the whole game without a window: `app w h [size] 'wait 3' 'tap 100 200' 'shot out.png' …`
-use inf_game::app::{App, Caps, Event, Key, Quiet};
+use inf_game::{app::{App, Caps, Event, Key, Profile, Quiet}, levels::STAGES};
 use inf_renderer::Gpu;
 
 fn main() {
@@ -10,6 +10,8 @@ fn main() {
     let font = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../assets/fonts/infinity.otf")).unwrap();
     let mut host = Quiet { caps: Caps { mouse: false, phone: true, motion: true, threads: 0, memory: 6.0, platform: "test".into() }, ..Default::default() };
     if let Ok(p) = std::env::var("PROFILE") { host.kept.insert("profile".into(), std::fs::read(p).unwrap()); }
+    // A player who has already learnt every law.
+    if std::env::var("ALL").is_ok() { let mut p = Profile::default(); for s in STAGES { p.solve(s.id, 600, 1); } p.told = !0; host.kept.insert("profile".into(), p.store()); }
     let mut app = App::new(g, &font, Box::new(host)).unwrap();
     if let Some(q) = std::env::var("TIER").ok().and_then(|v| v.parse::<u8>().ok()) { app.gov.choose(q); let q = app.gov.quality(); app.r.set_quality(q) }
     app.resize(w, h, dpr, [0.0; 4]);

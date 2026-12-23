@@ -33,11 +33,12 @@ impl Screen for Home {
             if !ready { let a = p.time as f32; p.sphere(0.5 * w, 0.45 * h, 60.0 * u, 0.7, a * 1.4); }
             let a = smooth((t - 0.9) / 1.6);
             let b = smooth((t - 1.8) / 1.2);
-            let y = if tall { st + 0.13 * h } else { st + 0.17 * h };
-            p.spaced(0.5 * w, y, if tall { 34.0 } else { 30.0 } * u, 0.55, "掌中无限", Align::Center, of(IVORY, a));
-            p.spaced(0.5 * w, y + 26.0 * u, 11.0 * u, 0.7, "PROJECT ∞", Align::Center, of(BRASS, 0.85 * a));
+            // Upright, the name stands above the glass and the ways in below it; sideways, to its left and right.
+            let (x, y) = if tall { (0.5 * w, st + 0.13 * h) } else { (0.19 * w, 0.5 * h) };
+            p.spaced(x, y, if tall { 34.0 } else { 27.0 } * u, 0.55, "掌中无限", Align::Center, of(IVORY, a));
+            p.spaced(x, y + 26.0 * u, 11.0 * u, 0.7, "PROJECT ∞", Align::Center, of(BRASS, 0.85 * a));
             let item = |p: &mut Pen, i: usize, n: usize, k: &str, s: &str| {
-                let (x, yy) = if tall { (w * (0.5 + (i as f32 - 0.5 * (n as f32 - 1.0)) * 0.235), h - sb - 64.0 * u) } else { (w * (0.5 + (i as f32 - 0.5 * (n as f32 - 1.0)) * 0.15), h - sb - 36.0 * u) };
+                let (x, yy) = if tall { (w * (0.5 + (i as f32 - 0.5 * (n as f32 - 1.0)) * 0.235), h - sb - 64.0 * u) } else { (0.81 * w, 0.52 * h + (i as f32 - 0.5 * (n as f32 - 1.0)) * (0.19 * h).min(64.0 * u)) };
                 p.word(id(k), x, yy, 18.0 * u, 0.25, s, of(IVORY, 0.95 * b))
             };
             if b > 0.05 {
@@ -46,7 +47,7 @@ impl Screen for Home {
                 p.ui.alpha = b;
                 if p.orb(id("set"), w - sr - 30.0 * u, st + 32.0 * u, 17.0 * u, Icon::Gear, 0.0).clicked { go = Go::Push(Box::new(Settings::new())) }
                 p.ui.alpha = 1.0;
-                if visit && p.word(id("resume"), 0.5 * w, h - sb - if tall { 124.0 } else { 84.0 } * u, 15.0 * u, 0.2, "继续上次的房间", of(BRASS, 0.95 * b)) { go = Go::Stay; if let Some(q) = self.visit.take().and_then(|v| play::resume(&v)) { go = Go::Push(Box::new(q)) } }
+                if visit && p.word(id("resume"), 0.5 * w, h - sb - if tall { 124.0 } else { 24.0 } * u, 15.0 * u, 0.2, "继续上次的房间", of(BRASS, 0.95 * b)) { go = Go::Stay; if let Some(q) = self.visit.take().and_then(|v| play::resume(&v)) { go = Go::Push(Box::new(q)) } }
             }
         }
         if enter { go = Go::Push(Box::new(Explore::new(self.seed, cx.host.load("explore")))) }
