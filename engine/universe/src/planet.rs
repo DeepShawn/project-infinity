@@ -138,6 +138,8 @@ impl Land {
         if climate != Climate::Gas { l.flood() }
         l
     }
+    /// Cuts the ground at another place along the fourth axis: the same world, seen elsewhere.
+    pub fn slide(&mut self, by: f64) { if by != 0.0 && self.climate != Climate::Gas { self.w += by; self.flood() } }
     /// Raises or lowers the ground until the right share of it lies under the sea.
     fn flood(&mut self) {
         let share = match self.climate { Climate::Garden => lerp(0.42, 0.82, self.wet), Climate::Lava => 0.34, Climate::Ice => 0.0, _ => 0.0 };

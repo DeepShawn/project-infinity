@@ -41,10 +41,14 @@ impl Pen<'_> {
     /// Bright words on a soft shadow, readable on any picture.
     pub fn caption(&mut self, x: f32, y: f32, px: f32, max: f32, s: &str, alpha: f32) -> f32 {
         if alpha <= 0.003 { return 0.0 }
-        let n = self.lines(s, px, max) as f32;
+        // The narrowest column with as few lines: no word is left alone at the end.
+        let k = self.lines(s, px, max);
+        let mut max = max;
+        while k > 1 && max > px * 6.0 && self.lines(s, px, max - px) == k { max -= px }
+        let n = k as f32;
         let w = s.lines().map(|l| self.width(l, px)).fold(0.0, f32::max).min(max);
         let hh = n * px * 1.7;
-        self.ui.shade(x - w * 0.5 - px * 1.6, y - px * 2.1, w + px * 3.2, hh + px * 2.2, px * 1.5, px * 1.5, of(INK, 0.62 * alpha));
+        self.ui.shade(x - w * 0.5 - px * 1.2, y - px * 1.6, w + px * 2.4, hh + px * 1.2, px * 1.5, px * 2.4, of(INK, 0.60 * alpha));
         self.para(x, y, max, px, 1.7, s, Align::Center, of(IVORY, 0.97 * alpha));
         hh
     }
@@ -168,6 +172,20 @@ impl Pen<'_> {
             self.ui.arc_tilt(x, y, r * (1.0 - 0.09 * i as f32), 1.0, 0.0, std::f32::consts::TAU, flat, i as f32 * 0.75 + turn * 0.12, of(if i & 1 == 0 { BRASS } else { IVORY }, a * (0.75 - 0.12 * i as f32)));
         }
         self.ui.disc(x, y, r * 0.055, of(BRASS, a));
+    }
+    /// The same instrument as a thing in the world, bright enough for daylight.
+    pub fn core(&mut self, x: f32, y: f32, r: f32, a: f32, turn: f32) {
+        self.ui.glow(x, y, r * 2.6, of([1.0, 0.80, 0.46], 0.55 * a));
+        self.ui.glow(x, y, r * 0.9, of([1.0, 0.92, 0.74], 0.8 * a));
+        let w = (r * 0.034).clamp(1.2, 3.2);
+        for i in 0..5 {
+            let t = turn * (0.31 + 0.13 * i as f32) + i as f32 * 0.9;
+            let flat = (t.sin() * 0.95).abs().max(0.04);
+            let (q, k) = (r * (1.0 - 0.10 * i as f32), i as f32 * 0.75 + turn * 0.12);
+            self.ui.arc_tilt(x, y + w * 0.5, q, w * 1.7, 0.0, std::f32::consts::TAU, flat, k, of([0.10, 0.07, 0.03], 0.32 * a));
+            self.ui.arc_tilt(x, y, q, w, 0.0, std::f32::consts::TAU, flat, k, of(if i & 1 == 0 { [0.98, 0.78, 0.42] } else { [1.0, 0.95, 0.84] }, a));
+        }
+        self.ui.disc(x, y, r * 0.10, of([1.0, 0.97, 0.90], a));
     }
     pub fn icon(&mut self, i: Icon, x: f32, y: f32, r: f32, c: Rgba) {
         let t = (r * 0.17).clamp(1.2, 3.0);

@@ -4,6 +4,7 @@
 //! picture. Everything it has to provide is in [`Host`].
 
 pub mod atlas;
+pub mod explore;
 pub mod home;
 pub mod pen;
 pub mod play;
@@ -41,6 +42,8 @@ pub trait Host {
     /// Asks for a line of text, or for a `long` one; the answer comes as [`Event::Text`].
     fn ask(&mut self, _title: &str, _text: &str, _long: bool) {}
     fn export(&mut self, _name: &str, _data: &[u8]) -> bool { false }
+    /// Keeps the picture of the frame that has just been drawn.
+    fn photo(&mut self, _name: &str) -> bool { false }
     /// Lets the player choose a file, which comes as [`Event::File`].
     fn import(&mut self) {}
     /// Asks for permission to feel how the device is held.
@@ -169,6 +172,7 @@ impl App {
     pub fn link(&mut self, code: &str) -> bool {
         let Ok(s) = Save::from_code(code, &[]) else { return false };
         match s.kind {
+            Kind2::World => { let Ok(Some(a)) = s.get::<crate::explore::path::Address>(b"ADDR") else { return false }; if !a.sane() { return false } self.open(Box::new(explore::Explore::visit(&a))); true }
             Kind2::Chamber => { let Ok(Some(l)) = s.get::<crate::level::Level>(b"LEVL") else { return false }; if l.fault().is_some() { return false } self.open(Box::new(play::Play::new(l, play::Origin::Other("有人把这个房间送给了你".into())))); true }
             _ => false,
         }

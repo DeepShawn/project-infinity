@@ -54,6 +54,8 @@ impl Deep {
     pub fn has_web(&self, key: u64) -> bool { self.webs.contains_key(&key) }
     /// Where the galaxies of a web are, richest first.
     pub fn knots(&self, key: u64) -> Option<&[V3]> { self.webs.get(&key).map(|w| &w.knots[..]) }
+    /// The laws that shape galaxies have changed.
+    pub fn forget_galaxies(&mut self) { self.gals.clear() }
     pub fn has_galaxy(&self, key: u64) -> bool { self.gals.contains_key(&key) }
     pub fn add_web(&mut self, g: &Gpu, key: u64, w: &Web) {
         if self.webs.len() > 2 { self.webs.clear() }

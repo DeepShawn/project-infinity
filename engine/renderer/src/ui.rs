@@ -32,6 +32,8 @@ impl Ui {
         self.quads.push(Quad { pos: self.pt(x, y), ax: ax.map(|v| v * k), ay: ay.map(|v| v * k), p, uv, c0: self.col(c0), c1: self.col(c1), clip });
     }
     fn k(&self) -> f32 { self.dpr * self.zoom }
+    /// Forgets everything drawn so far in this picture.
+    pub fn clear(&mut self) { self.quads.clear() }
     pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, c: Rgba) { self.grad(x, y, w, h, r, c, c) }
     /// Filled box whose colour changes from top to bottom.
     pub fn grad(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, top: Rgba, bottom: Rgba) { let k = self.k(); self.put(x + w * 0.5, y + h * 0.5, [w * 0.5, 0.0], [0.0, h * 0.5], [r * k, 0.0, 0.0, BOX], [0.0; 4], top, bottom) }

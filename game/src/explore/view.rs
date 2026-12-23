@@ -19,9 +19,9 @@ pub struct Atom { /** Share of the excited state. */ pub mix: f64, pub phase: f6
 pub struct Canvas {
     asked: HashMap<u64, Ask>, busy: HashSet<u64>, wanted: HashSet<TileId>,
     charts: Vec<(u64, u64)>, sky: Option<(u64, bool)>, frame: u64,
-    field: Vec<Option<(StarId, f64, Vec<Point>)>>, orbits: Option<(u64, Vec<Vec<V3>>)>, belt: Option<(u64, Vec<[f64; 4]>)>,
+    pub(super) field: Vec<Option<(StarId, f64, Vec<Point>)>>, orbits: Option<(u64, Vec<Vec<V3>>)>, belt: Option<(u64, Vec<[f64; 4]>)>,
     balls: Vec<Ball>, lines: Vec<Line>, specks: Vec<Speck>, tiles: Vec<TileId>, lattice: Vec<Bead>, core: Vec<Bead>, gate: Vec<Bead>,
-    cluster: Option<(u64, u32, Vec<(V3, Galaxy)>)>, isles: Vec<Isle>,
+    pub(super) cluster: Option<(u64, u32, Vec<(V3, Galaxy)>)>, isles: Vec<Isle>,
     /// Whether the ground in view is complete.
     pub solid: bool, pub atom: Atom,
 }
@@ -53,6 +53,8 @@ impl Canvas {
         }
         true
     }
+    /// The laws have changed: nothing that was worked out holds any longer.
+    pub fn forget(&mut self, r: &mut Renderer) { let f = self.frame; *self = Canvas { frame: f, ..Canvas::default() }; r.land.clear(); r.deep.forget_galaxies() }
     fn learn(&self, x: &mut Explorer, r: &Renderer) { for k in 0..RING { if x.knots[k as usize].is_empty() && let Some(v) = r.deep.knots(universe(x.home, k, x.own).0) { x.knots[k as usize] = v.to_vec() } } }
     /// A layer of the chart texture for a body, taken from the one that was not seen for longest.
     fn slot(&mut self, key: u64) -> usize {
@@ -146,7 +148,7 @@ impl Canvas {
 
         // ---- the nucleus around this universe ----
         let tone = Tone { x: [0.30, 0.42, 0.75], y: [1.0, 0.55, 0.28], light: v3(-0.3, 0.8, 0.45) };
-        let shell = x.shell.as_ref().filter(|s| s.0.hole().is_none() && lg > LW - 0.12);
+        let shell = x.shell.as_ref().filter(|s| s.0.hole().is_none() && lg > LW + 0.58);
         if let Some((p, _)) = shell { nucleons(&p.grain, time, &mut self.core); let c = p.grain.core[p.grain.gate].0; self.core.push(Bead { pos: c, radius: 0.86, color: [0.0, 0.0, 0.0, -1.0] }) }
         else if lg < -11.9 { nucleons(&place.grain, time, &mut self.core); let c = place.grain.core[place.grain.gate].0; self.gate.push(Bead { pos: c, radius: 0.86, color: [1.0, 0.70, 0.40, 1.3] }); self.core.push(Bead { pos: c, radius: 0.86, color: [0.0, 0.0, 0.0, -1.0] }) }
         // ---- matter ----
@@ -176,11 +178,11 @@ impl Canvas {
         let s = &*self;
         if let Some((p, tie)) = shell {
             let eye = Explorer::core_eye(p, m::pow(10.0, lg - LW) * PROTON / FM, tie.rot(back));
-            out.push(Layer::Beads(BeadView { cam: cam(eye, axes.map(|a| tie.rot(a))), fade: up(LW - 0.12, LW + 0.3), beads: &s.core, fog: 0.05, back: true, tone, near: 0.02 }));
+            out.push(Layer::Beads(BeadView { cam: cam(eye, axes.map(|a| tie.rot(a))), fade: up(LW + 0.6, LW + 0.9), beads: &s.core, fog: 0.05, back: true, tone, near: 0.02 }));
         }
         let hue = |r: &Rules| (r.hue * r.tint * 0.55) as f32;
         if lg > LW - 4.2 && r.deep.has_web(place.seed) {
-            let through = if x.shell.as_ref().is_some_and(|s| s.0.hole().is_some()) { down(LW + 0.25, LW + RIM) } else { 1.0 };
+            let through = if x.shell.as_ref().is_some_and(|s| s.0.hole().is_some()) { down(LW + 0.55, LW + RIM) } else { 1.0 };
             out.push(Layer::Web(WebView { key: place.seed, cam: cam(x.web_eye(), axes), fade: up(LW - 4.1, LW - 2.9) * through, growth: x.growth as f32, hue: hue(&place.rules), bright: m::pow(10.0, (lg - LW + 0.7).min(0.0) * 0.75) as f32, glass: lg > LW - 0.6 }));
         }
         if !s.isles.is_empty() { out.push(Layer::Isles(IsleView { cam: cam(V3::ZERO, axes), fade: down(LW - 1.6, LW - 0.9) * up(w - 1.6, w - 0.8), isles: &s.isles, bright: 0.62 })) }
@@ -193,7 +195,7 @@ impl Canvas {
             let hole = sys.stars.iter().enumerate().find(|t| t.1.kind == BodyKind::Hole).map(|(i, t)| Hole { pos: sys.place(Where::Star(i as u8), x.years, &place.rules), horizon: t.mass * HORIZON, axis: v3(0.12, 1.0, 0.16).norm(), glow: if sys.stars.len() > 1 || place.path.star == Some(HEART) { 1.0 } else { 0.55 } });
             let near = (x.d() / AU * 1e-3).clamp(1e-12, 1.0);
             // The light of the sky is always there; the world in front of it only once we are close.
-            out.push(Layer::Space(SpaceView { cam: cam(x.system_eye(), axes), fade: 1.0, near, far: 3e3, balls: &s.balls, suns, hole, lines: &s.lines, specks: &s.specks, speck_size: (r.scene_size().1 as f32 / 260.0).clamp(2.6, 5.6), sky: inside, sky_turn: Quat::ID, living: None, stars: place.galaxy.as_ref().filter(|g| inside > 0.0 && r.deep.has_galaxy(g.seed)).map(|g| GalaxyView { key: g.seed, cam: cam(x.galaxy_eye(), axes), fade: inside, time: x.age, bright: 1.0, key_light: false, stars: 2.4 }) }));
+            out.push(Layer::Space(SpaceView { cam: cam(x.system_eye(), x.gaze()), fade: 1.0, near, far: 3e3, balls: &s.balls, suns, hole, lines: &s.lines, specks: &s.specks, speck_size: (r.scene_size().1 as f32 / 260.0).clamp(2.6, 5.6), sky: inside, sky_turn: Quat::ID, living: None, stars: place.galaxy.as_ref().filter(|g| inside > 0.0 && r.deep.has_galaxy(g.seed)).map(|g| GalaxyView { key: g.seed, cam: cam(x.galaxy_eye(), axes), fade: inside, time: x.age, bright: 1.0, key_light: false, stars: 2.4 }) }));
         }
         if let (Some(l), Some(sys), Some(b)) = (&place.land, &place.system, place.path.body) && !s.tiles.is_empty() && lg > -1.45 {
             let turn = x.spin();
@@ -207,7 +209,7 @@ impl Canvas {
             look.ao = 0.0;
         }
         // ---- the crystal, and matter ----
-        if (x.seed.is_some() && lg < 0.62 || lg < -0.3) && lg > -9.0 {
+        if (x.seed.is_some() && lg < 1.3 || lg < -0.3) && lg > -9.0 {
             let (eye, a) = x.crystal();
             let big = 1.0 / x.seed.map_or(1.0, |s| s.grown).max(0.05);
             let fade = up(-8.95, -8.45);
@@ -226,7 +228,7 @@ impl Canvas {
             let c = cam(eye, axes);
             out.push(Layer::Beads(BeadView { cam: c, fade, beads: &s.core, fog: 0.02, back: true, tone, near: 0.02 }));
             let far = d / (PROTON / FM);
-            let glass = 1.0 - smoothstep(7.0, 16.0, far) as f32;
+            let glass = 1.0 - smoothstep(9.5, 24.0, far) as f32;
             let (_, seed) = x.inner();
             let own = if r.deep.has_web(seed) { glass } else { 0.0 };
             if own < 1.0 { out.push(Layer::Beads(BeadView { cam: c, fade: fade * (1.0 - own), beads: &s.gate, fog: 0.02, back: false, tone, near: 0.02 })) }
@@ -286,7 +288,9 @@ impl Canvas {
             match w {
                 Where::Star(i) => {
                     let t = &s.stars[i as usize];
-                    self.specks.push(speck(if t.temp > 0.0 { blackbody(t.temp) } else { [1.0, 0.8, 0.6] }, 1.0));
+                    // A hole is a point of light only as long as its disc is smaller than a point.
+                    let a = if t.kind == BodyKind::Hole { 1.0 - smoothstep(0.1, 1.2, t.mass * HORIZON / v.len().max(1e-15) * px) } else { 1.0 };
+                    if a > 0.0 { self.specks.push(speck(if t.temp > 0.0 { blackbody(t.temp) } else { [1.0, 0.8, 0.6] }, a)) }
                     if t.kind != BodyKind::Hole && d < 3e4 { self.balls.push(Ball { kind: Kind::Star, pos, radius, spin: s.turn(w, x.years, rules), chart: 0, seed: (t.seed % 997) as f32 / 997.0, tint: sunlight(t.temp), temp: t.temp as f32, power: 1.4, air: [0.0; 3], scale: 0.0, cloud: 0.0, cloud_tint: [1.0; 3], ring: [0.0; 4] }) }
                 }
                 _ => {

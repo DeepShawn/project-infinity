@@ -14,12 +14,14 @@ pub struct Rules {
     pub life: f64,
     /// Direction in which light is tinted, in turns around the colour wheel, and how much.
     pub hue: f64, pub tint: f64,
+    /// Where along the fourth axis the ground of every world is cut.
+    pub w: f64,
     /// Depth in the chain of nested universes.
     pub depth: u32,
 }
-codec_struct!(Rules { g, power, c, twist, life, hue, tint, depth });
+codec_struct!(Rules { g, power, c, twist, life, hue, tint, w, depth });
 impl Rules {
-    pub fn home() -> Rules { Rules { g: 1.0, power: 2.0, c: 1.0, twist: 1.0, life: 1.0, hue: 0.6, tint: 0.0, depth: 0 } }
+    pub fn home() -> Rules { Rules { g: 1.0, power: 2.0, c: 1.0, twist: 1.0, life: 1.0, hue: 0.6, tint: 0.0, w: 0.0, depth: 0 } }
     /// Laws of the universe found inside a nucleus. Deeper universes stray farther from ours.
     pub fn nested(seed: u64, depth: u32) -> Rules {
         if depth == 0 { return Rules::home() }
@@ -32,9 +34,11 @@ impl Rules {
             c: around(&mut r, 1.6).min(4.0),
             twist: r.range(1.0 - 0.8 * far, 1.0 + 1.2 * far),
             life: around(&mut r, 0.8),
-            hue: r.f64(), tint: far * r.range(0.35, 1.0), depth,
+            hue: r.f64(), tint: far * r.range(0.35, 1.0), w: 0.0, depth,
         }
     }
+    /// Whether a universe with these laws can be computed at all.
+    pub fn sane(&self) -> bool { let r = |v: f64, a: f64, b: f64| v >= a && v <= b; r(self.g, 0.02, 40.0) && r(self.power, 1.2, 2.9) && r(self.c, 0.005, 50.0) && r(self.twist, -8.0, 8.0) && r(self.life, 0.0, 50.0) && r(self.hue, 0.0, 1.0) && r(self.tint, 0.0, 1.0) && r(self.w, -100.0, 100.0) && self.depth < 1000 }
     /// A sentence for the traveller who has just arrived.
     pub fn describe(&self) -> String {
         if self.depth == 0 { return "这里的一切常数都等于一。".into() }

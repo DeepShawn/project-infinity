@@ -20,6 +20,15 @@ codec_struct!(Path { ring, knot, star, body, spot });
 #[derive(Clone, Debug, PartialEq)]
 pub struct Address { pub seed: u64, pub rules: Option<Rules>, pub path: Path, pub outer: Vec<Path>, pub lg: f64, pub rot: Quat, pub years: f64, pub age: f64, pub fwd: V3, pub pitch: f64 }
 codec_struct!(Address { seed, rules, path, outer, lg, rot, years, age, fwd, pitch });
+impl Address {
+    /// Whether every number in it can be a place. Addresses come from strangers.
+    pub fn sane(&self) -> bool {
+        let n = |v: &[f64], most: f64| v.iter().all(|x| x.is_finite() && x.abs() <= most);
+        let path = |p: &Path| p.ring < RING && p.spot.is_none_or(|s| n(&s.arr(), 10.0) && s.len2() > 0.01);
+        path(&self.path) && self.outer.len() <= 32 && self.outer.iter().all(path) && n(&[self.lg, self.pitch], 40.0) && n(&[self.years], 1e7) && n(&[self.age], 1e5) && n(&self.fwd.arr(), 10.0)
+            && n(&[self.rot.x, self.rot.y, self.rot.z, self.rot.w], 2.0) && self.rot.dot(self.rot) > 0.1 && self.rules.is_none_or(|r| r.sane())
+    }
+}
 
 /// Seed and laws of one of the universes on the ring. `own` replaces the laws of the first.
 pub fn universe(seed: u64, ring: u32, own: Option<Rules>) -> (u64, Rules) {
@@ -48,7 +57,7 @@ pub fn about(s: &System, w: Where) -> (String, String) {
     match w {
         Where::Star(i) => {
             let t = &s.stars[i as usize];
-            let kind = match t.kind { BodyKind::Hole => "黑洞".into(), BodyKind::Neutron => "中子星".into(), _ => format!("{} K", (t.temp / 10.0).round() * 10.0) };
+            let kind = match t.kind { BodyKind::Hole => return (t.name.clone(), if t.mass > 1e4 { format!("黑洞 · {:.0} 万太阳质量", t.mass / 1e4) } else { format!("黑洞 · {:.1} 太阳质量", t.mass) }), BodyKind::Neutron => "中子星".into(), _ => format!("{} K", (t.temp / 10.0).round() * 10.0) };
             (t.name.clone(), format!("{kind} · {:.2} 太阳质量 · {} 颗行星", t.mass, s.planets.len()))
         }
         _ => {

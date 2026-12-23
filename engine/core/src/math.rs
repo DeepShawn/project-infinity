@@ -84,6 +84,7 @@ impl V3 {
         v3(self.y * o.z - self.z * o.y, self.z * o.x - self.x * o.z, self.x * o.y - self.y * o.x)
     }
     #[inline] pub fn f32(self) -> [f32; 3] { [self.x as f32, self.y as f32, self.z as f32] }
+    #[inline] pub fn arr(self) -> [f64; 3] { [self.x, self.y, self.z] }
     #[inline] pub fn ext(self, w: f64) -> V4 { v4(self.x, self.y, self.z, w) }
     /// Any unit vector perpendicular to `self`.
     pub fn any_perp(self) -> V3 {

@@ -40,6 +40,8 @@ impl Land {
     pub fn add(&mut self, g: &Gpu, planet: u64, t: &Tile) {
         self.tiles.insert((planet, t.id), Mesh { buf: g.buffer("tile", bytemuck::cast_slice::<Vert, u8>(&t.verts), BufferUsages::VERTEX), center: t.center, used: std::cell::Cell::new(self.frame) });
     }
+    /// Forgets everything: the worlds have changed.
+    pub fn clear(&mut self) { self.tiles.clear() }
     /// Forgets the tiles that were not needed for longest.
     pub fn trim(&mut self, keep: usize) {
         if self.tiles.len() <= keep { return }

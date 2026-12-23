@@ -9,7 +9,8 @@ use std::collections::VecDeque;
 
 /// Where a chamber comes from, which decides what happens after it.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Origin { Stage(usize), Maze { seed: u64, run: u32 }, /** Found in the world, or sent by someone. */ Other(String), /** Being built. */ Draft }
+pub enum Origin { Stage(usize), /** Guards a law of the universe. */ Law { law: usize, stage: usize }, Maze { seed: u64, run: u32 }, /** Found in the world, or sent by someone. */ Other(String), /** Being built. */ Draft }
+impl Origin { /** The built-in chamber this is, if it is one. */ pub fn stage(&self) -> Option<usize> { match self { Origin::Stage(i) | Origin::Law { stage: i, .. } => Some(*i), _ => None } } }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sheet { None, Menu, Laws }
 /// A future self that shows the way.
@@ -377,7 +378,7 @@ impl Play {
     fn menu(&mut self, cx: &mut Cx) -> Go {
         let mut go = Go::Stay;
         let name = self.s.level().name.clone();
-        let ask = matches!(self.origin, Origin::Stage(_)) && !self.asked;
+        let ask = self.origin.stage().is_some() && !self.asked;
         let guiding = self.guide.is_some();
         let tilts = self.allowed(power::TILT) || self.allowed(power::TURN);
         let mut p = cx.pen();
@@ -413,6 +414,7 @@ impl Play {
         let line = format!("{:.1} 秒 · {} 次人生", ticks as f64 * DT, lives);
         let origin = self.origin.clone();
         let level = self.s.level().clone();
+        let cx_solved: Vec<String> = cx.profile.solved.iter().map(|s| s.id.clone()).collect();
         let mut p = cx.pen();
         let (w, h, u) = (p.w, p.h, p.u);
         p.dim(id("over"), 0.55 * k);
@@ -422,6 +424,7 @@ impl Play {
         p.sphere(0.5 * w, y - 70.0 * u, 58.0 * u, 0.95, turn);
         let (title, sub, next) = match &origin {
             Origin::Stage(i) => (levels::STAGES[*i].name.to_string(), format!("你领会了「{}」", levels::STAGES[*i].about), if i + 1 < levels::STAGES.len() { "下一间" } else { "回到宇宙" }),
+            Origin::Law { law, .. } => { let l = &crate::explore::quest::LAWS[*law]; let left = l.rooms.iter().filter(|r| cx_solved.iter().all(|s| s != levels::STAGES[**r].id)).count(); if left > 0 { (level.name.clone(), format!("{}之核还有 {left} 道门", l.name), "下一道门") } else { (format!("你领会了{}", l.name), format!("从此你可以{}", l.gift), "回到宇宙") } }
             Origin::Maze { run, .. } => ("迷宫".into(), format!("已连破 {} 座四维迷宫", run + 1), "下一座"),
             Origin::Other(s) => (level.name.clone(), s.clone(), "离开"),
             Origin::Draft => (level.name.clone(), "它可以被解开".into(), "继续创作"),
@@ -434,6 +437,7 @@ impl Play {
             if p.word(id("next"), 0.5 * w, y + 150.0 * u, 20.0 * u, 0.3, next, of(IVORY, 1.0)) || p.touch.struck(Key::Enter) {
                 go = match &origin {
                     Origin::Stage(i) if i + 1 < levels::STAGES.len() => Go::Swap(Box::new(Play::stage(i + 1))),
+                    Origin::Law { law, .. } if let Some(i) = crate::explore::quest::LAWS[*law].rooms.iter().copied().find(|r| cx_solved.iter().all(|s| s != levels::STAGES[*r].id)) => Go::Swap(Box::new(Play::new(levels::build(&levels::STAGES[i]), Origin::Law { law: *law, stage: i }))),
                     Origin::Maze { seed, run } => Go::Swap(Box::new(Play::maze(inf_core::hash::seed(*seed, *run as u64 + 1), run + 1))),
                     _ => Go::Pop(Reply::Solved),
                 };
@@ -455,7 +459,7 @@ impl Play {
         }
         let said = self.said.map(|(i, t)| (c.level.notes[i].text.clone(), smooth(t)));
         let (name, intro) = (c.level.name.clone(), c.level.intro.clone());
-        let (age, first) = (self.age, matches!(self.origin, Origin::Stage(0)) && !self.moved);
+        let (age, first) = (self.age, self.origin.stage() == Some(0) && !self.moved);
         self.hint_at -= dt;
         let warn = self.hint_at;
         let mut p = cx.pen();
@@ -564,7 +568,7 @@ impl Screen for Play {
             if self.s.now().done && self.over.is_none() {
                 self.over = Some(0.0);
                 let (t, l) = (self.s.now().tick, self.s.now().lives.len() as u8);
-                match &self.origin { Origin::Stage(i) => { cx.profile.solve(levels::STAGES[*i].id, t, l); } Origin::Maze { run, .. } => cx.profile.mazes = cx.profile.mazes.max(run + 1), _ => {} }
+                match &self.origin { Origin::Stage(i) | Origin::Law { stage: i, .. } => { cx.profile.solve(levels::STAGES[*i].id, t, l); } Origin::Maze { run, .. } => cx.profile.mazes = cx.profile.mazes.max(run + 1), _ => {} }
                 cx.keep();
             }
         }
@@ -596,7 +600,7 @@ impl Screen for Play {
     }
     fn done(&mut self, _cx: &mut Cx, _id: u64, d: &mut Done) -> bool {
         let Done::Solve(log) = d else { return false };
-        if let Origin::Stage(i) = self.origin && self.asked {
+        if let Some(i) = self.origin.stage() && self.asked {
             let level = levels::build(&levels::STAGES[i]);
             let all = std::mem::take(log);
             self.guide = Some(Guide { s: Session::new(level.clone()), deeds: all.iter().cloned().collect(), acc: 0.0, start: level, all });
@@ -607,7 +611,7 @@ impl Screen for Play {
         if self.over.is_none() && self.s.now().tick > 120 && !matches!(self.origin, Origin::Draft) {
             if self.s.outside.is_some() { self.s.give_up() }
             let mut s = self.s.store();
-            let o = match &self.origin { Origin::Stage(i) => (0u8, *i as u64, String::new()), Origin::Maze { seed, run } => (1, *seed, run.to_string()), Origin::Other(t) => (2, 0, t.clone()), Origin::Draft => (3, 0, String::new()) };
+            let o = match &self.origin { Origin::Stage(i) => (0u8, *i as u64, String::new()), Origin::Law { law, stage } => (4, *stage as u64, law.to_string()), Origin::Maze { seed, run } => (1, *seed, run.to_string()), Origin::Other(t) => (2, 0, t.clone()), Origin::Draft => (3, 0, String::new()) };
             s.put(b"FROM", &o);
             cx.host.save("visit", Some(&s.encode()));
         }
@@ -617,7 +621,7 @@ impl Screen for Play {
 pub fn resume(b: &[u8]) -> Option<Play> {
     let s = inf_core::save::Save::decode(b, &[]).ok()?;
     let (k, n, t): (u8, u64, String) = s.get(b"FROM").ok()??;
-    let o = match k { 0 if (n as usize) < levels::STAGES.len() => Origin::Stage(n as usize), 1 => Origin::Maze { seed: n, run: t.parse().ok()? }, 2 => Origin::Other(t), _ => return None };
+    let o = match k { 0 if (n as usize) < levels::STAGES.len() => Origin::Stage(n as usize), 1 => Origin::Maze { seed: n, run: t.parse().ok()? }, 2 => Origin::Other(t), 4 if (n as usize) < levels::STAGES.len() => Origin::Law { law: t.parse().ok().filter(|l| *l < 7)?, stage: n as usize }, _ => return None };
     let mut p = Play::of(Session::restore(&s).ok()?, o);
     p.age = 10.0;
     p.moved = true;

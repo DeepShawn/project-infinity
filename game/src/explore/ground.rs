@@ -47,13 +47,14 @@ impl Feet {
         self.fwd = (self.fwd - self.dir * self.fwd.dot(self.dir)).norm();
         a * (1.0 - share)
     }
-    /// Turns towards a place by a share of the way.
-    pub fn face(&mut self, to: V3, share: f64) {
+    /// Turns towards a place by a share of the way; returns the angle that is left.
+    pub fn face(&mut self, to: V3, share: f64) -> f64 {
         let t = to - self.dir * to.dot(self.dir);
-        if t.len2() < 1e-24 { return }
+        if t.len2() < 1e-24 { return 0.0 }
         let t = t.norm();
         let a = m::atan2(self.fwd.cross(t).dot(self.dir), self.fwd.dot(t));
         self.turn(a * share);
+        a.abs() * (1.0 - share)
     }
 }
 

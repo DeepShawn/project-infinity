@@ -37,15 +37,19 @@ pub struct System {
 
 fn climate(lum: f64, a: f64, air: f64) -> f64 { 255.0 * m::pow(lum, 0.25) / a.sqrt() * (1.0 + 0.13 * air) }
 
-fn world(sd: u64, name: String, mass: f64, a: f64, lum: f64, snow: f64, r: &mut Rng, moon: bool) -> (BodyKind, Land) {
+fn world(sd: u64, name: String, mass: f64, a: f64, lum: f64, snow: f64, r: &mut Rng, moon: bool, rules: &Rules) -> (BodyKind, Land) {
     let me = mass / EARTH;
     if me > 9.0 { let l = Land::new(sd, name, Climate::Gas, natural_radius(BodyKind::Gas, mass) * AU, climate(lum, a, 0.0), 0.0, Air::gas(r)); return (BodyKind::Gas, l) }
     let air = if me < 0.08 { 0.0 } else { (me.min(3.0) * r.range(0.3, 1.8)).min(3.0) };
     let t = climate(lum, a, air);
     let wet = if a > snow { 0.9 } else { r.range(0.0, 1.0) };
-    let c = if t > 640.0 { Climate::Lava } else if t < 238.0 { if wet > 0.35 || moon { Climate::Ice } else { Climate::Rock } } else if air < 0.05 { Climate::Rock } else if (262.0..325.0).contains(&t) && wet > 0.18 { Climate::Garden } else if t > 325.0 && air > 1.2 { Climate::Steam } else { Climate::Desert };
+    // Where matter comes alive easily, it does so in colder and in hotter places.
+    let ease = m::ln(rules.life.max(0.01));
+    let c = if t > 640.0 { Climate::Lava } else if t < 238.0 { if wet > 0.35 || moon { Climate::Ice } else { Climate::Rock } } else if air < 0.05 { Climate::Rock } else if (262.0 - 34.0 * ease..325.0 + 45.0 * ease).contains(&t) && wet * rules.life > 0.18 { Climate::Garden } else if t > 325.0 && air > 1.2 { Climate::Steam } else { Climate::Desert };
     let kind = match c { Climate::Garden => BodyKind::Ocean, Climate::Ice => BodyKind::Ice, _ => BodyKind::Rock };
-    (kind, Land::new(sd, name, c, natural_radius(kind, mass) * AU, t, wet, Air::new(c, air, t, r)))
+    let mut l = Land::new(sd, name, c, natural_radius(kind, mass) * AU, t, wet, Air::new(c, air, t, r));
+    l.slide(rules.w);
+    (kind, l)
 }
 
 /// A star, a planet, or a moon of a planet.
@@ -66,6 +70,7 @@ impl System {
         if odd < 0.05 { (0.0, 0.6) } else if odd < 0.09 { (600_000.0, 0.05) } else { (star_temperature(mass), star_luminosity(mass)) }
     }
     pub fn planet(&self, w: Where) -> Option<&Planet> { match w { Where::Star(_) => None, Where::Planet(i) => self.planets.get(i as usize), Where::Moon(i, k) => self.planets.get(i as usize)?.moons.get(k as usize) } }
+    pub fn has(&self, w: Where) -> bool { match w { Where::Star(i) => (i as usize) < self.stars.len(), _ => self.planet(w).is_some() } }
     /// Every body: stars, then each planet followed by its moons.
     pub fn all(&self) -> Vec<Where> {
         let mut v: Vec<Where> = (0..self.stars.len()).map(|i| Where::Star(i as u8)).collect();
@@ -145,7 +150,7 @@ impl System {
             if i > 1 && s.belt.is_none() && icy && r.chance(0.6) { s.belt = Some((a * 0.94, a * 1.08)); a *= 1.7; continue }
             let pname = names::planet(&name, s.planets.len());
             let mass = me * EARTH;
-            let (kind, land) = world(ps, pname.clone(), mass, a, lum, snow, &mut q, false);
+            let (kind, land) = world(ps, pname.clone(), mass, a, lum, snow, &mut q, false, rules);
             let mut p = Planet { seed: ps, name: pname.clone(), kind, mass, a, e: 0.05 * q.f64() * q.f64(), inc: 0.03 * q.gauss(), node: q.range(0.0, m::TAU), arg: q.range(0.0, m::TAU), mean: q.range(0.0, m::TAU), tilt: 0.45 * q.gauss().abs(), day: q.range(9.0, 40.0), ring: None, moons: vec![], land };
             let rad = natural_radius(kind, mass);
             if (kind == BodyKind::Gas && q.chance(0.55)) || q.chance(0.05) { p.ring = Some(Ring { inner: rad * q.range(1.3, 1.6), outer: rad * q.range(2.0, 2.6), hue: q.f64() as f32, dense: q.range(0.35, 0.95) as f32 }) }
@@ -158,14 +163,13 @@ impl System {
                 let mut w = Rng::new(ms);
                 let mm = mass * if kind == BodyKind::Gas { m::exp(w.range(m::ln(2e-6), m::ln(9e-5))) } else { m::exp(w.range(m::ln(1e-3), m::ln(1.3e-2))) };
                 let mn = names::moon(&pname, k as usize);
-                let (mk, ml) = world(ms, mn.clone(), mm, a, lum, snow, &mut w, true);
+                let (mk, ml) = world(ms, mn.clone(), mm, a, lum, snow, &mut w, true, rules);
                 p.moons.push(Planet { seed: ms, name: mn, kind: mk, mass: mm, a: ma, e: 0.01 * w.f64(), inc: 0.04 * w.gauss(), node: w.range(0.0, m::TAU), arg: 0.0, mean: w.range(0.0, m::TAU), tilt: 0.02, day: 0.0, ring: None, moons: vec![], land: ml });
                 ma *= w.range(1.6, 2.1);
             }
             s.planets.push(p);
             a *= r.range(1.45, 2.05);
         }
-        let _ = rules;
         s
     }
     /// Which planet is the best place to look for company.
