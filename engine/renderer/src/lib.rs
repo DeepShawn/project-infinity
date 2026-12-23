@@ -14,6 +14,7 @@ pub mod text;
 pub mod ui;
 
 pub use gpu::Gpu;
+pub use wgpu;
 pub use post::Look;
 pub use ui::{Align, Ui};
 use post::{Post, Steps, Targets};

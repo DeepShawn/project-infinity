@@ -1,0 +1,64 @@
+//! The beginning: a universe in the palm of a hand.
+
+use super::{Cx, Go, Screen, atlas::Atlas, pen::*, play, settings::Settings, touch::*, work::{Done, Task}};
+use inf_audio::Cmd;
+use inf_core::{V3, m, v3};
+use inf_renderer::{Align, Layer, Look, deep::{Camera, WebView}};
+
+pub struct Home { seed: u64, asked: bool, ready: bool, t: f32, turn: [f64; 2], spin: f64, far: f64, heard: bool, visit: Option<Vec<u8>> }
+impl Home { pub fn new(seed: u64) -> Home { Home { seed, asked: false, ready: false, t: 0.0, turn: [0.3, 0.25], spin: 0.06, far: 3.4, heard: false, visit: None } } }
+impl Screen for Home {
+    fn name(&self) -> &'static str { "home" }
+    fn back(&mut self, cx: &mut Cx, _: &super::Reply) { self.heard = false; self.visit = cx.host.load("visit") }
+    fn done(&mut self, cx: &mut Cx, _: u64, d: &mut Done) -> bool { let Done::Web(w) = d else { return false }; cx.r.deep.add_web(&cx.r.gpu, 1, w); self.ready = true; self.t = 0.0; cx.gov.reset(); true }
+    fn frame(&mut self, cx: &mut Cx) -> Go {
+        if !self.asked { self.asked = true; self.visit = cx.host.load("visit"); let (g, n) = [(32, 24_000), (64, 60_000), (64, 110_000), (64, 220_000)][cx.gov.tier]; cx.submit(Task::Web { seed: self.seed, grid: g, count: n }); }
+        if !self.heard { self.heard = true; cx.sound.push(Cmd::Pad { root: 41.2, scale: 4, bright: 0.45, gain: 0.55 }); cx.sound.push(Cmd::Space(1.0)); cx.sound.push(Cmd::Choir(vec![])); cx.sound.push(Cmd::Dive { at: 0.0, gain: 0.0 }) }
+        if self.ready { self.t += cx.dt }
+        let g = cx.touch.gesture();
+        if g.n > 0 { self.spin = (g.pan[0] * 0.006) as f64 / cx.dt.max(0.004) as f64; self.turn[1] = (self.turn[1] + g.pan[1] as f64 * 0.005).clamp(-1.3, 1.3) }
+        self.spin += (0.06 - self.spin) * (1.0 - m::exp(-1.8 * cx.dt as f64));
+        self.turn[0] -= self.spin * cx.dt as f64;
+        self.far = (self.far * m::exp(-g.zoom as f64)).clamp(1.6, 6.0);
+        let mut go = Go::Stay;
+        let ready = self.ready;
+        let t = self.t;
+        let visit = self.visit.is_some();
+        {
+            let mut p = cx.pen();
+            let (w, h, u) = (p.w, p.h, p.u);
+            let [_, st, sr, sb] = p.safe;
+            let tall = p.portrait();
+            if !ready { let a = p.time as f32; p.sphere(0.5 * w, 0.45 * h, 60.0 * u, 0.7, a * 1.4); }
+            let a = smooth((t - 0.9) / 1.6);
+            let b = smooth((t - 1.8) / 1.2);
+            let y = if tall { st + 0.13 * h } else { st + 0.17 * h };
+            p.spaced(0.5 * w, y, if tall { 34.0 } else { 30.0 } * u, 0.55, "掌中无限", Align::Center, of(IVORY, a));
+            p.spaced(0.5 * w, y + 26.0 * u, 11.0 * u, 0.7, "PROJECT ∞", Align::Center, of(BRASS, 0.85 * a));
+            let item = |p: &mut Pen, i: usize, n: usize, k: &str, s: &str| {
+                let (x, yy) = if tall { (w * (0.5 + (i as f32 - 0.5 * (n as f32 - 1.0)) * 0.235), h - sb - 64.0 * u) } else { (w * (0.5 + (i as f32 - 0.5 * (n as f32 - 1.0)) * 0.15), h - sb - 36.0 * u) };
+                p.word(id(k), x, yy, 18.0 * u, 0.25, s, of(IVORY, 0.95 * b))
+            };
+            if b > 0.05 {
+                if item(&mut p, 0, 2, "rooms", "谜题") { go = Go::Push(Box::new(Atlas::new(&super::Profile::default()))) }
+                if item(&mut p, 1, 2, "set", "设置") { go = Go::Push(Box::new(Settings::new())) }
+                if visit && p.word(id("resume"), 0.5 * w, h - sb - if tall { 124.0 } else { 84.0 } * u, 15.0 * u, 0.2, "继续上次的房间", of(BRASS, 0.95 * b)) { go = Go::Stay; if let Some(q) = self.visit.take().and_then(|v| play::resume(&v)) { go = Go::Push(Box::new(q)) } }
+            }
+            let _ = sr;
+        }
+        if let Go::Push(s) = &go && s.name() == "atlas" { go = Go::Push(Box::new(Atlas::new(cx.profile))) }
+        if let Go::Push(s) = &go && s.name() == "chamber" { cx.host.save("visit", None) }
+        let ty = if cx.h > cx.w { 0.62 } else { 0.42 };
+        let tan = [ty * (cx.w / cx.h) as f64, ty];
+        let far = self.far * (0.62 / ty) * if cx.h > cx.w { (0.36 / tan[0]).max(1.0) } else { 1.0 };
+        let (s, c) = m::sincos(self.turn[0]);
+        let (sp, cp) = m::sincos(self.turn[1]);
+        let back = v3(s * cp, sp, c * cp);
+        let right = V3::Y.cross(back).norm();
+        let cam = Camera { eye: back * far + v3(0.0, -0.06, 0.0), axes: [right, back.cross(right), back], tan, time: cx.time as f32 };
+        let grow = 0.02 + 0.98 * m::pow((self.t as f64 / 9.0).min(1.0), 1.3);
+        let look = Look { tan: tan.map(|v| v as f32), time: cx.time as f32, ..Look::default() };
+        if ready { cx.show(&[Layer::Web(WebView { key: 1, cam, fade: smooth(t / 1.5), growth: grow as f32, hue: 0.0, bright: 1.0, glass: true })], look, false) } else { cx.show(&[], look, false) }
+        go
+    }
+}

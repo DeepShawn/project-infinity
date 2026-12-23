@@ -14,6 +14,12 @@ inf-spacetime.workspace = true
 inf-universe.workspace = true
 inf-renderer.workspace = true
 log.workspace = true
+bytemuck.workspace = true
+inf-audio.workspace = true
 
 [lints]
 workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+pollster = "1"
+png = "0.18"

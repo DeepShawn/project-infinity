@@ -4,7 +4,10 @@
 use crate::{chamber::*, level::*, session::Session};
 use inf_core::{V4, m};
 
-pub struct Bot { pub s: Session, /** Everything done so far, for replaying it as a hint. */ pub log: Vec<Input>, pub limit: u32 }
+/// One thing a player does: an input for a tick, or a journey into the past.
+#[derive(Clone, Debug)]
+pub enum Deed { Tick(Input), Back(u64, bool) }
+pub struct Bot { pub s: Session, /** Everything done so far, for replaying it as a hint. */ pub log: Vec<Deed>, pub limit: u32 }
 type Try = Result<(), String>;
 
 /// Just behind an opening, which happens only when it leads straight on.
@@ -15,7 +18,7 @@ impl Bot {
     pub fn new(l: Level) -> Bot { Bot { s: Session::new(l), log: vec![], limit: 60 * 40 } }
     pub fn me(&self) -> &Actor { self.s.me().expect("somebody is here") }
     pub fn go(&mut self, i: Input) {
-        self.log.push(i.clone());
+        self.log.push(Deed::Tick(i.clone()));
         self.s.step(i);
         #[cfg(test)]
         if std::env::var("TRACE").is_ok() {
@@ -154,6 +157,7 @@ impl Bot {
         if !self.s.leave(fork) { return Err("cannot leave".into()) }
         self.s.watch(t);
         if !self.s.arrive() { return Err("cannot arrive".into()) }
+        self.log.push(Deed::Back(ticks, fork));
         self.go(Input::default());
         Ok(())
     }

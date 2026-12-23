@@ -111,6 +111,8 @@ impl<T: Codec + Copy + Default, const N: usize> Codec for [T; N] {
     fn enc(&self, w: &mut Writer) { for v in self { v.enc(w) } }
     fn dec(r: &mut Reader) -> R<Self> { let mut o = [T::default(); N]; for v in &mut o { *v = T::dec(r)? } Ok(o) }
 }
+impl<A: Codec, B: Codec, C: Codec> Codec for (A, B, C) { fn enc(&self, w: &mut Writer) { self.0.enc(w); self.1.enc(w); self.2.enc(w) } fn dec(r: &mut Reader) -> R<Self> { Ok((A::dec(r)?, B::dec(r)?, C::dec(r)?)) } }
+impl<A: Codec, B: Codec, C: Codec, D: Codec> Codec for (A, B, C, D) { fn enc(&self, w: &mut Writer) { self.0.enc(w); self.1.enc(w); self.2.enc(w); self.3.enc(w) } fn dec(r: &mut Reader) -> R<Self> { Ok((A::dec(r)?, B::dec(r)?, C::dec(r)?, D::dec(r)?)) } }
 impl<A: Codec, B: Codec> Codec for (A, B) { fn enc(&self, w: &mut Writer) { self.0.enc(w); self.1.enc(w) } fn dec(r: &mut Reader) -> R<Self> { Ok((A::dec(r)?, B::dec(r)?)) } }
 
 /// Implements [`Codec`] field by field, in the order written. Changing the list is a format change.

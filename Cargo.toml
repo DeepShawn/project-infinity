@@ -8,6 +8,7 @@ members = [
   "engine/spacetime",
   "engine/universe",
   "engine/renderer",
+  "engine/audio",
   "game",
   # "engine/life",
   # "engine/scripting",

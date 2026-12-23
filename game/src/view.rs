@@ -69,7 +69,9 @@ pub fn eye(s: &Session, k: f64) -> (u16, V4, M4, f64) {
 
 impl Scene {
     fn still(&mut self, c: &Chamber, open: f32) {
-        self.rev += 1;
+        // The renderer keeps what does not change, and tells rooms apart by this number.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        self.rev = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.fixed.clear();
         self.still.clear();
         self.moods.clear();

@@ -1,0 +1,620 @@
+//! Being in a chamber: walking, looking, folding, turning, and stepping out of time.
+
+use super::{Cx, Go, Reply, Screen, pen::*, touch::*, work::{Done, Task}};
+use crate::{bot::Deed, chamber::*, level::*, levels, session::Session, view};
+use inf_audio::{Cmd as Snd, Hit, Kind};
+use inf_core::{M4, V4, clock::FixedClock, m};
+use inf_renderer::{Align, Layer, Look, chamber::Figure};
+use std::collections::VecDeque;
+
+/// Where a chamber comes from, which decides what happens after it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Origin { Stage(usize), Maze { seed: u64, run: u32 }, /** Found in the world, or sent by someone. */ Other(String), /** Being built. */ Draft }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sheet { None, Menu, Laws }
+/// A future self that shows the way.
+struct Guide { s: Session, deeds: VecDeque<Deed>, acc: f32, start: Level, all: Vec<Deed> }
+
+pub struct Play {
+    pub s: Session, scene: view::Scene, clock: FixedClock, pub origin: Origin,
+    stick: Option<(i64, [f32; 2])>, look: [f64; 2], turn: f64, acts: VecDeque<(Act, [i16; 2])>, cmds: Vec<Cmd>,
+    sheet: Sheet, fork: bool, back_for: f32, drag: bool,
+    tilt: [f32; 2], sensor: bool, zero: Option<[f32; 2]>, twist: bool,
+    age: f32, over: Option<f32>, said: Option<(usize, f32)>, hint_at: f32, guide: Option<Guide>, asked: bool,
+    flash: f32, shake: f32, laws: Laws, moved: bool, first: bool, still: f32,
+}
+const LOOK: f64 = 0.0052;
+fn small(v: f32) -> i8 { (v.clamp(-1.0, 1.0) * 127.0).round() as i8 }
+
+/// Root and scale of the music in each kind of place.
+pub fn tune(md: Mood) -> (f32, u8, f32) { match md { Mood::Day => (65.4, 0, 0.55), Mood::Night => (49.0, 1, 0.30), Mood::Dusk => (55.0, 5, 0.42), Mood::Dawn => (73.4, 0, 0.50), Mood::Void => (41.2, 4, 0.35), Mood::Deep => (46.2, 2, 0.28), Mood::Mist => (61.7, 2, 0.45), Mood::Ember => (43.7, 3, 0.30) } }
+/// The field of view: tangents of half the angles.
+pub fn lens(w: f32, h: f32) -> [f64; 2] { let a = (w / h) as f64; let ty = (0.50 / a).clamp(0.62, 1.02); [ty * a, ty] }
+/// Where a point of the current space lies on the screen, and how far away it is.
+fn on_screen(e: &(u16, V4, M4, f64), tan: [f64; 2], w: f32, h: f32, p: V4) -> Option<([f32; 2], f64)> {
+    let l = e.2.tmul_v(p - e.1);
+    if l.z > -0.05 || l.w.abs() > 1.0 { return None }
+    let (x, y) = (l.x / -l.z / tan[0], l.y / -l.z / tan[1]);
+    (x.abs() < 1.0 && y.abs() < 1.0).then_some(([(x as f32 * 0.5 + 0.5) * w, (0.5 - y as f32 * 0.5) * h], -l.z))
+}
+
+impl Play {
+    pub fn new(level: Level, origin: Origin) -> Play { Play::of(Session::new(level), origin) }
+    pub fn of(s: Session, origin: Origin) -> Play {
+        let laws = s.now().laws;
+        Play { s, scene: Default::default(), clock: FixedClock::new(60.0), origin, stick: None, look: [0.0; 2], turn: 0.0, acts: VecDeque::new(), cmds: vec![], sheet: Sheet::None, fork: false, back_for: 0.0, drag: false, tilt: [0.0; 2], sensor: false, zero: None, twist: false, age: 0.0, over: None, said: None, hint_at: 0.0, guide: None, asked: false, flash: 0.0, shake: 0.0, laws, moved: false, first: true, still: 0.0 }
+    }
+    pub fn stage(i: usize) -> Play { Play::new(levels::build(&levels::STAGES[i]), Origin::Stage(i)) }
+    pub fn maze(seed: u64, run: u32) -> Play {
+        let size = match run { 0 => [3, 3, 2], 1 => [4, 3, 2], 2 => [4, 4, 2], 3 => [4, 4, 3], 4 => [5, 4, 3], 5..8 => [5, 5, 3], _ => [6, 6, 4] };
+        Play::new(levels::maze_level(seed, size).0, Origin::Maze { seed, run })
+    }
+    fn allowed(&self, p: u32) -> bool { self.s.level().powers & p != 0 }
+
+    /// The direction through a point of the screen, as an input.
+    fn through(tan: [f64; 2], w: f32, h: f32, p: [f32; 2]) -> [i16; 2] {
+        let x = (p[0] / w * 2.0 - 1.0) as f64 * tan[0];
+        let y = (1.0 - p[1] / h * 2.0) as f64 * tan[1];
+        [(x * TAP).clamp(-32000.0, 32000.0) as i16, (y * TAP).clamp(-32000.0, 32000.0) as i16]
+    }
+    /// Fingers are blunt: looks around the touched point for something that can be touched.
+    fn aim(&self, tan: [f64; 2], w: f32, h: f32, p: [f32; 2], blunt: f32) -> [i16; 2] {
+        let exact = Self::through(tan, w, h, p);
+        let Some(a) = self.s.now().me() else { return exact };
+        let v = a.view();
+        let hits = |t: [i16; 2]| self.s.now().target(a, (v.c[0] * (t[0] as f64 / TAP) + v.c[1] * (t[1] as f64 / TAP) - v.c[2]).norm()).is_some();
+        if hits(exact) || a.held.is_some() { return exact }
+        for r in [0.5, 1.0] {
+            for k in 0..8 { let q = (k as f32 * 0.785).sin_cos(); let t = Self::through(tan, w, h, [p[0] + q.1 * r * blunt, p[1] + q.0 * r * blunt]); if hits(t) { return t } }
+        }
+        exact
+    }
+    fn hear(&mut self, cx: &mut Cx) {
+        let c = self.s.now();
+        let Some(a) = self.s.me() else { return };
+        let (e, right, sp, me) = (a.eye(), a.frame.c[0], a.space, a.life);
+        let _ = me;
+        let mut buzz = 0;
+        for ev in &c.events {
+            let d = ev.pos - e;
+            let l = d.len() / a.size;
+            let near = ev.space == sp;
+            let gain = (1.0 / (1.0 + (l / 5.0).powi(2))) as f32 * if near { 1.0 } else { 0.35 };
+            let pan = if near && l > 0.3 { (d.norm().dot(right) * 0.8) as f32 } else { 0.0 };
+            let f = ev.force as f32;
+            let own = l < 2.2 && near;
+            let (kind, g, p) = match ev.kind {
+                What2::Step => (Kind::Step, 0.30, 1.0 / (f.max(0.05)).sqrt()),
+                What2::Land => { self.shake = (f * 0.012).min(0.25); (Kind::Land, (f * 0.12).clamp(0.2, 1.0), 1.0) }
+                What2::Grab => { buzz = buzz.max(12); (Kind::Grab, 0.8, 1.0) }
+                What2::Drop => (Kind::Drop, 0.8, 1.0),
+                What2::Throw => (Kind::Throw, 0.8, 1.0),
+                What2::Hit => (Kind::Stone, (0.25 + f).min(1.0), 1.0),
+                What2::Press => { buzz = buzz.max(20); (Kind::Plate, 0.8, 1.0) }
+                What2::Release => (Kind::Release, 0.7, 1.0),
+                What2::Door => (Kind::Door, 0.9, if f > 0.5 { 1.0 } else { 0.85 }),
+                What2::Lever => { buzz = buzz.max(18); (Kind::Lever, 0.9, 1.0) }
+                What2::Sew => { buzz = buzz.max(24); (Kind::Sew, 0.7, 1.0) }
+                What2::Unsew => (Kind::Unsew, 0.7, 1.0),
+                What2::Cross => { if own { self.flash = 0.35 } (Kind::Cross, if own { 0.6 } else { 0.25 }, 1.0 / (f.max(0.05)).sqrt()) }
+                What2::Break => { buzz = buzz.max(30); (Kind::Shatter, 0.9, 1.0) }
+                What2::Arrive => (Kind::Arrive, 0.7, 1.0),
+                What2::Vanish => (Kind::Vanish, 0.7, 1.0),
+                What2::Paradox => { self.flash = 1.0; buzz = 60; (Kind::Paradox, 0.9, 1.0) }
+                What2::Fall => { self.flash = 0.8; (Kind::Fall, 0.7, 1.0) }
+                What2::Goal => { buzz = 40; (Kind::Goal, 0.9, 1.0) }
+                What2::Deny => { self.shake = 0.10; (Kind::Deny, 0.8, 1.0) }
+                What2::Pick => { buzz = buzz.max(10); (Kind::Choose, 0.8, 1.0) }
+                What2::Hop => { self.flash = 0.6; (Kind::Turn, 0.8, 1.4) }
+            };
+            let g = if matches!(ev.kind, What2::Goal | What2::Paradox | What2::Fall | What2::Sew | What2::Pick | What2::Hop) { g } else { g * gain };
+            if g > 0.01 { cx.sound.push(Snd::Hit(Hit { kind, gain: g, pan, pitch: p })) }
+        }
+        if buzz > 0 && cx.profile.buzz { cx.host.buzz(buzz) }
+    }
+
+    // ---- the instruments -------------------------------------------------------------------------
+
+    fn controls(&mut self, cx: &mut Cx, tan: [f64; 2]) -> [f32; 2] {
+        let (sense, flip) = (cx.profile.sense as f64 * LOOK, if cx.profile.flip { -1.0 } else { 1.0 });
+        let calm = cx.profile.calm;
+        let mouse = cx.host.caps().mouse;
+        let four = self.allowed(power::TURN);
+        let held = self.s.now().me().is_some_and(|a| a.held.is_some());
+        let thread = self.s.now().me().and_then(|a| a.thread);
+        let lives = (self.s.now().lives.len(), self.s.level().lives as usize);
+        let sheets = self.s.now().sheets.len();
+        let mut p = cx.pen();
+        let (w, h, u) = (p.w, p.h, p.u);
+        let [sl, _, sr, sb] = p.safe;
+        let tall = p.portrait();
+        let r = 25.0 * u;
+        let (right, low) = (w - sr - r - 14.0 * u, h - sb - r - 18.0 * u);
+        let gap = 2.0 * r + 14.0 * u;
+
+        // What lies in the hand.
+        if held {
+            if p.orb(id("drop"), right, low, r, Icon::Down, 1.0).clicked { self.acts.push_back((Act::Drop, [0; 2])) }
+            if p.orb(id("throw"), right - gap, low, r, Icon::Throw, 0.0).clicked { self.acts.push_back((Act::Throw, [0; 2])) }
+        }
+        // The hourglass: hold it, and the world runs backwards.
+        let mut row = low - gap;
+        if self.allowed(power::REWIND) {
+            let full = lives.0 >= lives.1;
+            let q = p.orb(id("glass"), right, row, r, Icon::Hourglass, if full { 0.0 } else { 0.6 });
+            if (q.fresh && q.down) || p.touch.struck(Key::R) {
+                if full { p.play(Kind::Deny, 1.0, 1.0); self.hint("已经没有多余的人生了。重来一次吧。") }
+                else if self.s.leave(self.fork) { self.back_for = 0.0; self.sheet = Sheet::None; p.play(Kind::Turn, 0.8, 0.7) }
+            }
+            for i in 0..lives.1.min(8) { let a = -2.2 + i as f32 * 0.30; p.ui.disc(right + (r + 8.0) * a.cos(), row + (r + 8.0) * a.sin(), 1.9, of(if i < lives.0 { BLUE } else { IVORY }, if i < lives.0 { 0.95 } else { 0.28 })) }
+            row -= gap;
+        }
+        if sheets > 1 && p.orb(id("hop"), right, row, r, Icon::Fork, 0.4).clicked { self.acts.push_back((Act::Hop, [0; 2])) }
+        if self.allowed(power::LAWS) && p.orb(id("laws"), right, 0.5 * h - if tall { 0.0 } else { 40.0 * u }, r, Icon::Rings, if self.sheet == Sheet::Laws { 1.0 } else { 0.3 }).clicked { self.sheet = if self.sheet == Sheet::Laws { Sheet::None } else { Sheet::Laws } }
+
+        // The dial of the unseen direction.
+        let mid = 0.5 * w + if tall { 0.0 } else { 20.0 * u };
+        if four {
+            let (dw, dh) = (150.0 * u, 58.0 * u);
+            let (dx, dy) = (mid - 0.5 * dw, h - sb - dh - 6.0 * u);
+            let q = p.press(id("dial"), dx, dy, dw, dh);
+            let hid = self.s.now().me().map_or(V4::W, |a| a.frame.c[3]);
+            if q.down {
+                self.turn += (q.by[0] * 0.0125 / u) as f64;
+                if q.by[0].abs() > 0.2 && (p.time * 9.0) as i64 != ((p.time - p.dt as f64) * 9.0) as i64 { p.play(Kind::Tick, 0.35, 0.8) }
+            }
+            // How much of w is in sight: the ring leans as the slice turns.
+            let lean = hid.w as f32;
+            let (cx0, cy) = (mid, dy + dh * 0.52);
+            let warm = if q.down { 1.0 } else { 0.0 };
+            p.ui.arc_tilt(cx0, cy, 62.0 * u, 1.2, 0.0, std::f32::consts::TAU, 0.30, 0.0, of(mix(IVORY, BRASS, warm), 0.55));
+            let ang = m::atan2(hid.w.abs(), (1.0 - hid.w * hid.w).max(0.0).sqrt()) as f32;
+            for (k, name) in ["横", "隐"].iter().enumerate() {
+                let t = ang + k as f32 * std::f32::consts::FRAC_PI_2;
+                for s in [0.0, std::f32::consts::PI] {
+                    let (x, y) = (cx0 + (t + s).cos() * 62.0 * u, cy + (t + s).sin() * 62.0 * u * 0.30);
+                    let near = 0.5 + 0.5 * (t + s).sin();
+                    p.ui.disc(x, y, (2.0 + 2.5 * near) * u, of(if k == 0 { IVORY } else { BRASS }, 0.35 + 0.6 * near));
+                    if s == 0.0 { p.text(x, y - 8.0 * u, 10.5 * u, name, Align::Center, of(if k == 0 { IVORY } else { BRASS }, 0.3 + 0.6 * near)); }
+                }
+            }
+            let _ = lean;
+            p.icon(Icon::Turn, cx0, cy, 11.0 * u, of(BRASS, 0.9));
+            if self.twist { p.ui.arc(cx0, cy, 17.0 * u, 1.2, 0.0, std::f32::consts::TAU, of(BRASS, 0.8)) }
+        }
+        // The bubble level: gravity in the hand.
+        if self.allowed(power::TILT) {
+            let rr = 46.0 * u;
+            let (x, y) = (if tall { mid } else { right - gap - rr }, h - sb - rr - 14.0 * u);
+            let q = p.press(id("level"), x - rr, y - rr, 2.0 * rr, 2.0 * rr);
+            if q.down { self.sensor = false; self.tilt = [((q.at[0] - x) / rr).clamp(-1.0, 1.0), ((y - q.at[1]) / rr).clamp(-1.0, 1.0)]; let l = self.tilt[0].hypot(self.tilt[1]); if l > 1.0 { self.tilt = self.tilt.map(|v| v / l) } }
+            else if !self.sensor { for v in &mut self.tilt { *v *= (-6.0 * p.dt).exp(); if v.abs() < 0.01 { *v = 0.0 } } }
+            p.ui.disc(x, y, rr, of(INK, 0.45));
+            p.ui.ring(x, y, rr, 1.2, of(BRASS, 0.6));
+            p.ui.ring(x, y, rr * 0.5, 0.8, of(IVORY, 0.25));
+            p.ui.line(x - rr, y, x + rr, y, 0.7, of(IVORY, 0.16));
+            p.ui.line(x, y - rr, x, y + rr, 0.7, of(IVORY, 0.16));
+            let (bx, by) = (x + self.tilt[0] * rr * 0.86, y - self.tilt[1] * rr * 0.86);
+            p.ui.glow(bx, by, 20.0 * u, of(BRASS, 0.55));
+            p.ui.disc(bx, by, 7.0 * u, of(BRASS, 1.0));
+        }
+        // Free fingers: the left thumb walks, the others look.
+        let zone = |q: &Pointer| !q.mouse && q.start[0] < w * if tall { 0.5 } else { 0.42 } && q.start[1] > h * if tall { 0.42 } else { 0.25 };
+        let free: Vec<Pointer> = p.touch.free().copied().collect();
+        if self.stick.is_some_and(|s| !free.iter().any(|q| q.id == s.0 && !q.up)) { self.stick = None }
+        let mut walk = [0.0f32; 2];
+        for q in &free {
+            if q.fresh && self.stick.is_none() && zone(q) { self.stick = Some((q.id, q.start)) }
+            if q.tapped() || (q.up && !q.lost && !q.moved && q.age < 0.8 && q.mouse) { let t = self.aim(tan, w, h, q.pos, if q.mouse { 6.0 } else { 24.0 * u }); self.acts.push_back((Act::Tap, t)); continue }
+            if let Some((sid, base)) = &mut self.stick && *sid == q.id {
+                let rr = 50.0 * u;
+                let mut d = [q.pos[0] - base[0], q.pos[1] - base[1]];
+                let l = d[0].hypot(d[1]);
+                if l > rr * 1.5 { let k = (l - rr * 1.5) / l; base[0] += d[0] * k; base[1] += d[1] * k; d = [q.pos[0] - base[0], q.pos[1] - base[1]] }
+                let l = d[0].hypot(d[1]).max(1e-3);
+                let k = ((l / rr - 0.14) / 0.86).clamp(0.0, 1.0);
+                walk = [d[0] / l * k, -d[1] / l * k];
+                let a = 0.35 + 0.4 * k;
+                p.ui.ring(base[0], base[1], rr, 1.0, of(IVORY, 0.28));
+                p.ui.disc(base[0] + d[0] / l * l.min(rr), base[1] + d[1] / l * l.min(rr), 17.0 * u, of(BRASS, a * 0.6));
+                p.ui.ring(base[0] + d[0] / l * l.min(rr), base[1] + d[1] / l * l.min(rr), 17.0 * u, 1.0, of(IVORY, a));
+            } else if q.moved || q.mouse {
+                let d = q.by();
+                let k = if tall { 390.0 / w } else { 700.0 / w }.clamp(0.4, 1.6) as f64 * if q.mouse { 0.85 } else { 1.0 };
+                self.look[0] += d[0] as f64 * sense * k * flip;
+                self.look[1] -= d[1] as f64 * sense * k * flip * 0.9;
+                if self.look != [0.0; 2] { self.moved = true }
+            }
+        }
+        // Keys.
+        let k = |a: Key, b: Key, t: &Touch| t.key(a) as i32 as f32 - t.key(b) as i32 as f32;
+        let t = &p.touch;
+        let kw = [k(Key::D, Key::A, t) + k(Key::Right, Key::Left, t), k(Key::W, Key::S, t) + k(Key::Up, Key::Down, t)];
+        if kw != [0.0; 2] { let l = kw[0].hypot(kw[1]).max(1.0); walk = [kw[0] / l, kw[1] / l] }
+        if walk != [0.0; 2] { self.moved = true }
+        if four { self.turn += (k(Key::E, Key::Q, t) * p.dt * 1.7 - t.wheel[1] * 0.0022) as f64; if self.twist && let Some(sp) = t.spin { self.turn += (sp[2] * p.dt) as f64 } }
+        if cx.profile.gyro && !calm && let Some(sp) = cx.touch.spin { self.look[0] -= (sp[1] * cx.dt) as f64; self.look[1] += (sp[0] * cx.dt) as f64 }
+        if cx.touch.struck(Key::F) && held { self.acts.push_back((Act::Throw, [0; 2])) }
+        if cx.touch.struck(Key::X) && sheets > 1 { self.acts.push_back((Act::Hop, [0; 2])) }
+        if self.sensor && let Some(g) = cx.touch.tilt {
+            // The way the phone is held at first counts as level.
+            let zero = *self.zero.get_or_insert([g[0], g[1]]);
+            let s = 1.9;
+            for i in 0..2 { let v = ((g[i] - zero[i]) * s).clamp(-1.0, 1.0); self.tilt[i] += (v - self.tilt[i]) * (1.0 - (-12.0 * cx.dt).exp()) }
+        }
+        let _ = (sl, thread, mouse);
+        walk
+    }
+
+    /// Small rings on what can be touched right now.
+    fn marks(&self, cx: &mut Cx, e: &(u16, V4, M4, f64), tan: [f64; 2]) {
+        let c = self.s.now();
+        let Some(a) = c.me() else { return };
+        let mut spots: Vec<(V4, f32, bool)> = vec![];
+        if a.held.is_none() {
+            for b in &c.bodies {
+                if b.space != e.0 || (b.pos - e.1).len() > (REACH + b.shape.bound()) * a.size { continue }
+                let d = (b.pos - e.1).norm();
+                if matches!(c.target(a, d), Some(Target::Thing(i)) if i == b.id) { spots.push((b.pos, 7.0, false)) }
+            }
+        }
+        for (i, l) in c.level.levers.iter().enumerate() {
+            let p = l.center;
+            if c.local(e.0) != l.space as usize || (p - e.1).len() > REACH * a.size { continue }
+            if matches!(c.target(a, (p + c.up(e.0) * l.half.y * 0.9 - e.1).norm()), Some(Target::Lever(k)) if k == i) { spots.push((p + c.up(e.0) * l.half.y, 7.0, false)) }
+        }
+        if a.held.is_none() && self.allowed(power::FOLD) {
+            for (i, g) in c.ar.net.gates.iter().enumerate() {
+                if g.space != e.0 || !c.level.portals[i % c.level.portals.len()].free { continue }
+                let picked = a.thread == Some(i as u16);
+                if picked || c.gate_at(a, (g.pos - e.1).norm()) == Some(i as u16) { spots.push((g.pos, if picked { 15.0 } else { 9.0 }, picked)) }
+            }
+        }
+        let time = cx.time as f32;
+        let p = cx.pen();
+        for (q, r, hot) in spots {
+            let Some((s, _)) = on_screen(e, tan, p.w, p.h, q) else { continue };
+            let r = r * p.u;
+            p.ui.ring(s[0], s[1], r, 1.0, of(BRASS, if hot { 0.95 } else { 0.5 }));
+            p.ui.disc(s[0], s[1], 1.6 * p.u, of(IVORY, 0.8));
+            if hot { p.ui.arc(s[0], s[1], r + 5.0, 1.4, time * 2.0, time * 2.0 + 1.6, of(BRASS, 0.95)); p.ui.arc(s[0], s[1], r + 5.0, 1.4, time * 2.0 + std::f32::consts::PI, time * 2.0 + std::f32::consts::PI + 1.6, of(BRASS, 0.95)) }
+        }
+    }
+
+    /// The loom of lives: every thread is one life, laid along the same time.
+    fn loom(&mut self, cx: &mut Cx) {
+        let Some(o) = self.s.outside.as_ref() else { return };
+        let (from, now) = (o.from, self.s.tl.tick);
+        let c = self.s.now();
+        let lives: Vec<(u64, u64)> = c.lives.iter().map(|l| (l.start, l.track.as_ref().map_or(from, |t| t.range().end))).collect();
+        let forks = self.allowed(power::FORK);
+        let mut p = cx.pen();
+        let (w, h, u) = (p.w, p.h, p.u);
+        let [sl, _, sr, sb] = p.safe;
+        let tall = (118.0 + 13.0 * lives.len() as f32) * u;
+        let top = h - sb - tall;
+        p.block(id("outside"));
+        p.ui.grad(0.0, top - 60.0 * u, w, tall + sb + 60.0 * u, 0.0, of(INK, 0.0), of(INK, 0.92));
+        let (x0, x1) = (sl + 26.0 * u, w - sr - 26.0 * u);
+        let q = p.press(id("loom"), x0 - 16.0 * u, top, x1 - x0 + 32.0 * u, tall - 62.0 * u);
+        let at = |t: u64| x0 + (x1 - x0) * t as f32 / from.max(1) as f32;
+        // Holding the hourglass runs the world backwards, ever faster.
+        let glass = p.touch.held(id("glass")) || p.touch.key(Key::R);
+        let mut to = now;
+        if glass { self.back_for += p.dt; let v = (1.2 + self.back_for * 1.5).min(14.0); to = now.saturating_sub((v * p.dt * 60.0).ceil() as u64) }
+        if q.down { self.drag = true; to = ((q.at[0] - x0) / (x1 - x0) * from as f32).clamp(0.0, from as f32) as u64 }
+        let step = (p.touch.wheel[1] * 0.2) as i64 + if p.touch.key(Key::Left) || p.touch.key(Key::A) { -2 } else if p.touch.key(Key::Right) || p.touch.key(Key::D) { 2 } else { 0 };
+        if step != 0 { to = (now as i64 + step).clamp(0, from as i64) as u64 }
+        for (i, (a, b)) in lives.iter().enumerate() {
+            let y = top + (24.0 + 13.0 * i as f32) * u;
+            let mine = i + 1 == lives.len();
+            let col = if mine { BRASS } else { BLUE };
+            p.ui.line(at(*a), y, at(*b), y, 2.0, of(col, 0.85));
+            p.ui.disc(at(*a), y, 3.0 * u, of(col, 1.0));
+            // Where a life went: back to the start of the next one.
+            if let Some(n) = lives.get(i + 1) { p.ui.line2(at(*b), y, at(n.0), y + 13.0 * u, 0.8, of(BLUE, 0.6), of(if i + 2 == lives.len() { BRASS } else { BLUE }, 0.6)) }
+        }
+        let low = top + (30.0 + 13.0 * lives.len() as f32) * u;
+        for s in 0..=(from / 60) { let long = s % 5 == 0; p.ui.line(at(s * 60), low, at(s * 60), low + if long { 6.0 } else { 3.0 } * u, 0.8, of(IVORY, if long { 0.45 } else { 0.22 })) }
+        let x = at(now);
+        p.ui.line(x, top + 8.0 * u, x, low + 6.0 * u, 1.4, of(IVORY, 0.95));
+        p.ui.glow(x, top + 8.0 * u, 16.0 * u, of(BRASS, 0.7));
+        p.ui.disc(x, top + 8.0 * u, 4.5 * u, of(IVORY, 1.0));
+        let back = (from - now) as f64 * DT;
+        p.text(x.clamp(x0 + 24.0 * u, x1 - 24.0 * u), top - 4.0 * u, 13.0 * u, &if now == from { "此刻".into() } else { format!("−{back:.1} 秒") }, Align::Center, of(IVORY, 0.95));
+        let by = h - sb - 48.0 * u;
+        let bh = 36.0 * u;
+        let bw = ((x1 - x0 - 10.0 * u) / 2.0).min(180.0 * u);
+        let bx = 0.5 * (x0 + x1);
+        let stay = p.pill(id("stay"), bx - bw - 5.0 * u, by, bw, bh, "回到现在", false) || p.touch.struck(Key::Escape) || p.touch.back;
+        let into = p.pill(id("into"), bx + 5.0 * u, by, bw, bh, "从此刻重活", true) || p.touch.struck(Key::Enter) || p.touch.struck(Key::Space);
+        if forks {
+            let on = self.fork;
+            if p.pill(id("fork"), x1 - 130.0 * u, top - 46.0 * u, 130.0 * u, 30.0 * u, if on { "留下这条线：是" } else { "留下这条线：否" }, on) {
+                self.fork = !on;
+                // The choice is made when leaving: leave again.
+                self.s.give_up();
+                self.s.leave(self.fork);
+                to = now;
+            }
+        }
+        if to != self.s.tl.tick { self.s.watch(to); self.drag = false }
+        let running = glass && to > 0;
+        cx.sound.push(Snd::Back(if running { 1.0 } else { 0.0 }));
+        if stay { self.s.give_up(); cx.play(Kind::Vanish, 0.5, 1.2) }
+        else if into && !glass {
+            if self.s.arrive() { self.flash = 0.7; self.acts.clear(); self.look = [0.0; 2] } else { cx.play(Kind::Deny, 1.0, 1.0); self.hint("先把时间拨回过去。") }
+        }
+    }
+    fn hint(&mut self, _s: &str) { self.hint_at = 3.0 }
+
+    fn laws_sheet(&mut self, cx: &mut Cx) {
+        let mut p = cx.pen();
+        let (w, h, u) = (p.w, p.h, p.u);
+        let [_, st, sr, _] = p.safe;
+        let (pw, row) = (258.0 * u, 41.0 * u);
+        let ph = row * LAWS.len() as f32 + 58.0 * u;
+        let (x, y) = (w - sr - pw - 12.0 * u, (0.5 * (h - ph) - 30.0 * u).max(st + 8.0 * u));
+        p.touch.area(id("lawsheet"), x, y, pw, ph);
+        p.panel(x, y, pw, ph);
+        p.spaced(x + 0.5 * pw, y + 27.0 * u, 15.0 * u, 0.4, "律", Align::Center, of(BRASS, 1.0));
+        for (k, (name, lo, hi)) in LAWS.iter().enumerate() {
+            let yy = y + 54.0 * u + row * k as f32;
+            let mut v = law(&self.laws, k as u8);
+            let rest = law(&Laws::default(), k as u8);
+            p.text(x + 18.0 * u, yy + 5.0 * u, 13.0 * u, name, Align::Left, of(IVORY, 0.9));
+            if p.slider(nth(id("law"), k), x + 62.0 * u, yy, pw - 130.0 * u, &mut v, *lo, *hi, Some(rest)) {
+                match k { 0 => self.laws.g = v, 1 => self.laws.grip = v, 2 => self.laws.air = v, 3 => self.laws.light = v, 4 => self.laws.pace = v, _ => self.laws.bounce = v }
+                self.cmds.retain(|c| !matches!(c, Cmd::Law(i, _) if *i == k as u8));
+                self.cmds.push(Cmd::Law(k as u8, v));
+            }
+            let s = match k { 3 if v <= 0.0 => "∞".into(), 3 => format!("{v:.0} m/s"), _ => format!("{v:.2}") };
+            p.text(x + pw - 14.0 * u, yy + 5.0 * u, 12.0 * u, &s, Align::Right, of(BRASS, 0.95));
+        }
+        if p.orb(id("lawx"), x + pw - 20.0 * u, y + 21.0 * u, 13.0 * u, Icon::Close, 0.0).clicked { self.sheet = Sheet::None }
+    }
+
+    fn menu(&mut self, cx: &mut Cx) -> Go {
+        let mut go = Go::Stay;
+        let name = self.s.level().name.clone();
+        let ask = matches!(self.origin, Origin::Stage(_)) && !self.asked;
+        let guiding = self.guide.is_some();
+        let tilts = self.allowed(power::TILT) || self.allowed(power::TURN);
+        let mut p = cx.pen();
+        let (w, h, u) = (p.w, p.h, p.u);
+        p.dim(id("menu"), 0.66);
+        let y0 = 0.5 * h - 150.0 * u;
+        let t = p.time as f32 * 0.4;
+        p.sphere(0.5 * w, y0, 46.0 * u, 0.8, t);
+        p.spaced(0.5 * w, y0 + 92.0 * u, 22.0 * u, 0.3, &name, Align::Center, of(IVORY, 1.0));
+        let mut y = y0 + 140.0 * u;
+        let mut item = |p: &mut Pen, k: &str, s: &str| { let r = p.word(id(k), 0.5 * w, y, 17.0 * u, 0.22, s, of(IVORY, 0.92)); y += 43.0 * u; r };
+        if item(&mut p, "m0", "继续") || p.touch.struck(Key::Escape) || p.touch.back { self.sheet = Sheet::None }
+        if item(&mut p, "m1", "重新开始") { let l = self.s.level().clone(); *self = Play::new(l, self.origin.clone()); return Go::Stay }
+        if ask || guiding { if item(&mut p, "m2", if guiding { "送走先知" } else { "请先知带路" }) { self.sheet = Sheet::None; if guiding { self.guide = None; self.asked = false } else { self.asked = true; if let Origin::Stage(i) = self.origin { cx.submit(Task::Solve { stage: i as u32 }); } return Go::Stay } } }
+        if tilts { let on = self.sensor || self.twist; if item(&mut p, "m3", if on { "不再用手机的转动" } else { "用手机的转动操控" }) {
+            self.sheet = Sheet::None;
+            if on { self.sensor = false; self.twist = false; self.tilt = [0.0; 2] }
+            else { self.sensor = self.allowed(power::TILT); self.twist = self.allowed(power::TURN); self.zero = None; cx.host.want_motion() }
+            return Go::Stay;
+        } }
+        if item(&mut p, "m4", "离开") { go = Go::Pop(Reply::Left) }
+        go
+    }
+
+    fn ending(&mut self, cx: &mut Cx) -> Go {
+        let Some(t) = &mut self.over else { return Go::Stay };
+        *t += cx.dt;
+        let t = *t;
+        let k = smooth((t - 1.4) / 1.2);
+        if k <= 0.0 { return Go::Stay }
+        let c = self.s.now();
+        let (ticks, lives) = (c.tick, c.lives.len());
+        let line = format!("{:.1} 秒 · {} 次人生", ticks as f64 * DT, lives);
+        let origin = self.origin.clone();
+        let level = self.s.level().clone();
+        let mut p = cx.pen();
+        let (w, h, u) = (p.w, p.h, p.u);
+        p.dim(id("over"), 0.55 * k);
+        p.ui.alpha = k;
+        let y = 0.40 * h;
+        let turn = p.time as f32 * 0.6;
+        p.sphere(0.5 * w, y - 70.0 * u, 58.0 * u, 0.95, turn);
+        let (title, sub, next) = match &origin {
+            Origin::Stage(i) => (levels::STAGES[*i].name.to_string(), format!("你领会了「{}」", levels::STAGES[*i].about), if i + 1 < levels::STAGES.len() { "下一间" } else { "回到宇宙" }),
+            Origin::Maze { run, .. } => ("迷宫".into(), format!("已连破 {} 座四维迷宫", run + 1), "下一座"),
+            Origin::Other(s) => (level.name.clone(), s.clone(), "离开"),
+            Origin::Draft => (level.name.clone(), "它可以被解开".into(), "继续创作"),
+        };
+        p.spaced(0.5 * w, y + 22.0 * u, 26.0 * u, 0.35, &title, Align::Center, of(IVORY, 1.0));
+        p.text(0.5 * w, y + 54.0 * u, 14.5 * u, &sub, Align::Center, of(BRASS, 0.95));
+        p.text(0.5 * w, y + 82.0 * u, 13.0 * u, &line, Align::Center, of(IVORY, 0.65));
+        let mut go = Go::Stay;
+        if t > 1.9 {
+            if p.word(id("next"), 0.5 * w, y + 150.0 * u, 20.0 * u, 0.3, next, of(IVORY, 1.0)) || p.touch.struck(Key::Enter) {
+                go = match &origin {
+                    Origin::Stage(i) if i + 1 < levels::STAGES.len() => Go::Swap(Box::new(Play::stage(i + 1))),
+                    Origin::Maze { seed, run } => Go::Swap(Box::new(Play::maze(inf_core::hash::seed(*seed, *run as u64 + 1), run + 1))),
+                    _ => Go::Pop(Reply::Solved),
+                };
+            }
+            if p.word(id("again"), 0.5 * w - 62.0 * u, y + 206.0 * u, 14.0 * u, 0.2, "再来一次", of(IVORY, 0.75)) { *self = Play::new(level, origin.clone()); return Go::Stay }
+            if p.word(id("leave"), 0.5 * w + 62.0 * u, y + 206.0 * u, 14.0 * u, 0.2, "离开", of(IVORY, 0.75)) { go = Go::Pop(Reply::Solved) }
+        }
+        go
+    }
+    fn words(&mut self, cx: &mut Cx) {
+        let c = self.s.now();
+        let near = c.me().and_then(|a| c.level.notes.iter().position(|n| n.space as usize == c.local(a.space) && (n.pos - a.feet).len() < n.reach.max(0.1)));
+        let dt = cx.dt;
+        match (&mut self.said, near) {
+            (Some((i, t)), Some(j)) if *i == j => *t = (*t + dt * 2.2).min(1.0),
+            (Some((_, t)), _) => { *t -= dt * 3.0; if *t <= 0.0 { self.said = None } }
+            (None, Some(j)) if self.age > 3.8 => self.said = Some((j, 0.0)),
+            _ => {}
+        }
+        let said = self.said.map(|(i, t)| (c.level.notes[i].text.clone(), smooth(t)));
+        let (name, intro) = (c.level.name.clone(), c.level.intro.clone());
+        let (age, first) = (self.age, matches!(self.origin, Origin::Stage(0)) && !self.moved);
+        self.hint_at -= dt;
+        let warn = self.hint_at;
+        let mut p = cx.pen();
+        let (w, h, u) = (p.w, p.h, p.u);
+        let a = swell(age - 0.5, 0.9, 2.6, 0.9);
+        if a > 0.0 {
+            p.ui.shade(-40.0, 0.24 * h, w + 80.0, 0.30 * h, 0.0, 60.0 * u, of(INK, 0.72 * a));
+            p.spaced(0.5 * w, 0.35 * h, 28.0 * u, 0.42, &name, Align::Center, of(IVORY, a));
+            p.ui.line(0.5 * w - 34.0 * u * a, 0.35 * h + 16.0 * u, 0.5 * w + 34.0 * u * a, 0.35 * h + 16.0 * u, 1.0, of(BRASS, a));
+            p.para(0.5 * w, 0.35 * h + 46.0 * u, w - 60.0 * u, 14.5 * u, 1.75, &intro, Align::Center, of(IVORY, 0.85 * a));
+        } else {
+            let base = if p.portrait() { 0.70 * h } else { 0.78 * h };
+            if let Some((s, k)) = said { p.caption(0.5 * w, base, 15.0 * u, (w - 70.0 * u).min(460.0 * u), &s, k); }
+            if first { let k = swell(age - 5.0, 0.8, 9.0, 1.0); p.caption(0.5 * w, 0.24 * h, 14.0 * u, w - 60.0 * u, "左侧拖动：行走\n右侧拖动：环视\n轻点：触碰", k); }
+        }
+        if warn > 0.0 { p.caption(0.5 * w, 0.30 * h, 14.0 * u, w - 80.0 * u, if self.s.now().lives.len() >= self.s.level().lives as usize { "已经没有多余的人生了。重来一次吧。" } else { "先把时间拨回过去。" }, smooth(warn)); }
+    }
+    fn guide(&mut self, cx: &mut Cx) {
+        let Some(g) = &mut self.guide else { return };
+        g.acc += cx.dt * 60.0 * 1.35;
+        while g.acc >= 1.0 {
+            g.acc -= 1.0;
+            match g.deeds.pop_front() {
+                Some(Deed::Tick(i)) => g.s.step(i),
+                Some(Deed::Back(n, fork)) => { let t = g.s.tl.tick.saturating_sub(n); g.s.leave(fork); g.s.watch(t); g.s.arrive(); }
+                None => { if g.acc < 0.0 { break } g.s = Session::new(g.start.clone()); g.deeds = g.all.iter().cloned().collect(); break }
+            }
+        }
+        let c = g.s.now();
+        if let Some(a) = c.me() {
+            self.scene.figures.push(Figure { space: a.space, feet: a.feet, up: a.up(), facing: a.frame.c[2] * -1.0, size: a.size, echo: 1.0, color: [1.0, 0.82, 0.46, 1.0], me: false });
+            if let Some(b) = a.held.and_then(|h| c.body(h)) { self.scene.motes.push(inf_renderer::chamber::Mote { space: b.space, pos: b.pos, size: 0.12, color: [1.0, 0.85, 0.5, 1.0] }) }
+            self.scene.lamps.push(inf_renderer::chamber::Lamp { space: a.space, pos: a.eye(), reach: 5.0, color: [0.9, 0.62, 0.26] });
+        }
+    }
+    /// Draws the room without anyone being able to touch it, for the chart of chambers.
+    pub fn preview(&mut self, cx: &mut Cx, look: Look) {
+        let tan = lens(cx.w, cx.h);
+        let t = cx.time;
+        if self.s.now().tick < 40 { self.s.step(Input::default()); }
+        self.scene.update(&self.s, 1.0, t);
+        let mut e = view::eye(&self.s, 1.0);
+        let sway = 0.16 * m::sin(t * 0.17);
+        let (s, c) = m::sincos(sway);
+        let (r, b) = (e.2.c[0], e.2.c[2]);
+        e.2.c[0] = r * c + b * s;
+        e.2.c[2] = b * c - r * s;
+        let room = self.scene.room(self.s.now(), e, tan, t);
+        cx.show(&[Layer::Room(room, false)], Look { ao: 0.9, tan: tan.map(|v| v as f32), ..look }, false);
+    }
+}
+
+impl Screen for Play {
+    fn name(&self) -> &'static str { "chamber" }
+    fn frame(&mut self, cx: &mut Cx) -> Go {
+        let tan = lens(cx.w, cx.h);
+        self.age += cx.dt;
+        if self.first {
+            self.first = false;
+            let (root, scale, bright) = tune(self.s.level().places[self.s.level().start.space as usize].mood);
+            cx.sound.push(Snd::Pad { root, scale, bright, gain: 0.5 });
+            cx.sound.push(Snd::Dive { at: 0.0, gain: 0.0 });
+            cx.sound.push(Snd::Choir(vec![]));
+            cx.sound.push(Snd::Space(0.55));
+        }
+        let mut go = Go::Stay;
+        let outside = self.s.outside.is_some();
+        let mut walk = [0.0; 2];
+        let over = self.over.is_some();
+        let e = view::eye(&self.s, self.clock.alpha());
+        if outside { self.loom(cx) } else if !over {
+            self.marks(cx, &e, tan);
+            walk = self.controls(cx, tan);
+            if self.s.outside.is_some() { walk = [0.0; 2] }
+            if self.sheet == Sheet::Laws { self.laws_sheet(cx) }
+        }
+        self.words(cx);
+        {
+            let mut p = cx.pen();
+            let [sl, st, _, _] = p.safe;
+            let u = p.u;
+            if !over && self.sheet != Sheet::Menu && (p.orb(id("pause"), sl + 30.0 * u, st + 30.0 * u, 18.0 * u, Icon::Pause, 0.0).clicked || (!outside && (p.touch.struck(Key::Escape) || p.touch.back))) { self.sheet = Sheet::Menu; p.touch.struck.clear(); p.touch.back = false }
+        }
+        if self.sheet == Sheet::Menu { go = self.menu(cx) }
+        if !matches!(go, Go::Stay) { return go }
+        // Time goes on only for someone who is in it.
+        let paused = self.sheet == Sheet::Menu || self.s.outside.is_some() || cx.dt == 0.0;
+        if !paused {
+            for _ in 0..self.clock.advance(cx.dt as f64) {
+                let q = |v: &mut f64, lim: f64| { let k = (v.clamp(-lim, lim) / ANGLE).round(); *v -= k * ANGLE; if v.abs() > 0.5 { *v = 0.0 } k as i16 };
+                let look = [q(&mut self.look[0], 0.35), q(&mut self.look[1], 0.35)];
+                let mut turn = q(&mut self.turn, 0.12);
+                // A dial that is held keeps the slice from settling.
+                if turn == 0 && cx.touch.held(id("dial")) { turn = if self.s.now().tick & 1 == 0 { 1 } else { -1 } }
+                let (act, tap) = if over { (Act::None, [0; 2]) } else { self.acts.pop_front().unwrap_or((Act::None, [0; 2])) };
+                let i = Input { walk: if over { [0; 2] } else { walk.map(small) }, look, turn, tilt: self.tilt.map(small), act, tap, cmds: std::mem::take(&mut self.cmds) };
+                if self.s.now().tick % 60 == 0 { self.still = 0.0 }
+                self.s.step(i);
+                self.hear(cx);
+            }
+            if self.s.now().done && self.over.is_none() {
+                self.over = Some(0.0);
+                let (t, l) = (self.s.now().tick, self.s.now().lives.len() as u8);
+                match &self.origin { Origin::Stage(i) => { cx.profile.solve(levels::STAGES[*i].id, t, l); } Origin::Maze { run, .. } => cx.profile.mazes = cx.profile.mazes.max(run + 1), _ => {} }
+                cx.keep();
+            }
+        }
+        let k = if paused { 1.0 } else { self.clock.alpha() };
+        self.scene.update(&self.s, k, cx.time);
+        self.guide(cx);
+        let mut e = view::eye(&self.s, k);
+        self.shake *= (-9.0 * cx.dt).exp();
+        self.flash *= (-4.5 * cx.dt).exp();
+        if self.shake > 0.001 && !cx.profile.calm { let t = cx.time * 47.0; e.1 += e.2.c[0] * (m::sin(t) * self.shake as f64 * 0.12 * e.3) + e.2.c[1] * (m::sin(t * 1.31) * self.shake as f64 * 0.12 * e.3) }
+        let go = self.ending(cx);
+        let out = self.s.outside.is_some();
+        let past = cx.touch.ease(id("past"), if out { 1.0 } else { 0.0 }, 7.0, cx.dt);
+        let glow = self.over.map_or(0.0, |t| smooth(t / 1.6));
+        let twist = cx.touch.ease(id("twisting"), if cx.touch.held(id("dial")) { 1.0 } else { 0.0 }, 9.0, cx.dt);
+        let time = cx.time;
+        let look = Look {
+            ao: 0.9, tan: tan.map(|v| v as f32), time: time as f32,
+            fringe: 0.9 * past + 1.4 * self.flash * if cx.profile.calm { 0.3 } else { 1.0 } + 0.5 * twist,
+            color: 1.0 - 0.72 * past, contrast: 1.0 + 0.10 * past, warp: -0.10 * self.flash * if cx.profile.calm { 0.0 } else { 1.0 } + 0.02 * twist,
+            grain: 0.012 + 0.03 * past, exposure: 1.0 + 0.25 * glow, bloom: 0.06 + 0.10 * glow,
+            tint: [1.0 - 0.12 * past, 1.0 - 0.03 * past, 1.0 + 0.08 * past],
+            ..Look::default()
+        };
+        let mirror = self.scene.mirror;
+        let room = self.scene.room(self.s.now(), e, tan, time);
+        cx.show(&[Layer::Room(room, false)], look, mirror);
+        go
+    }
+    fn done(&mut self, _cx: &mut Cx, _id: u64, d: &mut Done) -> bool {
+        let Done::Solve(log) = d else { return false };
+        if let Origin::Stage(i) = self.origin && self.asked {
+            let level = levels::build(&levels::STAGES[i]);
+            let all = std::mem::take(log);
+            self.guide = Some(Guide { s: Session::new(level.clone()), deeds: all.iter().cloned().collect(), acc: 0.0, start: level, all });
+        }
+        true
+    }
+    fn hide(&mut self, cx: &mut Cx) {
+        if self.over.is_none() && self.s.now().tick > 120 && !matches!(self.origin, Origin::Draft) {
+            if self.s.outside.is_some() { self.s.give_up() }
+            let mut s = self.s.store();
+            let o = match &self.origin { Origin::Stage(i) => (0u8, *i as u64, String::new()), Origin::Maze { seed, run } => (1, *seed, run.to_string()), Origin::Other(t) => (2, 0, t.clone()), Origin::Draft => (3, 0, String::new()) };
+            s.put(b"FROM", &o);
+            cx.host.save("visit", Some(&s.encode()));
+        }
+    }
+}
+/// Goes on with a visit that was interrupted by the system.
+pub fn resume(b: &[u8]) -> Option<Play> {
+    let s = inf_core::save::Save::decode(b, &[]).ok()?;
+    let (k, n, t): (u8, u64, String) = s.get(b"FROM").ok()??;
+    let o = match k { 0 if (n as usize) < levels::STAGES.len() => Origin::Stage(n as usize), 1 => Origin::Maze { seed: n, run: t.parse().ok()? }, 2 => Origin::Other(t), _ => return None };
+    let mut p = Play::of(Session::restore(&s).ok()?, o);
+    p.age = 10.0;
+    p.moved = true;
+    Some(p)
+}

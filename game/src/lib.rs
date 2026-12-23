@@ -3,6 +3,7 @@
 //! Everything here is platform-neutral: the shells in `platforms/` hand over input, time, sound
 //! output and storage, and get frames back.
 
+pub mod app;
 pub mod bot;
 pub mod chamber;
 pub mod level;

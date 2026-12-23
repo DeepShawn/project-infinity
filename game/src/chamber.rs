@@ -46,6 +46,10 @@ pub struct Event { pub kind: What2, pub space: u16, pub pos: V4, pub force: f64 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum What2 { Step, Land, Grab, Drop, Throw, Hit, Press, Release, Door, Lever, Sew, Unsew, Cross, Break, Arrive, Vanish, Paradox, Fall, Goal, Deny, Pick, Hop }
 
+/// What can be touched.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target { Lever(usize), Thing(u16), Gate(u16) }
+
 /// Someone in the room.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Actor {
@@ -439,6 +443,22 @@ impl Chamber {
             _ => a.ground = false,
         }
     }
+    /// What a tap in this direction would touch.
+    pub fn target(&self, a: &Actor, d: V4) -> Option<Target> {
+        let per = self.built.solids.len();
+        let hit = rigid::raycast(&self.ar, &self.bodies, a.space, a.eye(), d, REACH * a.size, a.held);
+        if let Some(h) = &hit {
+            if let What::Solid(k) = h.what && let k = k as usize % per && (self.built.lever..self.built.sensor).contains(&k) { return Some(Target::Lever(k - self.built.lever)) }
+            if let What::Body(id) = h.what && a.held.is_none() && self.level.powers & power::GRAB != 0 && self.can_lift(a, id) { return Some(Target::Thing(id)) }
+        }
+        if a.held.is_none() && self.level.powers & power::FOLD != 0 { return self.gate_at(a, d).map(Target::Gate) }
+        None
+    }
+    fn can_lift(&self, a: &Actor, id: u16) -> bool {
+        let Some(k) = self.bodies.iter().position(|b| b.id == id) else { return false };
+        let (t, s) = (self.tags[k].thing, a.size);
+        t != SHARD && self.level.things[t as usize].carry && self.bodies[k].mass <= 110.0 * s * s * s && !self.actors.iter().any(|a| a.held == Some(id))
+    }
     fn aim(a: &Actor, tap: [i16; 2]) -> V4 { let v = a.view(); (v.c[0] * (tap[0] as f64 / TAP) + v.c[1] * (tap[1] as f64 / TAP) - v.c[2]).norm() }
     fn tap(&mut self, i: usize, tap: [i16; 2]) {
         let a = self.actors[i].clone();
@@ -521,10 +541,9 @@ impl Chamber {
         self.emit(What2::Lever, sp, p, if on { 0.0 } else { 1.0 });
     }
     fn grab(&mut self, i: usize, id: u16, dist: f64, map: &Sim4) -> bool {
+        if !self.can_lift(&self.actors[i], id) { return false }
         let k = self.bodies.iter().position(|b| b.id == id).unwrap();
-        let t = self.tags[k].thing;
         let s = self.actors[i].size;
-        if t == SHARD || !self.level.things[t as usize].carry || self.bodies[k].mass > 110.0 * s * s * s || self.actors.iter().any(|a| a.held == Some(id)) { return false }
         let b = &mut self.bodies[k];
         b.wake();
         let r = b.rot.mat();
