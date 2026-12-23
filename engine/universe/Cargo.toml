@@ -1,0 +1,15 @@
+[package]
+name = "inf-universe"
+description = "Everything grown from a seed: cosmic web, galaxies, star systems, planets, atoms."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+inf-core.workspace = true
+inf-physics.workspace = true
+bytemuck.workspace = true
+
+[lints]
+workspace = true

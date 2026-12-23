@@ -79,6 +79,7 @@ impl V3 {
     pub const X: V3 = v3(1.0, 0.0, 0.0);
     pub const Y: V3 = v3(0.0, 1.0, 0.0);
     pub const Z: V3 = v3(0.0, 0.0, 1.0);
+    #[inline] pub const fn splat(v: f64) -> V3 { V3 { x: v, y: v, z: v } }
     #[inline] pub fn cross(self, o: V3) -> V3 {
         v3(self.y * o.z - self.z * o.y, self.z * o.x - self.x * o.z, self.x * o.y - self.y * o.x)
     }

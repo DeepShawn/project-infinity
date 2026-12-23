@@ -6,7 +6,7 @@ members = [
   "engine/physics",
   "engine/dimension",
   "engine/spacetime",
-  # "engine/universe",
+  "engine/universe",
   # "engine/life",
   # "engine/scripting",
 ]
