@@ -9,6 +9,8 @@ const family = process.env.BROWSER ?? 'chromium'
 const local = '/opt/pw-browsers/chromium'
 const chromium = {
   browserName: 'chromium' as const,
+  // The whole browser, not the "headless shell": only that one can take pictures of a WebGPU canvas.
+  ...(existsSync(local) ? {} : { channel: 'chromium' }),
   launchOptions: {
     ...(existsSync(local) ? { executablePath: local } : {}),
     args: ['--headless=new', '--no-sandbox', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist'],
