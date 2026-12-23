@@ -2,8 +2,11 @@ import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { Game } from './game'
 
+test.describe('整段飞行', () => {
+// A long flight, drawn by a processor and not by a graphics card: the smaller the picture, the sooner it is over.
+test.use({ viewport: { width: 270, height: 480 } })
 test('探索：一触之后，从宇宙网落到一颗行星的地面', async ({ page }, info) => {
-  test.slow() // Drawn by a processor, not by a graphics card.
+  test.slow()
   const g = await new Game(page, info).open()
   await g.tap('explore')
   await g.reaches('explore')
@@ -27,6 +30,7 @@ test('探索：一触之后，从宇宙网落到一颗行星的地面', async ({
   await g.tap('core')
   await g.reaches('chamber')
   g.clean()
+})
 })
 
 test('探索的第一幅画面 @gpu', async ({ page }, info) => {
