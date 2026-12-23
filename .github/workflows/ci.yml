@@ -8,6 +8,7 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: read
+# The compiler version and its targets come from rust-toolchain.toml.
 env:
   CARGO_TERM_COLOR: never
   CARGO_INCREMENTAL: 0
@@ -25,7 +26,7 @@ jobs:
           - { name: 宇宙 渲染 声音, args: "-p inf-universe -p inf-renderer -p inf-audio" }
           - { name: 关卡与玩法, args: "-p inf-game" }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: Swatinem/rust-cache@v2
         with: { shared-key: "tests-${{ strategy.job-index }}" }
       - run: cargo test ${{ matrix.args }}
@@ -35,9 +36,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev libudev-dev pkg-config
-      - run: rustup component add clippy && rustup target add wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with: { shared-key: lint }
       - run: cargo clippy --workspace --all-targets -- -D warnings
@@ -48,11 +48,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - run: rustup target add wasm32-unknown-unknown
+      - uses: actions/checkout@v5
       - uses: Swatinem/rust-cache@v2
         with: { shared-key: web }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm, cache-dependency-path: platforms/web/package-lock.json }
       - run: tools/setup-web.sh | tee -a "$GITHUB_ENV"
       - run: tools/build-web.sh
@@ -73,10 +72,10 @@ jobs:
       matrix:
         browser: [chromium, webkit]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with: { name: web, path: platforms/web/dist }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm, cache-dependency-path: platforms/web/package-lock.json }
       - run: npm ci --no-audit --no-fund
         working-directory: platforms/web

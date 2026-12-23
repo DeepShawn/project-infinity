@@ -1,0 +1,6 @@
+# The same compiler everywhere: on a desk, in CI, and for every platform.
+[toolchain]
+channel = "1.97.0"
+profile = "minimal"
+components = ["clippy"]
+targets = ["wasm32-unknown-unknown"]

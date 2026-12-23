@@ -94,8 +94,7 @@ impl Scene {
         let c = s.now();
         let key = (std::sync::Arc::as_ptr(&c.level) as usize, c.sheets.len());
         if self.key != key { self.key = key; self.still(c, 1.0) }
-        for v in [&mut self.moving] { v.clear() }
-        self.cells.clear(); self.gates.clear(); self.beams.clear(); self.motes.clear(); self.figures.clear();
+        self.moving.clear(); self.cells.clear(); self.gates.clear(); self.beams.clear(); self.motes.clear(); self.figures.clear();
         self.lamps.clone_from(&self.still);
         let n = c.places() as u16;
         let old = s.before.as_ref();
