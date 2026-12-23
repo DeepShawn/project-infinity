@@ -134,13 +134,17 @@ fn clouds_at(p: vec3<f32>, t: f32, shift: f32) -> f32 {
         let a = atan2(p.z, p.x) - u.a.y * max(r - u.a.z, 0.0);
         let arm = mix(0.55 + 0.45 * cos(2.0 * a), 1.0, max(round, smoothstep(0.25, 0.08, r)));
         let h = abs(p.y);
-        let n = clouds_at(p, t + dt, 5.0);
-        var s = exp(-r * 3.1) * exp(-h / (u.b.w * 0.62 * (0.6 + r))) * arm * (0.10 + 4.2 * smoothstep(0.38, 0.76, n)) * 3.2 * (1.0 - round);
         let core = length(p * vec3(1.0, mix(1.7, 1.1, round), 1.0));
+        let thick = u.b.w * 0.62 * (0.6 + r);
+        // Once out of the disc there is nothing more on the way.
+        if (h > 8.0 * thick && p.y * v.y > 0.0 && core > mix(0.75, 1.7, round)) { break; }
+        var s = 0.0;
+        if (h < 8.0 * thick && round < 0.5) { s = exp(-r * 3.1 - h / thick) * arm * (0.10 + 4.2 * smoothstep(0.38, 0.76, clouds_at(p, t + dt, 5.0))) * 3.2; }
         s += u.d.w * exp(-core * mix(13.0, 5.0, round)) * mix(9.0, 3.5, round);
-        let q = clouds_at(p, 0.6 * (t + dt), -3.0);
-        let dust = smoothstep(0.47, 0.66, q) * exp(-h / (u.b.w * 0.22)) * exp(-r * 1.4) * (1.0 - round) * 60.0;
-        left *= exp(-dust * dt * vec3(0.55, 0.85, 1.25));
+        if (h < 1.7 * u.b.w && round < 0.5) {
+            let dust = smoothstep(0.47, 0.66, clouds_at(p, 0.6 * (t + dt), -3.0)) * exp(-h / (u.b.w * 0.22) - r * 1.4) * 60.0;
+            left *= exp(-dust * dt * vec3(0.55, 0.85, 1.25));
+        }
         let c = mix(vec3(1.0, 0.80, 0.56), vec3(0.62, 0.74, 1.0), smoothstep(0.10, 0.55, r) * (1.0 - round));
         light += left * c * s * dt;
         t += dt;

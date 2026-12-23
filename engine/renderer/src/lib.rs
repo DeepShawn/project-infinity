@@ -137,7 +137,7 @@ impl Renderer {
                     i += 1;
                     match &ready[i - 1] {
                         Ready::Deep(r) => self.deep.draw(s, &mut p, r, samples),
-                        Ready::Space(r, stars) => { self.space.draw_sky(s, &mut p, r); if let Some(q) = stars { self.deep.draw_stars(&s.main, &mut p, q, samples) } self.space.draw(s, &mut p, r); if space::Space::needs_copy(r) { lens = Some(r); break } }
+                        Ready::Space(r, stars) => { self.space.draw_sky(s, &mut p, r); if let Some(q) = stars { self.deep.draw_stars(s, &s.main, &mut p, q, samples) } self.space.draw(s, &mut p, r); if space::Space::needs_copy(r) { lens = Some(r); break } }
                         Ready::Land(r) => self.land.draw(s, &mut p, r),
                         Ready::Micro(r) => self.micro.draw(s, &mut p, r),
                         Ready::Room => self.chamber.draw(s, &mut p),

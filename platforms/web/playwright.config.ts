@@ -12,11 +12,13 @@ const chromium = {
   // The whole browser, not the "headless shell": only that one can take pictures of a WebGPU canvas.
   ...(existsSync(local) ? {} : { channel: 'chromium' }),
   launchOptions: {
+    // Without this, a browser started from a bare shell cannot write Chinese file names.
+    env: { ...(process.env as Record<string, string>), LC_ALL: 'C.UTF-8' },
     ...(existsSync(local) ? { executablePath: local } : {}),
     args: ['--headless=new', '--no-sandbox', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist'],
   },
 }
-const webgpu = { ...chromium, launchOptions: { ...chromium.launchOptions, args: [...chromium.launchOptions.args, '--use-angle=vulkan', '--use-webgpu-adapter=swiftshader'] } }
+const webgpu = { ...chromium, launchOptions: { ...chromium.launchOptions, args: [...chromium.launchOptions.args, '--use-angle=vulkan', '--disable-vulkan-surface', '--use-webgpu-adapter=swiftshader'] } }
 const phone = { ...devices['Pixel 7'], deviceScaleFactor: 1 }
 const apple = { ...devices['iPhone 14'], deviceScaleFactor: 1 }
 
@@ -35,7 +37,7 @@ export default defineConfig({
     ? [{ name: 'iphone-webgl', use: { ...apple, browserName: 'webkit' } }]
     : [
         { name: 'phone-webgl', use: { ...phone, ...chromium } },
-        { name: 'phone-webgpu', use: { ...phone, ...webgpu }, grep: /@gpu/ },
+        { name: 'phone-webgpu', use: { ...phone, ...webgpu, viewport: { width: 320, height: 568 } }, grep: /@gpu/ },
         { name: 'small-phone', use: { ...phone, ...chromium, viewport: { width: 320, height: 568 } }, grep: /@layout/ },
         { name: 'sideways', use: { ...phone, ...chromium, viewport: { width: 844, height: 390 } }, grep: /@layout/ },
         { name: 'tablet', use: { ...devices['iPad (gen 7)'], ...chromium, deviceScaleFactor: 1, isMobile: true }, grep: /@layout/ },

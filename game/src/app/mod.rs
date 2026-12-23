@@ -203,6 +203,14 @@ impl App {
         self.profile.played += dt as f64;
         if self.kept > if self.dirty { 1.0 } else { 45.0 } { self.kept = 0.0; self.remember() }
     }
+    /// Draws the present moment once more, into a picture of its own.
+    pub fn picture(&mut self) -> wgpu::Texture {
+        let t = self.r.gpu.canvas();
+        let old = self.out.replace(t.create_view(&Default::default()));
+        self.run(0.0, true);
+        self.out = old;
+        t
+    }
     fn run(&mut self, dt: f32, draw: bool) {
         if !self.started { self.started = true; self.volume() }
         self.time += dt as f64;

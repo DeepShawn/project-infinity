@@ -54,6 +54,8 @@ static DUST: [VertexAttribute; 2] = vertex_attr_array![0 => Float32x3, 1 => Unor
 struct Pipes { planet: RenderPipeline, star: RenderPipeline, ring: RenderPipeline, line: RenderPipeline, dust: RenderPipeline, sky: RenderPipeline, clear: RenderPipeline, lens: RenderPipeline, samples: u32 }
 pub struct Space { module: Option<ShaderModule>, pipes: Option<Pipes>, charts: Option<Charts>, sky: Option<SkyCube>, bind: Option<(u64, BindGroup)> }
 struct Charts { tex: Texture, layers: u32 }
+/// Side of the squares in which the sky is painted.
+const TILE: u32 = 128;
 struct SkyCube { size: u32, faces: Vec<TextureView>, depth: TextureView, key: u64, todo: usize }
 /// Where things went in this frame's buffers.
 pub struct Ready { off: u32, items: Vec<(bool, u32, bool)>, front: usize, lines: (u32, u32), dust: (u32, u32), sky: bool, lens: bool }
@@ -99,8 +101,10 @@ impl Space {
         }
         s.rebind(g);
     }
-    /// Paints the sky as seen from inside a galaxy, one face per call. Returns true when all six are done.
-    pub fn paint_sky(&mut self, g: &Gpu, s: &mut Shared, deep: &mut Deep, key: u64, galaxy: u64, eye: V3, time: f64, band: f32, size: u32) -> bool {
+    /// Paints the sky as seen from inside a galaxy, a few squares of 128 pixels per call, so that no
+    /// frame has to wait for it. Returns true when all six faces are done.
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint_sky(&mut self, g: &Gpu, s: &mut Shared, deep: &mut Deep, key: u64, galaxy: u64, eye: V3, time: f64, band: f32, size: u32, squares: u32) -> bool {
         if self.sky.as_ref().is_none_or(|c| c.size != size) {
             let t = g.texture_as("sky", (size, size, 6), TextureDimension::D2, g.caps.hdr, TextureUsages::RENDER_ATTACHMENT, Some(TextureViewDimension::Cube));
             s.views.sky = t.create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::Cube), ..Default::default() });
@@ -110,21 +114,28 @@ impl Space {
         }
         let c = self.sky.as_mut().unwrap();
         if c.key != key { c.key = key; c.todo = 0 }
-        if c.todo >= 6 { return true }
-        let i = c.todo;
+        let cuts = size.div_ceil(TILE);
+        let all = (6 * cuts * cuts) as usize;
+        if c.todo >= all { return true }
+        let i = c.todo / (cuts * cuts) as usize;
+        let from = c.todo as u32 % (cuts * cuts);
+        let to = (from + squares).min(cuts * cuts);
         let cam = Camera { eye, axes: face_axes(i), tan: [1.0, 1.0], time: 0.0 };
         let mut view = |bright, key_light| deep.prepare_galaxy(g, s, &crate::deep::GalaxyView { key: galaxy, cam, fade: 1.0, time, bright, key_light, stars: 1.0 }, (size, size), 1);
         let (Some(b), Some(r)) = (view(band, true), view(0.6, false)) else { return false };
         s.flush(g);
         let mut e = g.device.create_command_encoder(&Default::default());
         {
-            let mut p = e.begin_render_pass(&RenderPassDescriptor { label: Some("sky"), color_attachments: &[Some(RenderPassColorAttachment { view: &c.faces[i], depth_slice: None, resolve_target: None, ops: Operations { load: LoadOp::Clear(Color::BLACK), store: StoreOp::Store } })], depth_stencil_attachment: Some(RenderPassDepthStencilAttachment { view: &c.depth, depth_ops: Some(Operations { load: LoadOp::Clear(1.0), store: StoreOp::Discard }), stencil_ops: Some(Operations { load: LoadOp::Clear(0), store: StoreOp::Discard }) }), ..Default::default() });
-            deep.draw_band(&s.plain, &mut p, &b, 1);
-            deep.draw_stars(&s.plain, &mut p, &r, 1);
+            let mut p = e.begin_render_pass(&RenderPassDescriptor { label: Some("sky"), color_attachments: &[Some(RenderPassColorAttachment { view: &c.faces[i], depth_slice: None, resolve_target: None, ops: Operations { load: if from == 0 { LoadOp::Clear(Color::BLACK) } else { LoadOp::Load }, store: StoreOp::Store } })], depth_stencil_attachment: Some(RenderPassDepthStencilAttachment { view: &c.depth, depth_ops: Some(Operations { load: LoadOp::Clear(1.0), store: StoreOp::Discard }), stencil_ops: Some(Operations { load: LoadOp::Clear(0), store: StoreOp::Discard }) }), ..Default::default() });
+            for k in from..to {
+                p.set_scissor_rect(k % cuts * TILE, k / cuts * TILE, TILE.min(size - k % cuts * TILE), TILE.min(size - k / cuts * TILE));
+                deep.draw_band(&s.plain, &mut p, &b, 1);
+            }
+            if to == cuts * cuts { p.set_scissor_rect(0, 0, size, size); deep.draw_stars(s, &s.plain, &mut p, &r, 1) }
         }
         g.queue.submit([e.finish()]);
-        c.todo += 1;
-        c.todo >= 6
+        c.todo += (to - from) as usize;
+        c.todo >= all
     }
     pub fn prepare(&mut self, g: &Gpu, s: &mut Shared, v: &SpaceView, size: (u32, u32), part: [f32; 2], samples: u32, steps: u32) -> Ready {
         self.pipes(g, s, samples);

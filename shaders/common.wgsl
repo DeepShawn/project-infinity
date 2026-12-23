@@ -58,8 +58,8 @@ fn blackbody(k: f32) -> vec3<f32> {
 fn ign(p: vec2<f32>) -> f32 { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 /// A triangle that covers the screen.
 fn cover(i: u32) -> vec2<f32> { return vec2(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0); }
-/// Corners of a quad drawn as a strip of four.
-fn corner(i: u32) -> vec2<f32> { return vec2(f32(i & 1u) * 2.0 - 1.0, f32(i >> 1u) * 2.0 - 1.0); }
+/// Corners of a quad: of a strip of four, or of every fourth vertex in a list of sprites.
+fn corner(i: u32) -> vec2<f32> { return vec2(f32(i & 1u) * 2.0 - 1.0, f32((i >> 1u) & 1u) * 2.0 - 1.0); }
 /// Nearest and farthest intersection of a ray with a sphere; x > y means a miss.
 fn hit_sphere(o: vec3<f32>, d: vec3<f32>, r: f32) -> vec2<f32> {
     let b = dot(o, d);

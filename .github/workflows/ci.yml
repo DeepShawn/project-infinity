@@ -81,6 +81,9 @@ jobs:
         working-directory: platforms/web
       - run: npx playwright install --with-deps ${{ matrix.browser }}
         working-directory: platforms/web
+      # A Vulkan driver in software, so that headless Chromium has a WebGPU canvas at all.
+      - if: matrix.browser == 'chromium'
+        run: sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
       - run: npx playwright test --trace off
         working-directory: platforms/web
         env: { BROWSER: "${{ matrix.browser }}" }

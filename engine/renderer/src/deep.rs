@@ -60,18 +60,18 @@ impl Deep {
     pub fn add_web(&mut self, g: &Gpu, key: u64, w: &Web) {
         if self.webs.len() > 2 { self.webs.clear() }
         debug_assert_eq!(size_of::<Parcel>(), 32);
-        self.webs.insert(key, WebBuf { buf: g.buffer("web", bytemuck::cast_slice(&w.parcels), BufferUsages::VERTEX), n: w.parcels.len() as u32, knots: w.knots.clone() });
+        self.webs.insert(key, WebBuf { buf: g.sprites("web", bytemuck::cast_slice(&w.parcels), 32), n: w.parcels.len() as u32, knots: w.knots.clone() });
     }
     pub fn add_galaxy(&mut self, g: &Gpu, key: u64, gal: &Galaxy, stars: usize) {
         if self.gals.len() > 3 { self.gals.clear() }
         let (v, n) = gal.motes(stars);
-        self.gals.insert(key, GalBuf { buf: g.buffer("galaxy", bytemuck::cast_slice::<Mote, u8>(&v), BufferUsages::VERTEX), n, g: gal.clone() });
+        self.gals.insert(key, GalBuf { buf: g.sprites("galaxy", bytemuck::cast_slice::<Mote, u8>(&v), 32), n, g: gal.clone() });
     }
     fn pipes(&mut self, g: &Gpu, s: &Shared, samples: u32) {
         if self.pipes.iter().any(|p| p.samples == samples) { return }
         let m = self.module.get_or_insert_with(|| g.module("deep", include_str!("../../../shaders/deep.wgsl")));
-        let b = [vertex(&TWO, 32, true)];
-        let on = |name, vs, fs, blend| Pipe { buffers: &b, format: Some(g.caps.hdr), samples, blend, depth: Some((false, CompareFunction::Always)), strip: true, ..Pipe::new(name, m, vs, fs) }.build(g, s);
+        let b = [vertex(&TWO, 32, false)];
+        let on = |name, vs, fs, blend| Pipe { buffers: &b, format: Some(g.caps.hdr), samples, blend, depth: Some((false, CompareFunction::Always)), ..Pipe::new(name, m, vs, fs) }.build(g, s);
         self.pipes.push(Pipes {
             web: on("web", "vs_web", "fs_soft", Blend::Add), star: on("stars", "vs_star", "fs_soft", Blend::Add), cloud: on("clouds", "vs_cloud", "fs_cloud", Blend::Add), dust: on("dust", "vs_dust", "fs_dust", Blend::Multiply),
             glass: Pipe { format: Some(g.caps.hdr), samples, blend: Blend::Add, depth: Some((false, CompareFunction::Always)), ..Pipe::new("glass", m, "vs_glass", "fs_glass") }.build(g, s),
@@ -82,6 +82,7 @@ impl Deep {
     pub fn prepare_web(&mut self, g: &Gpu, s: &mut Shared, v: &WebView, size: (u32, u32), samples: u32) -> Option<Ready> {
         self.pipes(g, s, samples);
         let b = self.webs.get(&v.key)?;
+        s.make_quads(g, b.n);
         // The same light spread over more parcels.
         let share = 90_000.0 / b.n as f32;
         let u = U { c: v.cam.gpu(size, v.fade, 1e-3, 100.0), a: [v.growth, 0.0052 * share.powf(0.33), v.bright * share.powf(0.8), v.hue], b: [1.06, 0.0, 0.0, 0.0], d: [0.0; 4], e: [0.0; 4], f: [0.0; 4] };
@@ -90,6 +91,7 @@ impl Deep {
     pub fn prepare_galaxy(&mut self, g: &Gpu, s: &mut Shared, v: &GalaxyView, size: (u32, u32), samples: u32) -> Option<Ready> {
         self.pipes(g, s, samples);
         let b = self.gals.get(&v.key)?;
+        s.make_quads(g, b.n.iter().sum::<usize>() as u32);
         // The disc's own axes: its spin is `tilt`.
         let y = b.g.tilt;
         let x = y.any_perp();
@@ -116,13 +118,13 @@ impl Deep {
         p.draw(0..3, 0..1);
     }
     /// The stars of a galaxy without its clouds.
-    pub fn draw_stars(&self, bind: &BindGroup, p: &mut RenderPass, r: &Ready, samples: u32) {
+    pub fn draw_stars(&self, s: &Shared, bind: &BindGroup, p: &mut RenderPass, r: &Ready, samples: u32) {
         let (Some(pp), Ready::Galaxy(k, off)) = (self.pipes.iter().find(|p| p.samples == samples), r) else { return };
         let b = &self.gals[k];
         p.set_bind_group(0, bind, &[*off]);
         p.set_vertex_buffer(0, b.buf.slice(..));
         p.set_pipeline(&pp.star);
-        p.draw(0..4, 0..b.n[0] as u32);
+        s.sprites(p, 0..b.n[0] as u32);
     }
     pub fn draw(&self, s: &Shared, p: &mut RenderPass, r: &Ready, samples: u32) { self.draw_on(s, &s.main, p, r, samples) }
     /// Draws with a given bind group: a pass that paints the sky must not have the sky bound.
@@ -134,7 +136,7 @@ impl Deep {
                 p.set_bind_group(0, bind, &[*off]);
                 p.set_pipeline(&pp.web);
                 p.set_vertex_buffer(0, b.buf.slice(..));
-                p.draw(0..4, 0..b.n);
+                s.sprites(p, 0..b.n);
                 if *glass { p.set_pipeline(&pp.glass); p.draw(0..3, 0..1) }
             }
             Ready::Isles(off, at, n) => if *n > 0 { p.set_bind_group(0, bind, &[*off]); p.set_pipeline(&pp.isle); p.set_vertex_buffer(0, s.stream.at(*at)); p.draw(0..4, 0..*n) },
@@ -144,10 +146,10 @@ impl Deep {
                 p.set_vertex_buffer(0, b.buf.slice(..));
                 let (a, c, d) = (b.n[0] as u32, (b.n[0] + b.n[1]) as u32, (b.n[0] + b.n[1] + b.n[2]) as u32);
                 p.set_pipeline(&pp.cloud);
-                p.draw(0..4, a..c);
+                s.sprites(p, a..c);
                 p.set_pipeline(&pp.star);
-                p.draw(0..4, 0..a);
-                if d > c { p.set_pipeline(&pp.dust); p.draw(0..4, c..d) }
+                s.sprites(p, 0..a);
+                if d > c { p.set_pipeline(&pp.dust); s.sprites(p, c..d) }
             }
         }
     }

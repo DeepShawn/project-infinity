@@ -18,7 +18,7 @@ pub struct Atom { /** Share of the excited state. */ pub mix: f64, pub phase: f6
 #[derive(Default)]
 pub struct Canvas {
     asked: HashMap<u64, Ask>, busy: HashSet<u64>, wanted: HashSet<TileId>,
-    charts: Vec<(u64, u64)>, sky: Option<(u64, bool)>, frame: u64,
+    charts: Vec<(u64, u64)>, sky: Option<(u64, bool)>, /** The frame in which the sky was finished: it does not appear at once. */ lit: u64, frame: u64,
     pub(super) field: Vec<Option<(StarId, f64, Vec<Point>)>>, orbits: Option<(u64, Vec<Vec<V3>>)>, belt: Option<(u64, Vec<[f64; 4]>)>,
     balls: Vec<Ball>, lines: Vec<Line>, specks: Vec<Speck>, tiles: Vec<TileId>, lattice: Vec<Bead>, core: Vec<Bead>, gate: Vec<Bead>,
     pub(super) cluster: Option<(u64, u32, Vec<(V3, Galaxy)>)>, isles: Vec<Isle>,
@@ -26,12 +26,12 @@ pub struct Canvas {
     pub solid: bool, pub atom: Atom,
 }
 /// Sizes of things by quality.
-struct Scope { web: (u32, u32), isles: u32, stars: usize, sky: u32, reach: i32, fine: f64, tiles: usize, belt: usize }
+struct Scope { web: (u32, u32), isles: u32, stars: usize, sky: u32, squares: u32, reach: i32, fine: f64, tiles: usize, belt: usize }
 const SCOPES: [Scope; 4] = [
-    Scope { web: (32, 24_000), isles: 100, stars: 14_000, sky: 256, reach: 2, fine: 1.05, tiles: 260, belt: 160 },
-    Scope { web: (64, 60_000), isles: 200, stars: 36_000, sky: 512, reach: 3, fine: 0.85, tiles: 360, belt: 400 },
-    Scope { web: (64, 110_000), isles: 300, stars: 70_000, sky: 768, reach: 3, fine: 0.62, tiles: 620, belt: 900 },
-    Scope { web: (64, 220_000), isles: 400, stars: 160_000, sky: 1024, reach: 3, fine: 0.42, tiles: 1100, belt: 2000 },
+    Scope { web: (32, 24_000), isles: 100, stars: 14_000, sky: 256, squares: 1, reach: 2, fine: 1.05, tiles: 260, belt: 160 },
+    Scope { web: (64, 60_000), isles: 200, stars: 36_000, sky: 512, squares: 2, reach: 3, fine: 0.85, tiles: 360, belt: 400 },
+    Scope { web: (64, 110_000), isles: 300, stars: 70_000, sky: 768, squares: 4, reach: 3, fine: 0.62, tiles: 620, belt: 900 },
+    Scope { web: (64, 220_000), isles: 400, stars: 160_000, sky: 1024, squares: 8, reach: 3, fine: 0.42, tiles: 1100, belt: 2000 },
 ];
 pub fn web_size(tier: usize) -> (u32, u32) { SCOPES[tier.min(3)].web }
 fn chart_key(s: &System, w: Where) -> u64 { hash::seed(s.seed, match w { Where::Star(i) => i as u64, Where::Planet(i) => 256 + i as u64, Where::Moon(i, k) => 65536 + ((i as u64) << 8) + k as u64 }) }
@@ -80,12 +80,13 @@ impl Canvas {
         if let Some(g) = &x.here.galaxy {
             let sky = x.here.path.star.map(|s| hash::seed(g.seed, s.seed(g)));
             let stale = sky.is_some() && self.sky != sky.map(|k| (k, true));
-            if (x.lg < w + 2.4 && x.lg > w - 3.2 || stale && x.lg < w - 0.6) && !r.deep.has_galaxy(g.seed) { r.deep.add_galaxy(&r.gpu, g.seed, g, q.stars) }
-            if let Some(k) = sky && stale && x.lg < w - 0.6 {
+            if (x.lg < w + 2.4 && x.lg > w - 3.2 || stale && x.lg < w + 2.0) && !r.deep.has_galaxy(g.seed) { r.deep.add_galaxy(&r.gpu, g.seed, g, q.stars) }
+            if let Some(k) = sky && stale && x.lg < w + 2.0 {
                 let eye = in_disc(g, x.here.star(x.age));
                 let e = x.here.star(x.age);
                 let band = g.exposure(e) as f32;
-                let done = r.space.paint_sky(&r.gpu, &mut r.shared, &mut r.deep, k, g.seed, eye, x.age, band, q.sky);
+                let done = r.space.paint_sky(&r.gpu, &mut r.shared, &mut r.deep, k, g.seed, eye, x.age, band, q.sky, q.squares);
+                if done { self.lit = self.frame }
                 self.sky = Some((k, done));
             }
         }
@@ -170,7 +171,7 @@ impl Canvas {
         }
         // ---- stars and worlds ----
         let painted = matches!(self.sky, Some((k, true)) if place.galaxy.as_ref().zip(place.path.star).is_some_and(|(g, s)| k == hash::seed(g.seed, s.seed(g))));
-        let inside = if painted { down(w - 2.6, w - 1.7) } else { 0.0 };
+        let inside = if painted { down(w - 2.6, w - 1.7) * smoothstep(0.0, 40.0, (self.frame - self.lit) as f64) as f32 } else { 0.0 };
         let open = x.feet.is_some() && self.solid && lg < land_from(place) - 0.5;
         let show_space = lg < w - 0.7 && lg > land_from(place) - 0.6 && !open || lg < w - 0.7 && !self.solid && lg > 0.0;
         if show_space { self.field(x, q); self.system(x, r, q, tan) }

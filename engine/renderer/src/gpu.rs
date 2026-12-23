@@ -32,7 +32,8 @@ impl Gpu {
         let (device, queue) = adapter.request_device(&DeviceDescriptor { required_limits: limits, ..Default::default() }).await.map_err(|e| format!("无法创建图形设备：{e}"))?;
         let lost = Arc::new(AtomicBool::new(false));
         let flag = lost.clone();
-        device.set_device_lost_callback(move |why, text| { if why != DeviceLostReason::Destroyed { log::warn!("图形设备丢失：{text}"); flag.store(true, Ordering::Relaxed) } });
+        device.set_device_lost_callback(move |why, text| { // A browser also says "destroyed" when it was its own graphics process that gave up.
+            if why != DeviceLostReason::Destroyed || cfg!(target_arch = "wasm32") { log::warn!("图形设备丢失：{text}"); flag.store(true, Ordering::Relaxed) } });
         // A faulty draw call should cost a picture, not the game.
         device.on_uncaptured_error(Arc::new(|e: Error| log::error!("图形错误：{e}")));
         let f = adapter.get_texture_format_features(TextureFormat::Rgba16Float);
@@ -61,14 +62,41 @@ impl Gpu {
     pub fn canvas(&self) -> Texture {
         self.device.create_texture(&TextureDescriptor { label: Some("canvas"), size: Extent3d { width: self.config.width, height: self.config.height, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2, format: self.config.format, usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC, view_formats: &[], texture_binding_view_dimension: None })
     }
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn read(&self, t: &Texture) -> Vec<u8> {
+    /// Sprites that never change, as plain triangles: every record is stored once for each corner.
+    /// One instance per sprite would need a quarter of the memory, but to begin an instance costs
+    /// software renderers, and many chips in phones, far more than to draw its two triangles.
+    pub fn sprites(&self, name: &str, records: &[u8], stride: usize) -> Buffer {
+        let mut v = Vec::with_capacity(records.len() * 4);
+        for r in records.chunks_exact(stride) { for _ in 0..4 { v.extend_from_slice(r) } }
+        self.buffer(name, &v, BufferUsages::VERTEX)
+    }
+    /// Copies a picture into memory the processor can read; also returns the length of its rows.
+    fn fetch(&self, t: &Texture) -> (Buffer, u32) {
         let (w, h) = (t.width(), t.height());
         let row = (w * 4).next_multiple_of(256);
         let b = self.device.create_buffer(&BufferDescriptor { label: None, size: (row * h) as u64, usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ, mapped_at_creation: false });
         let mut e = self.device.create_command_encoder(&Default::default());
         e.copy_texture_to_buffer(t.as_image_copy(), TexelCopyBufferInfo { buffer: &b, layout: TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) } }, Extent3d { width: w, height: h, depth_or_array_layers: 1 });
         self.queue.submit([e.finish()]);
+        (b, row)
+    }
+    /// The pixels of a picture as RGBA, without waiting: a browser does not let one wait.
+    #[cfg(target_arch = "wasm32")]
+    pub fn read_soon(&self, t: &Texture, f: impl FnOnce(Vec<u8>) + 'static) {
+        let (w, h, swap) = (t.width() as usize, t.height() as usize, matches!(t.format(), TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb));
+        let (b, row) = self.fetch(t);
+        let c = b.clone();
+        b.slice(..).map_async(MapMode::Read, move |r| {
+            let Some(d) = r.ok().and_then(|_| c.slice(..).get_mapped_range().ok()) else { return f(vec![]) };
+            let mut v: Vec<u8> = (0..h).flat_map(|y| d[y * row as usize..][..w * 4].to_vec()).collect();
+            if swap { for p in v.chunks_exact_mut(4) { p.swap(0, 2) } }
+            f(v)
+        });
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn read(&self, t: &Texture) -> Vec<u8> {
+        let (w, h) = (t.width(), t.height());
+        let (b, row) = self.fetch(t);
         let s = b.slice(..);
         s.map_async(MapMode::Read, |r| r.expect("读回失败"));
         self.device.poll(PollType::wait_indefinitely()).expect("读回失败");
@@ -148,6 +176,8 @@ impl Stream {
 
 /// Textures that passes may sample. Whatever is not in use is a one-texel stand-in.
 pub struct Shared {
+    /// Two triangles for each sprite of [`Gpu::sprites`], and for how many there are.
+    quads: Option<(Buffer, u32)>,
     pub layout: BindGroupLayout, pub pipes: PipelineLayout,
     pub uni: Stream, pub stream: Stream,
     pub main: BindGroup, /** The same without textures that are being drawn into. */ pub plain: BindGroup,
@@ -194,7 +224,7 @@ impl Shared {
         let stream = Stream::new(g, "stream", BufferUsages::VERTEX, 1 << 19, 16, 0);
         let bind = |v: &Views| Self::bind(g, &layout, uni.buf(), v, &linear, &clamp, &compare);
         let (main, plain) = (bind(&views), bind(&views));
-        Shared { main, plain, blank: views.clone(), views, layout, pipes, uni, stream, linear, clamp, compare }
+        Shared { quads: None, main, plain, blank: views.clone(), views, layout, pipes, uni, stream, linear, clamp, compare }
     }
     fn bind(g: &Gpu, l: &BindGroupLayout, u: &Buffer, v: &Views, a: &Sampler, b: &Sampler, c: &Sampler) -> BindGroup {
         let t = |b, v| BindGroupEntry { binding: b, resource: BindingResource::TextureView(v) };
@@ -218,6 +248,19 @@ impl Shared {
     pub fn with_screen(&self, g: &Gpu, screen: &TextureView) -> BindGroup {
         let v = Views { screen: screen.clone(), ..self.views.clone() };
         Self::bind(g, &self.layout, self.uni.buf(), &v, &self.linear, &self.clamp, &self.compare)
+    }
+    /// Makes sure that so many sprites can be drawn with [`Shared::sprites`].
+    pub fn make_quads(&mut self, g: &Gpu, n: u32) {
+        if self.quads.as_ref().is_some_and(|q| q.1 >= n) { return }
+        let n = n.next_power_of_two().max(1 << 14);
+        let v: Vec<u32> = (0..n).flat_map(|i| [0, 1, 2, 2, 1, 3].map(|k| i * 4 + k)).collect();
+        self.quads = Some((g.buffer("quads", bytemuck::cast_slice(&v), BufferUsages::INDEX), n));
+    }
+    /// Draws some of the sprites of the buffer that is bound.
+    pub fn sprites(&self, p: &mut RenderPass, r: std::ops::Range<u32>) {
+        let Some((b, n)) = &self.quads else { return };
+        p.set_index_buffer(b.slice(..), IndexFormat::Uint32);
+        p.draw_indexed(r.start * 6..r.end.min(*n) * 6, 0, 0..1);
     }
     pub fn uniform<T: Pod>(&mut self, v: &T) -> u32 { debug_assert!(size_of::<T>() as u64 <= WINDOW); self.uni.push(std::slice::from_ref(v)) }
     pub fn flush(&mut self, g: &Gpu) { if self.uni.flush(g) { self.rebind(g) } self.stream.flush(g); }

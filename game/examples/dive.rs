@@ -51,7 +51,7 @@ fn main() {
             x.step(1.0 / 30.0, &Default::default());
             x.lg = lg;
             c.tend(&mut x, &mut r, tier, tan, &mut |t| { next += 1; jobs.push_back((next, t)); next });
-            if jobs.is_empty() && i > 30 { break }
+            if jobs.is_empty() && i > 95 { break }
             let list: Vec<_> = jobs.drain(..).collect();
             let done: Vec<_> = std::thread::scope(|s| { let hs: Vec<_> = list.iter().map(|(id, t)| s.spawn(move || (*id, work::run(t)))).collect(); hs.into_iter().map(|h| h.join().unwrap()).collect() });
             for (id, mut d) in done { c.done(&mut x, &mut r, id, &mut d); }

@@ -22,6 +22,7 @@ extern "C" {
     #[wasm_bindgen(method)] fn link(this: &Page, code: &str) -> String;
     #[wasm_bindgen(method)] fn ask(this: &Page, title: &str, text: &str, long: bool);
     #[wasm_bindgen(method)] fn exports(this: &Page, name: &str, data: Uint8Array) -> bool;
+    #[wasm_bindgen(method)] fn photo(this: &Page, name: &str) -> bool;
     #[wasm_bindgen(method)] fn imports(this: &Page);
     #[wasm_bindgen(method, js_name = wantMotion)] fn want_motion(this: &Page);
     #[wasm_bindgen(method)] fn fullscreen(this: &Page);
@@ -45,6 +46,7 @@ impl Host for Browser {
     fn link(&self, code: &str) -> String { self.page.link(code) }
     fn ask(&mut self, title: &str, text: &str, long: bool) { self.page.ask(title, text, long) }
     fn export(&mut self, name: &str, data: &[u8]) -> bool { self.page.exports(name, Uint8Array::from(data)) }
+    fn photo(&mut self, name: &str) -> bool { self.page.photo(name) }
     fn import(&mut self) { self.page.imports() }
     fn want_motion(&mut self) { self.page.want_motion() }
     fn fullscreen(&mut self) { self.page.fullscreen() }
@@ -112,6 +114,12 @@ impl Game {
     pub fn peek(&self) -> String { self.app.peek() }
     /// For tests and the curious: backend, adapter, quality, frame time.
     pub fn stats(&self) -> String { let g = &self.app.gov; let s = self.app.r.scene_size(); format!("{{\"backend\":\"{}\",\"gpu\":\"{}\",\"tier\":{},\"ms\":{:.2},\"width\":{},\"height\":{}}}", self.app.r.gpu.caps.backend, self.app.r.gpu.caps.name.replace(['"', '\\'], " "), g.tier, g.ms, s.0, s.1) }
+    /// What the engine draws right now, as RGBA of `width × height` in [`Game::stats`], read back
+    /// from the graphics card. Shows what was computed even where the page's canvas cannot be seen.
+    pub fn picture(&mut self) -> js_sys::Promise {
+        let t = self.app.picture();
+        js_sys::Promise::new(&mut |yes, _| self.app.r.gpu.read_soon(&t, move |v| { let _ = yes.call1(&JsValue::NULL, &Uint8Array::from(&v[..])); }))
+    }
     /// Fixes the quality, for tests.
     pub fn quality(&mut self, q: u8) { self.app.gov.choose(q); let k = self.app.gov.quality(); self.app.r.set_quality(k) }
 }

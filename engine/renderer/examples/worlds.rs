@@ -31,7 +31,7 @@ fn main() {
         "galaxy" => { let cam = camera(gal.tilt * 1.6 + gal.tilt.any_perp() * 2.0, V3::ZERO, gal.tilt, tan); shoot(&mut r, &[Layer::Galaxy(GalaxyView { key: 1, cam, fade: 1.0, time: 3.0, bright: 1.0, key_light: false, stars: 1.0 })], look) }
         "system" | "planet" | "hole" | "star" | "ground" | "orbit" => {
             let star = in_disc(&gal, gal.place(&gal.system(3).0, 3.0));
-            for _ in 0..6 { r.space.paint_sky(&r.gpu, &mut r.shared, &mut r.deep, 1, 1, star, 3.0, 0.3, 512); }
+            while !r.space.paint_sky(&r.gpu, &mut r.shared, &mut r.deep, 1, 1, star, 3.0, 0.3, 512, 16) {}
             let i = sys.garden().unwrap_or(0);
             let p = &sys.planets[i];
             let mut land = p.land.clone();

@@ -76,14 +76,38 @@ export class Page {
     if (!long) t.select()
   }
   exports(name: string, data: Uint8Array): boolean {
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob([data.slice()], { type: 'application/octet-stream' }))
-    a.download = name
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 30_000)
+    this.drop(name, new Blob([data.slice()], { type: 'application/octet-stream' }))
     return true
   }
   imports(): void { this.file.click() }
+  /** The picture of the frame that is being drawn is wanted. */
+  photo(name: string): boolean {
+    this.film.push((v) => {
+      // Copied at once: a picture taken from the canvas itself may show a later frame.
+      const c = document.createElement('canvas')
+      c.width = v.width
+      c.height = v.height
+      c.getContext('2d', { willReadFrequently: true })?.drawImage(v, 0, 0)
+      c.toBlob((b) => { if (b) this.keep(`${name}.png`, b) }, 'image/png')
+    })
+    return true
+  }
+  private readonly film: ((v: HTMLCanvasElement) => void)[] = []
+  /** A canvas can be read only in the same task that has drawn it. */
+  drawn(v: HTMLCanvasElement): void { for (const f of this.film.splice(0)) f(v) }
+  private keep(name: string, b: Blob): void {
+    const f = new File([b], name, { type: b.type })
+    // Phones put it into the album from the sharing sheet, computers into the downloads.
+    if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [f] })) { navigator.share({ files: [f] }).catch((e: unknown) => { if ((e as Error).name !== 'AbortError') this.drop(name, b) }); return }
+    this.drop(name, b)
+  }
+  private drop(name: string, b: Blob): void {
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(b)
+    a.download = name
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 30_000)
+  }
   wantMotion(): void { void listen((v) => this.game?.tilt(...v), (v) => this.game?.spin(...v)) }
   fullscreen(): void {
     const e = document.documentElement

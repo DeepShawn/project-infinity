@@ -1,6 +1,6 @@
 import { expect, type Page, type TestInfo } from '@playwright/test'
 
-type Hooks = { infinity?: { frames: number; voice: { state: string }; game: { screen(): string; peek(): string; stats(): string; spot(n: string): Float32Array | undefined; quality(q: number): void; hide(): void; show(): void } } }
+type Hooks = { infinity?: { frames: number; voice: { state: string }; game: { picture(): Promise<Uint8Array>; screen(): string; peek(): string; stats(): string; spot(n: string): Float32Array | undefined; quality(q: number): void; hide(): void; show(): void } } }
 
 /** Finds and touches things in a game that is one big canvas. */
 export class Game {
@@ -41,8 +41,26 @@ export class Game {
     await this.page.waitForTimeout(hold)
     await send('touchEnd')
   }
+  /** Two fingers move apart (or together) along a slanted line through a point. */
+  async spread(at: [number, number], from: number, to: number, hold = 0): Promise<void> {
+    const c = await this.page.context().newCDPSession(this.page)
+    const both = (r: number) => [{ x: at[0] - r * 0.6, y: at[1] - r * 0.8, id: 1 }, { x: at[0] + r * 0.6, y: at[1] + r * 0.8, id: 2 }]
+    await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: both(from) })
+    for (let i = 1; i <= 10; i++) { await c.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: both(from + ((to - from) * i) / 10) }); await this.page.waitForTimeout(40) }
+    await this.page.waitForTimeout(hold)
+    await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  }
   /** Shares of dark, middling and bright pixels: an empty or broken picture has only one kind. */
   async shades(): Promise<[number, number, number]> {
+    // Without a Vulkan driver, headless Chromium leaves WebGPU canvases out of its screenshots.
+    // There the engine reads back what it has drawn: this proves the picture, not its way to the
+    // screen, which only a real device can prove.
+    if (this.webgpu) return this.page.evaluate(async () => {
+      const d = await (window as Hooks).infinity!.game.picture()
+      const n: [number, number, number] = [0, 0, 0]
+      for (let k = 0; k < d.length; k += 4) { const l = d[k]! + d[k + 1]! + d[k + 2]!; n[l < 90 ? 0 : l < 420 ? 1 : 2]! += 4 / d.length }
+      return n
+    })
     const png = (await this.page.screenshot()).toString('base64')
     return this.page.evaluate(async (b) => {
       const i = await createImageBitmap(new Blob([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))]))

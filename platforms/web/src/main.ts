@@ -2,6 +2,7 @@
 import init, { Game } from './wasm/infinity.js'
 import wasmUrl from './wasm/infinity_bg.wasm?url'
 import fontUrl from '../../../assets/fonts/infinity.otf?url'
+import { Graphics } from './graphics'
 import { Page } from './host'
 import * as motion from './motion'
 import { Sound } from './sound'
@@ -28,18 +29,6 @@ async function compile(): Promise<WebAssembly.Module> {
   const answer = new Response(counted, { headers: { 'content-type': 'application/wasm' } })
   if ('compileStreaming' in WebAssembly) return WebAssembly.compileStreaming(answer)
   return (WebAssembly as { compile(b: BufferSource): Promise<WebAssembly.Module> }).compile(await answer.arrayBuffer())
-}
-/**
- * WebGPU where it works. A start that never reached a steady picture leaves a mark behind, and the
- * next one takes WebGL 2, so a broken driver costs one reload, not the game.
- */
-const MARK = 'project-infinity-gpu'
-async function webgpu(): Promise<boolean> {
-  const wish = query.get('gpu')
-  if (wish) return wish === 'webgpu'
-  if (!navigator.gpu || localStorage.getItem(MARK) === 'broken') return false
-  if (localStorage.getItem(MARK) === 'trying') { localStorage.setItem(MARK, 'broken'); return false }
-  try { return !!(await navigator.gpu.requestAdapter()) } catch { return false }
 }
 function safe(): [number, number, number, number] {
   const s = getComputedStyle(el<HTMLDivElement>('edges'))
@@ -76,27 +65,25 @@ async function start(): Promise<void> {
     view.height = Math.round(innerHeight * dpr())
     return Game.create(view, new Uint8Array(font), page as never, gpu, caps, navigator.userAgent)
   }
-  let gpu = await webgpu()
+  const graphics = new Graphics()
   let game: Game
-  if (gpu && !query.has('gpu')) localStorage.setItem(MARK, 'trying')
-  try { game = await create(gpu) } catch (e) {
-    if (!gpu) throw e
+  try { game = await create((await graphics.choose()) === 'webgpu') } catch (e) {
+    if (graphics.kind === 'webgl') throw e
     console.warn('WebGPU 无法使用，改用 WebGL 2', e)
-    localStorage.setItem(MARK, 'broken')
+    graphics.failed()
     // A canvas keeps its first kind of context for ever.
     const other = view.cloneNode() as HTMLCanvasElement
     view.replaceWith(other)
     view = other
-    gpu = false
     game = await create(false)
   }
   page.game = game
   if (query.has('tier')) game.quality(Number(query.get('tier')))
   Object.assign(window, { infinity: { game, page, voice, store, build: __BUILD__, frames: 0 } })
-  run(game, page, voice, view)
+  run(game, page, voice, view, graphics)
 }
 
-function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement): void {
+function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, graphics: Graphics): void {
   let alive = true, frames = 0, last = 0
   const dead = (e: unknown) => {
     if (!alive) return
@@ -143,7 +130,13 @@ function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement): voi
   addEventListener('pagehide', () => see(false))
   addEventListener('pageshow', () => see(true))
   // Phones take the graphics device away from pages they do not show.
-  const lost = () => { sessionStorage.setItem('resume', '1'); if (document.visibilityState === 'visible') location.reload(); else document.addEventListener('visibilitychange', () => location.reload(), { once: true }) }
+  const lost = () => {
+    if (!alive) return
+    alive = false
+    graphics.lost()
+    sessionStorage.setItem('resume', '1')
+    if (document.visibilityState === 'visible') location.reload(); else document.addEventListener('visibilitychange', () => location.reload(), { once: true })
+  }
   view.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost() })
 
   if (sessionStorage.getItem('resume')) { sessionStorage.removeItem('resume'); safely(() => game.resume()) }
@@ -155,14 +148,13 @@ function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement): voi
     if (!shown || (last && now - last < 9.4)) return
     const dt = last ? (now - last) / 1000 : 1 / 60
     last = now
-    safely(() => { game.frame(dt); if (frames % 64 === 63 && game.lost()) lost() })
+    safely(() => { game.frame(dt); page.drawn(view); if (frames % 64 === 63 && game.lost()) lost() })
     const w = window as { infinity?: { frames: number } }
     if (w.infinity) w.infinity.frames = ++frames
     if (frames === 2) { progress(1); wait.classList.add('gone') }
-    if (frames === 90 && localStorage.getItem(MARK) === 'trying') localStorage.setItem(MARK, 'fine')
+    if (frames < 400) graphics.frame(frames, now)
   }
   requestAnimationFrame(tick)
-  void page
 }
 
 start().catch((e: unknown) => {

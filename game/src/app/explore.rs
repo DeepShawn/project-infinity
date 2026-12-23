@@ -582,7 +582,9 @@ impl Screen for Explore {
         let warm = smooth(self.open / 0.9);
         let calm = cx.profile.calm;
         let t = cx.time;
-        if self.photo {
+        // A step without a picture (between two touches of the same frame) is no moment for a photo.
+        let photo = self.photo && cx.draw;
+        if photo {
             // Only the world, and a line that says where it was taken.
             let mut p = cx.pen();
             let (w, h, u) = (p.w, p.h, p.u);
@@ -596,7 +598,7 @@ impl Screen for Explore {
         if calm { (look.warp, look.fringe) = (0.0, 0.0) }
         look.time = t as f32;
         cx.show(&layers, Look { ..look }, false);
-        if self.photo { self.photo = false; self.flash = 1.0; cx.host.photo(&title); cx.play(Kind::Tick, 1.0, 1.6) }
+        if photo { self.photo = false; self.flash = 1.0; cx.host.photo(&format!("掌中无限-{title}")); cx.play(Kind::Tick, 1.0, 1.6) }
         let _ = AU;
         go
     }

@@ -547,7 +547,7 @@ pub fn prospect(l: &Land, dir: V3) -> V3 {
             let rise = (g.max(w) - eye) / d;
             score -= near * rise.max(-0.06) * 14.0;
             // What is hidden by something nearer counts for nothing.
-            if rise > wall { if w > g { score += 0.5 } if d > 1000.0 { score += (rise - wall.max(0.0)).clamp(0.0, 0.12) * 9.0 } wall = rise }
+            if rise > wall { score += if w > g { 0.5 } else { 0.0 } + if d > 1000.0 { (rise - wall.max(0.0)).clamp(0.0, 0.12) * 9.0 } else { 0.0 }; wall = rise }
         }
         if score > best.0 { best = (score, v) }
     }
