@@ -6,4 +6,6 @@
 pub mod bot;
 pub mod chamber;
 pub mod level;
+pub mod levels;
 pub mod session;
+pub mod view;

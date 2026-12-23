@@ -53,13 +53,13 @@ pub struct Actor {
     /// Right, up, back and the unseen direction.
     pub frame: M4, pub pitch: f64, pub size: f64,
     pub ground: bool, pub air: u16, pub walked: f64,
-    pub held: Option<u16>, pub grip: f64, pub hold: M4, pub lost: u8,
+    pub held: Option<u16>, pub grip: f64, pub hold: M4, /** From the holder's space to the space the thing is in, along the way the arm goes. */ pub reach: Sim4, pub lost: u8,
     /// The gate picked for sewing.
     pub thread: Option<u16>,
     /// The last safe place: where someone who falls out of the world wakes up.
     pub safe: Safe,
 }
-codec_struct!(Actor { life, space, feet, vel, frame, pitch, size, ground, air, walked, held, grip, hold, lost, thread, safe });
+codec_struct!(Actor { life, space, feet, vel, frame, pitch, size, ground, air, walked, held, grip, hold, reach, lost, thread, safe });
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Safe { pub space: u16, pub feet: V4, pub frame: M4, pub size: f64 }
 codec_struct!(Safe { space, feet, frame, size });
@@ -79,6 +79,7 @@ impl Actor {
         self.frame = M4 { c: self.frame.c.map(|c| t.dir(c)) };
         self.size *= t.s;
         self.grip *= t.s;
+        self.reach = self.reach.then_after(&t.inv());
         self.space = space;
     }
 }
@@ -98,8 +99,10 @@ pub const SHARD: u16 = u16::MAX;
 
 /// The mechanisms of one timeline.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Sheet { pub signals: u64, pub levers: u64, pub kept: u64, pub broken: u64, pub pressed: u64, /** Gates whose logic holds. */ pub open: u64, pub doors: Vec<f64>, /** Seams, by local gate number. */ pub links: Vec<Option<u16>>, /** How far each beam has come. */ pub fronts: Vec<f64> }
-codec_struct!(Sheet { signals, levers, kept, broken, pressed, open, doors, links, fronts });
+pub struct Sheet { pub signals: u64, pub levers: u64, pub kept: u64, pub broken: u64, pub pressed: u64, /** Gates whose logic holds. */ pub open: u64, pub doors: Vec<f64>, /** Seams, by local gate number. */ pub links: Vec<Option<u16>>, /** For every laser, whether it shone 0, 1, 2… ticks ago. */ pub trails: Vec<Trail> }
+codec_struct!(Sheet { signals, levers, kept, broken, pressed, open, doors, links, trails });
+/// One bit per tick, the newest in bit 0: eight and a half seconds of light under way.
+pub type Trail = [u64; 8];
 
 #[derive(Clone)]
 pub struct Chamber {
@@ -128,7 +131,7 @@ fn align(f: &mut M4, from: V4, to: V4, spare: V4, max: f64) -> bool {
     for v in &mut f.c { *v = swing(from, q, a.min(max), *v) }
     true
 }
-fn sheet_new(l: &Level) -> Sheet { Sheet { signals: 0, levers: 0, kept: 0, broken: 0, pressed: 0, open: 0, doors: vec![0.0; l.doors.len()], links: l.portals.iter().map(|p| p.gate.link).collect(), fronts: vec![0.0; l.lasers.len()] } }
+fn sheet_new(l: &Level) -> Sheet { Sheet { signals: 0, levers: 0, kept: 0, broken: 0, pressed: 0, open: 0, doors: vec![0.0; l.doors.len()], links: l.portals.iter().map(|p| p.gate.link).collect(), trails: vec![[0; 8]; l.lasers.len()] } }
 
 const DOLL: [(f64, f64); 3] = [(0.62, 0.27), (1.05, 0.27), (1.48, 0.24)];
 
@@ -144,7 +147,7 @@ impl Chamber {
         frame.c[0] = r * c + b * s;
         frame.c[2] = b * c - r * s;
         let safe = Safe { space: l.start.space, feet: l.start.pos, frame, size: l.start.size };
-        let actor = Actor { life: 0, space: safe.space, feet: safe.feet, vel: V4::ZERO, frame, pitch: 0.0, size: safe.size, ground: true, air: 0, walked: 0.0, held: None, grip: 0.0, hold: M4::ID, lost: 0, thread: None, safe };
+        let actor = Actor { life: 0, space: safe.space, feet: safe.feet, vel: V4::ZERO, frame, pitch: 0.0, size: safe.size, ground: true, air: 0, walked: 0.0, held: None, grip: 0.0, hold: M4::ID, reach: Sim4::ID, lost: 0, thread: None, safe };
         let mut bodies = vec![];
         let mut tags = vec![];
         for (i, t) in l.things.iter().enumerate() {
@@ -156,7 +159,7 @@ impl Chamber {
         let mut c = Chamber {
             lives: Arc::new(vec![Life { start: 0, actor: actor.clone(), cargo: None, branch: None, track: None, took: false }]),
             tick: 0, clock: 0.0, laws: l.laws, lean: V4::ZERO, done: false, sheets, next: bodies.len() as u16, bodies, tags, actors: vec![actor],
-            rng: Rng::new(l.name.bytes().fold(7, |a, b| a * 31 + b as u64)), ar: Arc::new(Arena { solids: vec![], net: GateNet::default(), gravity: vec![], four: l.four, air: 0.0, spin: 0.15, grip: 1.0 }), events: vec![],
+            rng: Rng::new(l.name.bytes().fold(7u64, |a, b| a.wrapping_mul(31).wrapping_add(b as u64))), ar: Arc::new(Arena { solids: vec![], net: GateNet::default(), gravity: vec![], four: l.four, air: 0.0, spin: 0.15, grip: 1.0 }), events: vec![],
             level, built,
         };
         c.logic();
@@ -171,7 +174,8 @@ impl Chamber {
     /// The one the player is living now.
     pub fn me(&self) -> Option<&Actor> { self.actors.iter().find(|a| self.lives[a.life as usize].track.is_none()) }
     pub fn body(&self, id: u16) -> Option<&Rigid> { self.bodies.iter().find(|b| b.id == id) }
-    fn up(&self, s: u16) -> V4 { self.level.places[self.local(s)].up }
+    /// Against gravity, whichever way the law has turned it.
+    pub fn up(&self, s: u16) -> V4 { let p = &self.level.places[self.local(s)]; if p.g * self.laws.g < 0.0 { p.up * -1.0 } else { p.up } }
 
     /// Derives everything the solver needs from the state.
     fn rebuild(&mut self) {
@@ -307,13 +311,14 @@ impl Chamber {
         if p & power::TURN != 0 {
             let w = a.frame.c[3];
             if inp.turn != 0 {
-                let (b, t) = (a.frame.c[2], inp.turn as f64 * ANGLE);
-                for k in [2, 3] { a.frame.c[k] = swing(b, w, -t, a.frame.c[k]) }
+                // Right and unseen change places; ahead stays ahead.
+                let (r, t) = (a.frame.c[0], inp.turn as f64 * ANGLE);
+                for k in [0, 3] { a.frame.c[k] = swing(r, w, t, a.frame.c[k]) }
             } else {
                 let mut best = V4::W;
                 for k in 0..4 { let e = V4::AXES[k]; if w.dot(e).abs() > w.dot(best).abs() + 1e-9 { best = e } }
                 let to = best * w.dot(best).signum();
-                let spare = a.frame.c[2];
+                let spare = a.frame.c[0];
                 align(&mut a.frame, w, to, spare, 4.5 * DT);
             }
         }
@@ -351,7 +356,7 @@ impl Chamber {
 
     fn walk(&mut self, a: &mut Actor, inp: &Input) {
         let s = a.size;
-        let g = self.level.places[self.local(a.space)].g * self.laws.g;
+        let g = (self.level.places[self.local(a.space)].g * self.laws.g).abs();
         let want = (a.frame.c[0] * (inp.walk[0] as f64 / 127.0) - a.frame.c[2] * (inp.walk[1] as f64 / 127.0)) * (3.6 * s);
         let up = a.up();
         let mut vy = a.vel.dot(up);
@@ -362,6 +367,7 @@ impl Chamber {
         if !a.ground { vy = (vy - g * DT).max(-32.0 * s.max(1.0)) }
         a.vel = flat + up * vy;
         let steps = ((a.vel.len() * DT / (0.1 * s)).ceil() as usize).clamp(1, 8);
+        let mut pushed = 0.0;
         let h = DT / steps as f64;
         for _ in 0..steps {
             let ar = self.ar.clone();
@@ -376,6 +382,7 @@ impl Chamber {
                 let vel = a.vel;
                 rigid::resolve_ball(&ar, &self.bodies, a.space, &mut c, r * s, a.held, |w, p, n, v| hits.push((w, p, n, v)));
                 a.feet += c - c0;
+                pushed += (c - c0).len();
                 for (w, _, n, v) in hits {
                     let into = (a.vel - v).dot(n);
                     if into < 0.0 { a.vel -= n * into }
@@ -399,7 +406,7 @@ impl Chamber {
             if a.air == 0 && a.up().dot(self.up(a.space)) > 0.999 && self.tick % 20 == 0 { a.safe = Safe { space: a.space, feet: a.feet, frame: a.frame, size: a.size } }
         } else {
             a.air = a.air.saturating_add(1);
-            if a.air > 260 || a.feet.len() > 3000.0 {
+            if a.air > 260 || a.feet.len() > 3000.0 || pushed > 1.2 * s {
                 let (q, f) = (a.safe, a.feet);
                 self.emit(What2::Fall, a.space, f, 1.0);
                 (a.space, a.feet, a.frame, a.size, a.vel, a.air) = (q.space, q.feet, q.frame, q.size, V4::ZERO, 0);
@@ -528,6 +535,7 @@ impl Chamber {
         // Remember how it was turned, seen from the holder.
         let local = M4 { c: r.c.map(|c| map.r.tmul_v(c)) };
         a.hold = a.frame.t().mul_m(&local);
+        a.reach = *map;
         let (sp, p) = (b.space, b.pos);
         self.emit(What2::Grab, sp, p, 1.0);
         true
@@ -556,36 +564,41 @@ impl Chamber {
         if let Some(b) = held.and_then(|h| self.bodies.iter_mut().find(|b| b.id == h)) { b.space = b.space % n + to / n * n }
         self.emit(What2::Hop, to, e, 1.0);
     }
-    /// Where a held thing should be, as seen from the space it is in.
-    fn hand(&self, a: &Actor, b: &Rigid) -> Option<(V4, M4, f64)> {
-        let (o, d) = (a.eye() - a.up() * (0.22 * a.size), a.forward());
-        let (sp, end, map, _) = self.ar.net.travel(a.space, a.eye(), o + d * a.grip);
-        let turn = a.frame.mul_m(&a.hold);
-        if b.space == sp { return Some((end, M4 { c: turn.c.map(|c| map.dir(c)) }, map.s)) }
-        let direct = o + d * a.grip;
-        if b.space == a.space { return Some((direct, turn, 1.0)) }
-        // It is still beyond a gate the arm no longer reaches through: pull it back.
-        let mut best: Option<(f64, V4, M4, f64)> = None;
-        for (i, g) in self.ar.net.gates.iter().enumerate() {
-            if g.space != a.space { continue }
-            let Some((m, to)) = self.ar.net.map(i as u16) else { continue };
-            if to != b.space { continue }
-            let p = m.point(direct);
-            let l = (p - b.pos).len();
-            if best.as_ref().is_none_or(|x| l < x.0) { best = Some((l, p, M4 { c: turn.c.map(|c| m.dir(c)) }, m.s)) }
-        }
-        best.map(|b| (b.1, b.2, b.3))
+    /// Where a held thing should be and how it should be turned, in the space it is in.
+    fn hand(&self, a: &Actor, b: &Rigid) -> (V4, M4, f64) {
+        let (f, r) = (a.forward(), b.shape.bound() / a.reach.s);
+        // An arm does not reach into walls, nor does it push things through the floor.
+        let wall = rigid::raycast(&self.ar, &[], a.space, a.eye(), f, a.grip + 0.6 * r, None).map_or(a.grip, |h| (h.dist - 0.6 * r).max(0.8 * a.size).min(a.grip));
+        let mut p = a.eye() - a.up() * (0.22 * a.size) + f * wall;
+        let low = (p - a.feet).dot(a.up()) - 0.75 * r;
+        if low < 0.0 && a.ground { p -= a.up() * low }
+        (a.reach.point(p), M4 { c: a.frame.mul_m(&a.hold).c.map(|c| a.reach.dir(c)) }, a.reach.s)
     }
     fn carry(&mut self, dt: f64) {
         for i in 0..self.actors.len() {
             let Some(id) = self.actors[i].held else { continue };
             let Some(k) = self.bodies.iter().position(|b| b.id == id) else { self.actors[i].held = None; continue };
-            let hand = self.hand(&self.actors[i], &self.bodies[k]);
-            let far = hand.as_ref().is_none_or(|h| (h.0 - self.bodies[k].pos).len() > 1.7 * self.actors[i].size * h.2);
+            let (p, r, s) = self.hand(&self.actors[i], &self.bodies[k]);
+            let far = (p - self.bodies[k].pos).len() > 1.7 * self.actors[i].size * s;
             let a = &mut self.actors[i];
             a.lost = if far { a.lost + 1 } else { 0 };
-            if a.lost > 12 { self.release(i, 0.0); continue }
-            let Some((p, r, s)) = hand else { continue };
+            if a.lost == 25 {
+                // Stuck behind a corner: bring it back to the hand, if the hand is in the open.
+                let a = &self.actors[i];
+                let q = a.reach.inv().point(p);
+                let (sp, end, map, _) = self.ar.net.travel(a.space, a.eye(), q);
+                let r = 0.6 * self.bodies[k].shape.bound();
+                let clear = rigid::raycast(&self.ar, &[], a.space, a.eye(), q - a.eye(), (q - a.eye()).len() + r / map.s, None).is_none() && (map.s / a.reach.s - 1.0).abs() < 1e-9;
+                let mut c = end;
+                rigid::resolve_ball(&self.ar, &[], sp, &mut c, r, None, |_, _, _, _| {});
+                if clear && (c - end).len() < 0.2 * r {
+                    self.actors[i].reach = map;
+                    self.actors[i].lost = 0;
+                    let b = &mut self.bodies[k];
+                    (b.pos, b.space, b.vel) = (end, sp, V4::ZERO);
+                }
+            }
+            if self.actors[i].lost > 50 { self.release(i, 0.0); continue }
             let g = self.ar.gravity[self.bodies[k].space as usize];
             let b = &mut self.bodies[k];
             let mut v = (p - b.pos) * 14.0;
@@ -606,7 +619,7 @@ impl Chamber {
 
     fn load_on(&self, sheet: usize, p: &Plate) -> f64 {
         let sp = p.space + (sheet * self.places()) as u16;
-        let up = self.level.places[p.space as usize].up;
+        let up = self.up(sp);
         let k = (0..4).find(|k| up[*k].abs() > 0.5).unwrap_or(1);
         let over = |c: V4, r: f64, low: f64| {
             let d = c - p.center;
@@ -614,23 +627,71 @@ impl Chamber {
             h < low && h > -0.2 && (0..4).all(|j| j == k || d[j].abs() < p.half[j] + r)
         };
         let mut sum = 0.0;
-        for b in &self.bodies { if b.space == sp { let r = b.shape.bound(); if over(b.pos, 0.25 * r, r * 1.05 + 0.05) { sum += b.mass } } }
+        for b in &self.bodies {
+            if b.space != sp || (b.pos - p.center).len() > b.shape.bound() + p.half.x + p.half.y + p.half.z + p.half.w { continue }
+            let on = match b.shape {
+                Shape::Ball(r) => over(b.pos, 0.25 * r, r * 1.05 + 0.05),
+                // Somewhere on its underside: long things reach plates far from their middle.
+                Shape::Box(h) => {
+                    let r = b.rot.mat();
+                    let long = (0..4).fold(0, |a, k| if h[k] > h[a] { k } else { a });
+                    // Or some of the plate is under it: large things cover small plates.
+                    let mut under = false;
+                    for i in 0..9 {
+                        let mut q = p.center + up * (p.half[k] + 0.06);
+                        let ax: [usize; 2] = match k { 0 => [1, 2], 2 => [0, 1], _ => [0, 2] };
+                        q[ax[0]] += p.half[ax[0]] * 0.7 * ((i % 3) as f64 - 1.0);
+                        q[ax[1]] += p.half[ax[1]] * 0.7 * ((i / 3) as f64 - 1.0);
+                        q.w = b.pos.w.clamp(p.center.w - p.half.w, p.center.w + p.half.w);
+                        let l = r.tmul_v(q - b.pos);
+                        under |= (0..4).all(|j| l[j].abs() < h[j] + 0.05);
+                    }
+                    under || (0..144).any(|i| {
+                        let t = [(i & 1) as f64 * 2.0 - 1.0, (i >> 1 & 1) as f64 * 2.0 - 1.0, (i >> 2 & 1) as f64 * 2.0 - 1.0, (i >> 3 & 1) as f64 * 2.0 - 1.0];
+                        let l = (i >> 4) as f64 / 4.0 - 1.0;
+                        let c = (0..4).fold(b.pos, |a, k| a + r.c[k] * (h[k] * if k == long { l } else { t[k] * 0.96 }));
+                        over(c, 0.0, 0.16)
+                    })
+                }
+            };
+            if on { sum += b.mass }
+        }
         for a in &self.actors {
-            if a.space != sp || !a.ground { continue }
+            if a.space != sp || !a.ground || p.things { continue }
             let mass = 70.0 * a.size * a.size * a.size;
             // Weight reaches the plate through whatever one stands on.
             if over(a.feet, 0.1 * a.size, 1.6) { sum += mass }
         }
         sum
     }
-    /// The way light takes from an emitter, and the sensor it ends on.
+    /// The light under way from an emitter, and the sensor it falls on.
     pub fn beam(&self, sheet: usize, k: usize) -> (Vec<(u16, V4, V4)>, Option<usize>) {
+        let (path, on) = self.path(sheet, k);
+        let trail = &self.sheets[sheet].trails[k];
+        let shone = |ticks: usize| ticks < 512 && trail[ticks / 64] >> (ticks % 64) & 1 == 1;
+        if self.laws.light <= 0.0 { return if shone(0) { (path, on) } else { (vec![], None) } }
+        // Light that crawls: every stretch shows what the emitter did when that light left it.
+        let step = self.laws.light * DT * self.laws.pace.max(1e-6);
+        let (mut gone, mut out) = (0.0, vec![]);
+        for (s, a, b) in path {
+            let l = (b - a).len();
+            let at = |x: f64| a.lerp(b, ((x - gone) / l.max(1e-9)).clamp(0.0, 1.0));
+            let (mut i, last) = ((gone / step) as usize, ((gone + l) / step) as usize);
+            while i <= last {
+                if !shone(i) { i += 1; if i >= 512 { break } continue }
+                let from = i;
+                while i <= last && shone(i) { i += 1 }
+                out.push((s, at(from as f64 * step), at(i as f64 * step)));
+            }
+            gone += l;
+        }
+        (out, on.filter(|_| shone((gone / step) as usize)))
+    }
+    /// Where light from an emitter goes, and the sensor at the end.
+    fn path(&self, sheet: usize, k: usize) -> (Vec<(u16, V4, V4)>, Option<usize>) {
         let l = &self.level.lasers[k];
-        let sh = &self.sheets[sheet];
-        if !l.logic.holds(sh.signals) { return (vec![], None) }
-        let max = if self.laws.light > 0.0 { sh.fronts[k].min(200.0) } else { 200.0 };
         let mut legs = vec![];
-        let hit = rigid::trace(&self.ar, &self.bodies, l.space + (sheet * self.places()) as u16, l.pos, l.dir, max, None, |s, a, b| legs.push((s, a, b)));
+        let hit = rigid::trace(&self.ar, &self.bodies, l.space + (sheet * self.places()) as u16, l.pos, l.dir, 240.0, None, |s, a, b| legs.push((s, a, b)));
         // People cast shadows too.
         for i in 0..legs.len() {
             let (s, a, b) = legs[i];
@@ -669,13 +730,15 @@ impl Chamber {
                 if on || self.sheets[k].kept >> i & 1 == 1 { sig |= 1 << p.signal }
             }
             for (i, l) in level.levers.iter().enumerate() { if self.sheets[k].levers >> i & 1 == 1 { sig |= 1 << l.signal } }
+            let pulses = level.pulses.iter().fold(0u64, |a, p| a | 1 << p.signal);
             for p in &level.pulses { if ((self.clock + p.shift) / p.every).rem_euclid(1.0) * p.every < p.on { sig |= 1 << p.signal } }
             for i in 0..level.lasers.len() {
-                if !level.lasers[i].logic.holds(self.sheets[k].signals) { self.sheets[k].fronts[i] = 0.0; continue }
-                if self.laws.light > 0.0 { self.sheets[k].fronts[i] += self.laws.light * dt }
-                let (legs, hit) = self.beam(k, i);
-                if self.laws.light > 0.0 { let l: f64 = legs.iter().map(|l| (l.2 - l.1).len()).sum(); self.sheets[k].fronts[i] = self.sheets[k].fronts[i].min(l + self.laws.light * dt) }
-                if let Some(h) = hit { sig |= 1 << level.sensors[h].signal }
+                if dt > 0.0 {
+                    let on = level.lasers[i].logic.holds(sig | self.sheets[k].signals & !pulses);
+                    let t = &mut self.sheets[k].trails[i];
+                    for j in (0..8).rev() { t[j] = t[j] << 1 | if j > 0 { t[j - 1] >> 63 } else { on as u64 } }
+                }
+                if let Some(h) = self.beam(k, i).1 { sig |= 1 << level.sensors[h].signal }
             }
             let sh = &mut self.sheets[k];
             sh.pressed = pressed;
@@ -697,8 +760,8 @@ impl Chamber {
         let level = self.level.clone();
         for k in 0..self.sheets.len() {
             for (i, d) in level.doors.iter().enumerate() {
-                let to = if d.logic.holds(self.sheets[k].signals) { 1.0 } else { 0.0 };
                 let v = self.sheets[k].doors[i];
+                let to = if d.logic.holds(self.sheets[k].signals) || (d.keep && v > 0.0) { 1.0 } else { 0.0 };
                 if v == to { continue }
                 let s = d.speed * dt;
                 self.sheets[k].doors[i] = if (to - v).abs() <= s { to } else { v + s * (to - v).signum() };
@@ -747,7 +810,8 @@ impl Chamber {
             if let Some(c) = ar.net.first_crossing(b.space, *p, b.pos) {
                 self.bodies[i].map(&c.map, c.space);
                 self.bodies[i].wake();
-                // In the holder's hand it keeps its place, at its new size.
+                let id = self.bodies[i].id;
+                for a in &mut self.actors { if a.held == Some(id) { a.reach = c.map.then_after(&a.reach) } }
                 let b = &self.bodies[i];
                 let (sp, p) = (b.space, b.pos);
                 self.emit(What2::Cross, sp, p, c.map.s * 0.5);
@@ -755,7 +819,7 @@ impl Chamber {
         }
         let per = self.built.solids.len();
         for t in touches {
-            if t.speed > 0.9 && t.impulse > 2.0 { self.emit(What2::Hit, t.space, t.point, (t.speed * 0.15).min(1.0)) }
+            if t.speed > if self.actors.iter().any(|a| a.held == Some(t.body)) { 2.5 } else { 0.9 } && t.impulse > 2.0 { self.emit(What2::Hit, t.space, t.point, (t.speed * 0.15).min(1.0)) }
             let Some(s) = t.solid else { continue };
             let (sheet, k) = (s as usize / per, s as usize % per);
             if (self.built.pane..self.built.lever).contains(&k) && t.speed > 3.2 && self.sheets[sheet].broken >> (k - self.built.pane) & 1 == 0 { let v = self.body(t.body).map_or(V4::ZERO, |b| b.vel); self.shatter(sheet, k - self.built.pane, t.point, v * 0.5 - t.normal * t.speed * 0.5) }
@@ -814,7 +878,7 @@ impl World for Chamber {
             level: self.level.clone(), built: self.built.clone(), lives: self.lives.clone(), ar: self.ar.clone(), events: vec![],
         };
         let (n, l) = (c.places() * c.sheets.len(), &c.level);
-        let fits = c.sheets.iter().all(|s| s.doors.len() == l.doors.len() && s.links.len() == l.portals.len() && s.fronts.len() == l.lasers.len() && s.links.iter().flatten().all(|k| (*k as usize) < l.portals.len()));
+        let fits = c.sheets.iter().all(|s| s.doors.len() == l.doors.len() && s.links.len() == l.portals.len() && s.trails.len() == l.lasers.len() && s.links.iter().flatten().all(|k| (*k as usize) < l.portals.len()));
         if c.sheets.is_empty() || !fits || c.tags.len() != c.bodies.len() || c.bodies.iter().any(|b| b.space as usize >= n) || c.actors.iter().any(|a| a.space as usize >= n || a.life as usize >= c.lives.len()) || c.tags.iter().any(|t| t.thing != SHARD && t.thing as usize >= l.things.len()) { return Err(DecodeError::BadValue("房间状态")) }
         // Moments that share their mechanisms with the present share the solids too.
         if c.sheets != self.sheets || c.laws != self.laws || c.lean != self.lean { c.rebuild() }

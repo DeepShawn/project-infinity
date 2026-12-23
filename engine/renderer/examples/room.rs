@@ -46,7 +46,7 @@ fn main() {
         BoxItem { space: 0, center: v4(-2.6, 0.06, -3.0, 0.0), half: v4(0.7, 0.06, 0.7, 50.0), rot: M4::ID, mat: mat::PLATE, seed: 0, tint: [1.0, 0.7, 0.3, 0.8] },
     ];
     let cells = [CellItem { space: 0, kind: Kind::Cell24, sim: Sim4 { s: 0.6, r: Rot4::exp(Biv4 { xw: 0.5, yz: 0.4, xy: 0.3, ..Biv4::ZERO }).mat(), t: v4(0.0, 1.7, -8.0, 0.12) }, tint: [1.0, 0.75, 0.4, 0.5] }];
-    let figures = [Figure { space: 0, feet: v4(2.4, 0.0, -7.0, 0.0), up: V4::Y, facing: V4::Z, size: 1.0, echo: 0.0, color: [1.0, 0.8, 0.5, 0.2] }, Figure { space: 0, feet: v4(-3.3, 0.0, -7.5, 0.0), up: V4::Y, facing: V4::Z, size: 1.0, echo: 1.0, color: [0.4, 0.75, 1.0, 1.0] }];
+    let figures = [Figure { space: 0, feet: v4(2.4, 0.0, -7.0, 0.0), up: V4::Y, facing: V4::Z, size: 1.0, echo: 0.0, color: [1.0, 0.8, 0.5, 0.2], me: false }, Figure { space: 0, feet: v4(-3.3, 0.0, -7.5, 0.0), up: V4::Y, facing: V4::Z, size: 1.0, echo: 1.0, color: [0.4, 0.75, 1.0, 1.0], me: false }];
     let mut moods = [Mood::day(), Mood::night()];
     moods[1].painted = 0.0;
     let up = [V4::Y, V4::Y];

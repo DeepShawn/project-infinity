@@ -14,7 +14,16 @@ fn unit(v: f64) -> i8 { (v.clamp(-1.0, 1.0) * 127.0).round() as i8 }
 impl Bot {
     pub fn new(l: Level) -> Bot { Bot { s: Session::new(l), log: vec![], limit: 60 * 40 } }
     pub fn me(&self) -> &Actor { self.s.me().expect("somebody is here") }
-    pub fn go(&mut self, i: Input) { self.log.push(i.clone()); self.s.step(i) }
+    pub fn go(&mut self, i: Input) {
+        self.log.push(i.clone());
+        self.s.step(i);
+        #[cfg(test)]
+        if std::env::var("TRACE").is_ok() {
+            let c = self.s.now();
+            for e in &c.events { if e.kind != What2::Step { println!("{:5} {:?} {} {:.2?}", c.tick, e.kind, e.space, e.pos.arr()) } }
+            if c.tick % 60 == 0 { let a = self.me(); println!("{:5} me {} {:.2?} held {:?} bodies {:.2?}", c.tick, a.space, a.feet.arr(), a.held, c.bodies.iter().take(3).map(|b| (b.space, b.pos.arr())).collect::<Vec<_>>()) }
+        }
+    }
     pub fn wait(&mut self, ticks: u32) { for _ in 0..ticks { self.go(Input::default()) } }
     pub fn act(&mut self, a: Act) { self.go(Input { act: a, ..Input::default() }) }
     /// Angles from the present view to a point: right, up.
@@ -120,18 +129,23 @@ impl Bot {
         self.wait(45);
         Ok(())
     }
-    /// Turns the slice until the unseen direction is `ana`.
+    /// Turns the slice until the unseen direction is `ana` or its opposite.
     pub fn turn(&mut self, ana: V4) -> Try {
-        // First look along the direction that is to become unseen.
-        let e = self.me().eye();
-        self.face(e - ana);
+        let a = self.me();
+        let hid = a.frame.c[3];
+        if hid.dot(ana).abs() > 1.0 - 1e-9 { return Ok(()) }
+        // Look along the axis that stays visible either way.
+        let f = [V4::X, V4::Z, V4::W].into_iter().find(|v| v.dot(ana).abs() < 0.5 && v.dot(hid).abs() < 0.5).ok_or("no axis to look along")?;
+        let f = if f.dot(a.frame.c[2]) > 0.0 { f * -1.0 } else { f };
+        let e = a.eye();
+        self.face(e + f);
+        let q = if self.me().frame.c[0].dot(ana) > 0.0 { -1.0 } else { 1.0 };
         for _ in 0..200 {
-            let c = self.me().frame.c[3].dot(ana);
-            if c > 0.99 { break }
-            self.go(Input { turn: (0.05 / ANGLE) as i16, ..Input::default() });
+            if self.me().frame.c[3].dot(ana).abs() > 0.99 { break }
+            self.go(Input { turn: (q * 0.05 / ANGLE) as i16, ..Input::default() });
         }
         self.wait(30);
-        let c = self.me().frame.c[3].dot(ana);
+        let c = self.me().frame.c[3].dot(ana).abs();
         if c > 1.0 - 1e-9 { Ok(()) } else { Err(format!("turned only to {c}")) }
     }
     /// Goes back in time by some ticks and arrives there.

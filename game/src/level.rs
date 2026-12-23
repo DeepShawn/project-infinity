@@ -57,12 +57,12 @@ impl Logic {
 }
 /// A plate that feels weight. `needs` is the least mass in kilograms; a person of size 1 is 70.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Plate { pub space: u16, pub center: V4, pub half: V4, pub signal: u8, pub needs: f64, /** Stays on once pressed. */ pub keep: bool }
-codec_struct!(Plate { space, center, half, signal, needs, keep });
+pub struct Plate { pub space: u16, pub center: V4, pub half: V4, pub signal: u8, pub needs: f64, /** Stays on once pressed. */ pub keep: bool, /** Does not feel people. */ pub things: bool }
+codec_struct!(Plate { space, center, half, signal, needs, keep, things });
 /// A slab that slides by `slide` when its logic holds.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Door { pub space: u16, pub center: V4, pub half: V4, pub slide: V4, pub logic: Logic, pub speed: f64 }
-codec_struct!(Door { space, center, half, slide, logic, speed });
+pub struct Door { pub space: u16, pub center: V4, pub half: V4, pub slide: V4, pub logic: Logic, pub speed: f64, /** Stays open once it has begun to open. */ pub keep: bool }
+codec_struct!(Door { space, center, half, slide, logic, speed, keep });
 /// A switch that is touched. `once` can never be turned back.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lever { pub space: u16, pub center: V4, pub half: V4, pub signal: u8, pub once: bool, /** Cannot be used any more while this signal is on. */ pub lock: Option<u8> }
@@ -116,13 +116,13 @@ pub struct Level {
     pub name: String, pub intro: String, /** Whether matter can move along the fourth axis. */ pub four: bool,
     pub places: Vec<Place>, pub blocks: Vec<Block>, pub portals: Vec<Portal>, pub things: Vec<Thing>,
     pub plates: Vec<Plate>, pub doors: Vec<Door>, pub levers: Vec<Lever>, pub lasers: Vec<Laser>, pub sensors: Vec<Sensor>, pub pulses: Vec<Pulse>, pub panes: Vec<Block>,
-    pub notes: Vec<Note>, pub start: Start, pub goal: Goal, pub powers: u32, pub laws: Laws, pub script: String,
+    pub notes: Vec<Note>, pub start: Start, pub goal: Goal, pub powers: u32, /** How many lives may exist side by side. */ pub lives: u8, pub laws: Laws, pub script: String,
 }
-codec_struct!(Level { name, intro, four, places, blocks, portals, things, plates, doors, levers, lasers, sensors, pulses, panes, notes, start, goal, powers, laws, script });
+codec_struct!(Level { name, intro, four, places, blocks, portals, things, plates, doors, levers, lasers, sensors, pulses, panes, notes, start, goal, powers, lives, laws, script });
 
 impl Level {
     pub fn new(name: &str) -> Level {
-        Level { name: name.into(), intro: String::new(), four: false, places: vec![Place { up: V4::Y, g: 9.81, mood: Mood::Day }], blocks: vec![], portals: vec![], things: vec![], plates: vec![], doors: vec![], levers: vec![], lasers: vec![], sensors: vec![], pulses: vec![], panes: vec![], notes: vec![], start: Start { space: 0, pos: V4::ZERO, yaw: 0.0, size: 1.0 }, goal: Goal { space: 0, pos: V4::ZERO, reach: 0.9, logic: Logic::ALWAYS }, powers: power::GRAB, laws: Laws::default(), script: String::new() }
+        Level { name: name.into(), intro: String::new(), four: false, places: vec![Place { up: V4::Y, g: 9.81, mood: Mood::Day }], blocks: vec![], portals: vec![], things: vec![], plates: vec![], doors: vec![], levers: vec![], lasers: vec![], sensors: vec![], pulses: vec![], panes: vec![], notes: vec![], start: Start { space: 0, pos: V4::ZERO, yaw: 0.0, size: 1.0 }, goal: Goal { space: 0, pos: V4::ZERO, reach: 0.9, logic: Logic::ALWAYS }, powers: power::GRAB, lives: 6, laws: Laws::default(), script: String::new() }
     }
     /// Why a level made elsewhere cannot be played, or `None` if it can.
     pub fn fault(&self) -> Option<&'static str> {
@@ -260,12 +260,38 @@ impl Level {
         self.things.push(Thing { space, pos, half, rot: None, form, mass, hue, friction: 0.6, bounce: 0.0, carry: true });
         self.things.len() - 1
     }
-    pub fn plate(&mut self, space: u16, center: V4, half: f64, signal: u8) { self.plates.push(Plate { space, center, half: v4(half, 0.05, half, FAR), signal, needs: 20.0, keep: false }) }
-    pub fn door(&mut self, space: u16, lo: (f64, f64, f64), hi: (f64, f64, f64), slide: V4, logic: Logic) {
+    pub fn plate(&mut self, space: u16, center: V4, half: f64, signal: u8) -> &mut Plate { self.plates.push(Plate { space, center, half: v4(half, 0.05, half, FAR), signal, needs: 20.0, keep: false, things: false }); self.plates.last_mut().unwrap() }
+    pub fn door(&mut self, space: u16, lo: (f64, f64, f64), hi: (f64, f64, f64), slide: V4, logic: Logic) -> &mut Door {
         let (a, b) = (at(lo.0, lo.1, lo.2), at(hi.0, hi.1, hi.2));
         let mut h = (b - a) * 0.5;
         h.w = FAR;
-        self.doors.push(Door { space, center: (a + b) * 0.5, half: h, slide, logic, speed: 1.4 });
+        self.doors.push(Door { space, center: (a + b) * 0.5, half: h, slide, logic, speed: 1.4, keep: false });
+        self.doors.last_mut().unwrap()
+    }
+    /// A row of columns along z, each with a foot and a head.
+    pub fn columns(&mut self, space: u16, x: f64, z0: f64, z1: f64, n: usize, y: f64, h: f64, r: f64) {
+        for i in 0..n {
+            let z = if n > 1 { z0 + (z1 - z0) * i as f64 / (n - 1) as f64 } else { z0 };
+            self.block(space, (x - r, y, z - r), (x + r, y + h, z + r), Stuff::Ivory);
+            self.block(space, (x - 1.35 * r, y, z - 1.35 * r), (x + 1.35 * r, y + 0.7 * r, z + 1.35 * r), Stuff::Ivory);
+            self.block(space, (x - 1.2 * r, y + h - 0.5 * r, z - 1.2 * r), (x + 1.2 * r, y + h, z + 1.2 * r), Stuff::Brass);
+        }
+    }
+    /// Steps that rise by `rise` every `run`, starting at `from` and going along `dir` (±x or ±z).
+    pub fn stairs(&mut self, space: u16, from: V4, dir: V4, wide: f64, n: usize, rise: f64, run: f64, deep: f64, stuff: Stuff) {
+        let side = v4(dir.z.abs(), 0.0, dir.x.abs(), 0.0) * (0.5 * wide);
+        for i in 0..n {
+            let (a, b) = (from + dir * (run * i as f64), from + dir * (run * (i + 1) as f64));
+            let y = from.y + rise * (i + 1) as f64;
+            let (lo, hi) = (a.min_v(b) - side, a.max_v(b) + side);
+            self.block(space, (lo.x, y - deep, lo.z), (hi.x, y, hi.z), stuff);
+        }
+    }
+    /// A wall across z with a doorway `(x0, x1)` of height `h` in it.
+    pub fn wall_with_door(&mut self, space: u16, x: (f64, f64), z: (f64, f64), y: (f64, f64), door: (f64, f64), h: f64, stuff: Stuff) {
+        self.block(space, (x.0, y.0, z.0), (door.0, y.1, z.1), stuff);
+        self.block(space, (door.1, y.0, z.0), (x.1, y.1, z.1), stuff);
+        self.block(space, (door.0, y.0 + h, z.0), (door.1, y.1, z.1), stuff);
     }
     pub fn note(&mut self, space: u16, pos: V4, reach: f64, text: &str) { self.notes.push(Note { space, pos, reach, text: text.into() }) }
 }

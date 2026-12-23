@@ -47,7 +47,7 @@ pub struct Beam { pub space: u16, pub a: V4, pub b: V4, pub width: f32, pub colo
 pub struct Mote { pub space: u16, pub pos: V4, pub size: f32, pub color: [f32; 4] }
 /// Someone in a cloak. `echo` is 0 for a person made of matter and 1 for one made of memory.
 #[derive(Clone, Copy, Debug)]
-pub struct Figure { pub space: u16, pub feet: V4, pub up: V4, pub facing: V4, pub size: f64, pub echo: f32, pub color: [f32; 4] }
+pub struct Figure { pub space: u16, pub feet: V4, pub up: V4, pub facing: V4, pub size: f64, pub echo: f32, pub color: [f32; 4], /** The one whose eyes these are: only seen through gates. */ pub me: bool }
 
 #[derive(Clone, Copy, Debug)]
 pub struct Eye { pub space: u16, pub pos: V4, /** Right, up, back and the unseen direction. */ pub axes: M4, /** Tangents of half the field of view. */ pub tan: [f64; 2], pub near: f64 }
@@ -277,7 +277,7 @@ impl Chamber {
             let near = |space: u16, p: V4, reach: f64| { let l = g.gate.local(p); space == g.gate.space && l.z.abs() < reach && g.gate.inside(l, reach * 0.5) };
             for b in r.moving { if near(b.space, b.center, b.half.len()) { boxes.push(BoxItem { space: sp, center: t.point(b.center), half: b.half * t.s, rot: t.r.mul_m(&b.rot), ..*b }) } }
             for c in r.cells { if near(c.space, c.sim.t, c.sim.s) { cells.push(CellItem { space: sp, sim: t.then_after(&c.sim), ..*c }) } }
-            for q in r.figures { if near(q.space, q.feet + q.up * (0.86 * q.size), 0.9 * q.size) { figures.push(Figure { space: sp, feet: t.point(q.feet), up: t.dir(q.up), facing: t.dir(q.facing), size: q.size * t.s, ..*q }) } }
+            for q in r.figures.iter().filter(|q| !q.me) { if near(q.space, q.feet + q.up * (0.86 * q.size), 0.9 * q.size) { figures.push(Figure { space: sp, feet: t.point(q.feet), up: t.dir(q.up), facing: t.dir(q.facing), size: q.size * t.s, ..*q }) } }
         }
         (boxes, cells, figures)
     }
@@ -370,7 +370,7 @@ impl Chamber {
         let near = |p: V4| (1.0 - (h.depth(p).abs() / 0.35) as f32).max(0.0);
         let lines: Vec<[f32; 12]> = r.beams.iter().filter(|b| b.space == eye.space).filter_map(|b| { let k = near(b.a).min(near(b.b)); (k > 0.0).then(|| { let (p, q) = (h.project(b.a).f32(), h.project(b.b).f32()); [p[0], p[1], p[2], b.width, q[0], q[1], q[2], 0.0, b.color[0], b.color[1], b.color[2], b.color[3] * k] }) }).collect();
         let dots: Vec<[f32; 8]> = r.motes.iter().filter(|m| m.space == eye.space).filter_map(|m| { let k = near(m.pos); (k > 0.0).then(|| { let p = h.project(m.pos).f32(); [p[0], p[1], p[2], m.size, m.color[0], m.color[1], m.color[2], m.color[3] * k] }) }).collect();
-        let people: Vec<[f32; 24]> = r.figures.iter().filter(|q| q.space == eye.space).filter_map(|q| {
+        let people: Vec<[f32; 24]> = r.figures.iter().filter(|q| q.space == eye.space && !(q.me && level == 0)).filter_map(|q| {
             let d = h.depth(q.feet) / q.size;
             if d.abs() > 0.4 { return None }
             let up = h.dir(q.up).norm();

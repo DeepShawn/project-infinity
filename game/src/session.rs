@@ -15,14 +15,12 @@ pub struct Session {
     pub outside: Option<Outside>,
     /// The tick before the present one, for drawing between ticks.
     pub before: Option<Chamber>,
-    /// Most lives that may exist side by side.
-    pub most: usize,
 }
 const EVERY: u32 = 45;
 const BUDGET: usize = 6 << 20;
 
 impl Session {
-    pub fn new(level: Level) -> Session { Session { tl: Timeline::new(Chamber::new(Arc::new(level)), EVERY, BUDGET), outside: None, before: None, most: 9 } }
+    pub fn new(level: Level) -> Session { Session { tl: Timeline::new(Chamber::new(Arc::new(level)), EVERY, BUDGET), outside: None, before: None } }
     pub fn now(&self) -> &Chamber { &self.tl.now }
     pub fn level(&self) -> &Level { &self.tl.now.level }
     /// The one through whose eyes the room is seen.
@@ -36,7 +34,7 @@ impl Session {
     pub fn leave(&mut self, fork: bool) -> bool {
         if self.outside.is_some() { return true }
         let c = &self.tl.now;
-        if c.level.powers & power::REWIND == 0 || c.lives.len() >= self.most { return false }
+        if c.level.powers & power::REWIND == 0 || c.lives.len() >= c.level.lives as usize { return false }
         let Some(a) = c.me().cloned() else { return false };
         let cargo = a.held.filter(|_| c.level.powers & power::CARRY != 0).and_then(|h| c.bodies.iter().position(|b| b.id == h)).map(|k| (c.bodies[k].clone(), c.tags[k]));
         let branch = (fork && c.level.powers & power::FORK != 0).then(|| Arc::new(c.branch(c.sheet_of(a.space))));
@@ -69,15 +67,17 @@ impl Session {
         let id = o.actor.life as usize;
         let mut lives = (*self.tl.now.lives).clone();
         let start = lives[id].start;
+        // A fork takes the place of the past self; otherwise that self goes on as an echo.
+        let end = if o.branch.is_some() { t.max(start) } else { o.from };
         let mut log = Log::new(start);
-        for i in self.tl.track(start..o.from) { log.push(i) }
+        for i in self.tl.track(start..end) { log.push(i) }
         lives[id].track = Some(Arc::new(log));
-        lives[id].took = o.cargo.is_some();
-        let mut actor = Actor { held: None, thread: None, ..o.actor };
+        lives[id].took = o.cargo.is_some() && o.branch.is_none();
+        let mut actor = Actor { held: None, thread: None, reach: inf_core::Sim4::ID, ..o.actor };
         let n = self.tl.now.places() as u16;
         let shift = if o.branch.is_some() { actor.space / n * n } else { 0 };
         actor.space -= shift;
-        let cargo = o.cargo.map(|(b, tag)| (Rigid { space: b.space - (b.space / n * n).min(shift), ..b }, Tag { debt: Some(id as u32), ..tag }));
+        let cargo = o.cargo.map(|(b, tag)| (Rigid { space: b.space - (b.space / n * n).min(shift), ..b }, Tag { debt: Some(id as u32).filter(|_| o.branch.is_none()), ..tag }));
         lives.push(Life { start: t, actor, cargo, branch: o.branch, track: None, took: false });
         self.tl.settle();
         self.tl.now.lives = Arc::new(lives);
@@ -140,6 +140,6 @@ impl Session {
         if r.end != now.tick { return Err(bad("时刻")) }
         let inputs = (0..r.start).map(|_| Input::default()).chain(r.map(|t| last.at(t).unwrap().clone()));
         let tl = Timeline::resume(first, inputs, now, EVERY, BUDGET);
-        Ok(Session { tl, outside: None, before: None, most: 9 })
+        Ok(Session { tl, outside: None, before: None })
     }
 }

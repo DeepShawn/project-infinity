@@ -138,6 +138,7 @@ codec_struct!(Rot4 { l, r });
 codec_struct!(Biv4 { xy, xz, xw, yz, yw, zw });
 codec_struct!(crate::Rng { state, inc });
 codec_struct!(crate::math::M4 { c });
+codec_struct!(crate::math::Sim4 { s, r, t });
 
 /// LZ77 with a 64 KiB window: `[literal count][literals][match length][distance]…`, varint coded.
 pub fn compress(src: &[u8]) -> Vec<u8> {
