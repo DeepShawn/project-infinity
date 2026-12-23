@@ -9,6 +9,7 @@ pub mod galaxy;
 pub mod names;
 pub mod planet;
 pub mod rules;
+pub mod stars;
 pub mod system;
 pub mod web;
 

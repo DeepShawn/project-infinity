@@ -17,6 +17,6 @@ dist/
 *.jks
 *.p12
 *.mobileprovision
-/test-results/
-/playwright-report/
+test-results/
+playwright-report/
 /artifacts/

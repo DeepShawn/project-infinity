@@ -48,7 +48,67 @@ fn world(sd: u64, name: String, mass: f64, a: f64, lum: f64, snow: f64, r: &mut 
     (kind, Land::new(sd, name, c, natural_radius(kind, mass) * AU, t, wet, Air::new(c, air, t, r)))
 }
 
+/// A star, a planet, or a moon of a planet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Where { Star(u8), Planet(u8), Moon(u8, u8) }
+impl inf_core::Codec for Where {
+    fn enc(&self, w: &mut inf_core::Writer) { match *self { Where::Star(i) => (0u8, i, 0u8).enc(w), Where::Planet(i) => (1u8, i, 0u8).enc(w), Where::Moon(i, k) => (2u8, i, k).enc(w) } }
+    fn dec(r: &mut inf_core::Reader) -> Result<Self, inf_core::DecodeError> { let (t, i, k): (u8, u8, u8) = inf_core::Codec::dec(r)?; Ok(match t { 0 => Where::Star(i), 1 => Where::Planet(i), 2 => Where::Moon(i, k), _ => return Err(inf_core::DecodeError::BadValue("天体")) }) }
+}
+
 impl System {
+    /// Temperature and luminosity of the brightest star, without working out the rest.
+    /// Follows the first steps of [`System::new`] exactly.
+    pub fn glance(sd: u64) -> (f64, f64) {
+        let mut r = Rng::new(sd ^ 0x515);
+        let odd = r.f64();
+        let mass = (0.32 * m::pow(1.0 - 0.985 * r.f64(), -0.75)).clamp(0.12, 14.0);
+        if odd < 0.05 { (0.0, 0.6) } else if odd < 0.09 { (600_000.0, 0.05) } else { (star_temperature(mass), star_luminosity(mass)) }
+    }
+    pub fn planet(&self, w: Where) -> Option<&Planet> { match w { Where::Star(_) => None, Where::Planet(i) => self.planets.get(i as usize), Where::Moon(i, k) => self.planets.get(i as usize)?.moons.get(k as usize) } }
+    /// Every body: stars, then each planet followed by its moons.
+    pub fn all(&self) -> Vec<Where> {
+        let mut v: Vec<Where> = (0..self.stars.len()).map(|i| Where::Star(i as u8)).collect();
+        for (i, p) in self.planets.iter().enumerate() { v.push(Where::Planet(i as u8)); v.extend((0..p.moons.len()).map(|k| Where::Moon(i as u8, k as u8))) }
+        v
+    }
+    /// Radians per year, and by how much of a turn the orbit itself turns per revolution, for a
+    /// force that falls with `r^-power`: orbits close only when that power is two.
+    fn pace(mu: f64, a: f64, rules: &Rules) -> (f64, f64) { let n = m::TAU * (rules.g * mu).sqrt() * m::pow(a, -0.5 * (rules.power + 1.0)); (n, 1.0 - (3.0 - rules.power).max(0.0).sqrt()) }
+    fn along(p: &Planet, mu: f64, years: f64, rules: &Rules) -> V3 {
+        let (n, drift) = Self::pace(mu, p.a, rules);
+        let k = n * years;
+        orbit::state(p.a, p.e, p.inc, p.node, p.arg + (k * drift).rem_euclid(m::TAU), (p.mean + k * (1.0 - drift)).rem_euclid(m::TAU), 1.0).0
+    }
+    /// Position at a time, in AU from the centre of the system. Runs backwards as well as forwards.
+    pub fn place(&self, w: Where, years: f64, rules: &Rules) -> V3 {
+        let total: f64 = self.stars.iter().map(|s| s.mass).sum();
+        match w {
+            Where::Star(i) => {
+                if self.stars.len() < 2 { return V3::ZERO }
+                let i = (i as usize).min(1);
+                let (s, c) = m::sincos((Self::pace(total, self.apart, rules).0 * years).rem_euclid(m::TAU));
+                inf_core::v3(c, 0.0, s) * (self.apart * self.stars[1 - i].mass / total * if i == 0 { 1.0 } else { -1.0 })
+            }
+            Where::Planet(i) => self.planets.get(i as usize).map_or(V3::ZERO, |p| Self::along(p, total, years, rules)),
+            Where::Moon(i, k) => { let Some(p) = self.planets.get(i as usize) else { return V3::ZERO }; Self::along(p, total, years, rules) + p.moons.get(k as usize).map_or(V3::ZERO, |q| Self::along(q, p.mass, years, rules)) }
+        }
+    }
+    /// How a body is turned at a time. Moons keep one face towards their planet.
+    pub fn turn(&self, w: Where, years: f64, rules: &Rules) -> Quat {
+        let day = |p: &Planet| Quat::between(V3::Y, p.axis()) * Quat::axis_angle(V3::Y, (m::TAU * years * 8766.0 / p.day.max(1.0)).rem_euclid(m::TAU));
+        match w {
+            Where::Star(_) => Quat::axis_angle(V3::Y, (years * m::TAU * 13.0).rem_euclid(m::TAU)),
+            Where::Planet(_) => self.planet(w).map_or(Quat::ID, day),
+            Where::Moon(i, _) => { let d = self.place(Where::Planet(i), years, rules) - self.place(w, years, rules); Quat::axis_angle(V3::Y, m::atan2(-d.z, d.x)) }
+        }
+    }
+    /// Radius in AU.
+    pub fn radius(&self, w: Where) -> f64 {
+        match w { Where::Star(i) => self.stars.get(i as usize).map_or(0.0, |s| natural_radius(s.kind, s.mass)), _ => self.planet(w).map_or(0.0, |p| p.radius() / AU) }
+    }
+    /// The body whose light falls on everything, for shading.
+    pub fn sun(&self) -> usize { self.stars.iter().enumerate().max_by(|a, b| a.1.lum.total_cmp(&b.1.lum)).map_or(0, |s| s.0) }
     pub fn new(sd: u64, rules: &Rules) -> System {
         let mut r = Rng::new(sd ^ 0x515);
         let name = names::star(sd);
@@ -161,6 +221,28 @@ impl System {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn planets_go_round_and_come_back() {
+        let r = Rules::home();
+        let s = (1..90).map(|s| System::new(s, &r)).find(|s| s.stars.len() == 1 && s.stars[0].temp > 1.0 && s.planets.iter().any(|p| !p.moons.is_empty())).unwrap();
+        for w in s.all() {
+            let Some(p) = s.planet(w) else { continue };
+            let mu = match w { Where::Moon(i, _) => s.planets[i as usize].mass, _ => s.stars[0].mass };
+            let year = (p.a * p.a * p.a / mu).sqrt();
+            let centre = |t: f64| match w { Where::Moon(i, _) => s.place(Where::Planet(i), t, &r), _ => V3::ZERO };
+            let at = |t: f64| s.place(w, t, &r) - centre(t);
+            assert!((at(3.0) - at(3.0 + year)).len() < 1e-9 * p.a.max(1e-3) * 1e3, "Kepler's third law");
+            assert!((at(3.0) - at(3.0 + 0.4 * year)).len() > 0.5 * p.a);
+            let c = s.turn(w, 0.3, &r).rot(V3::X).len();
+            assert!((c - 1.0).abs() < 1e-9);
+        }
+        assert_eq!(System::glance(s.seed).0, s.stars[0].temp);
+        // Under another law of force the ellipse itself turns.
+        let odd = Rules { power: 2.2, ..r };
+        let (n, drift) = System::pace(s.stars[0].mass, s.planets[0].a, &odd);
+        let (a, b) = (s.place(Where::Planet(0), 0.0, &odd), s.place(Where::Planet(0), m::TAU / (n * (1.0 - drift)), &odd));
+        assert!((a.len() - b.len()).abs() < 1e-9 && (a - b).len() > 0.05 * a.len(), "back at the same height, but elsewhere");
+        assert!(System::pace(1.0, 1.0, &odd).1.abs() > 0.05 && System::pace(1.0, 1.0, &r).1 == 0.0);
+    }
     use inf_physics::cosmos::Event;
     #[test] fn generated_systems_are_stable() {
         // Several years are hundreds of turns for the inner planets and thousands for moons.

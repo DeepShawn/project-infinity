@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
-        with: { shared-key: tests-${{ strategy.job-index }} }
+        with: { shared-key: "tests-${{ strategy.job-index }}" }
       - run: cargo test ${{ matrix.args }}
 
   lint:
@@ -87,7 +87,7 @@ jobs:
         env: { BROWSER: "${{ matrix.browser }}" }
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: browser-${{ matrix.browser }}, path: platforms/web/test-results, if-no-files-found: ignore }
+        with: { name: "browser-${{ matrix.browser }}", path: platforms/web/test-results, if-no-files-found: ignore }
 
   pages:
     name: 发布到 GitHub Pages
