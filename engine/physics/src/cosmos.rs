@@ -985,7 +985,7 @@ mod tests {
             c.laws.relativity = rel;
             c.laws.softening = 0.0;
             c.max_sub = 1;
-            let period = (a * a * a as f64).sqrt();
+            let period = (a * a * a).sqrt();
             let n = 20.0;
             for _ in 0..(n * 6000.0) as usize { c.advance(period / 6000.0, None) }
             let q = orbit::elements((c.bodies[1].pos - c.bodies[0].pos).xyz(), (c.bodies[1].vel - c.bodies[0].vel).xyz(), G0).peri;

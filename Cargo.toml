@@ -18,6 +18,14 @@ rust-version = "1.90"
 license = "MIT"
 repository = "https://github.com/DeepShawn/project-infinity"
 
+[workspace.lints.clippy]
+# Numerical code reads better with explicit indices and a few long signatures.
+needless_range_loop = "allow"
+too_many_arguments = "allow"
+manual_is_multiple_of = "allow"
+type_complexity = "allow"
+excessive_precision = "allow"
+
 [workspace.dependencies]
 inf-core = { path = "engine/core" }
 inf-physics = { path = "engine/physics" }
@@ -51,6 +59,8 @@ strip = true
 [profile.web]
 inherits = "release"
 opt-level = "s"
+# wasm-bindgen reads the target-features section, so stripping is left to wasm-opt.
+strip = "none"
 [profile.web.package.inf-physics]
 opt-level = 3
 [profile.web.package.inf-spacetime]

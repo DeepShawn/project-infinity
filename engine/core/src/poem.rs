@@ -41,7 +41,7 @@ fn parse_verse(s: &str) -> Option<u32> {
 pub fn seed_from_text(s: &str) -> u32 {
     let s = s.trim();
     if let Some(v) = parse_verse(s) { return v }
-    if let Ok(n) = s.parse::<u64>() { if n <= MASK as u64 { return n as u32 } }
+    if let Ok(n) = s.parse::<u64>() && n <= MASK as u64 { return n as u32 }
     let mut h = 0x6A09_E667_F3BC_C908u64;
     for c in s.chars() { h = mix64(h ^ c as u64) }
     h as u32 & MASK

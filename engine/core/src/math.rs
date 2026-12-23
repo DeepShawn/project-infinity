@@ -351,7 +351,7 @@ impl M4 {
     pub fn ortho(&self) -> M4 {
         let mut c = self.c;
         for i in 0..4 {
-            for j in 0..i { let d = c[j].dot(c[i]); c[i] = c[i] - c[j] * d }
+            for j in 0..i { let d = c[j].dot(c[i]); c[i] -= c[j] * d }
             c[i] = c[i].norm();
         }
         M4 { c }

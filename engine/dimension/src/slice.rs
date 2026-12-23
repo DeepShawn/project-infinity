@@ -37,7 +37,7 @@ impl Poly {
             let (a, b) = (self.v[i], self.v[(i + 1) % self.n]);
             let (da, db) = (m.dot(a) - e, m.dot(b) - e);
             if da <= 0.0 && o.n < MAX { o.v[o.n] = a; o.n += 1 }
-            if (da < 0.0 && db > 0.0) || (da > 0.0 && db < 0.0) { if o.n < MAX { o.v[o.n] = a.lerp(b, da / (da - db)); o.n += 1 } }
+            if ((da < 0.0 && db > 0.0) || (da > 0.0 && db < 0.0)) && o.n < MAX { o.v[o.n] = a.lerp(b, da / (da - db)); o.n += 1 }
         }
         *self = o;
     }
