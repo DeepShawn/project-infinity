@@ -17,7 +17,11 @@ pub trait World: Clone {
     /// Rebuilds a state written by `save`, borrowing the immutable data from `self`.
     fn load(&self, r: &mut Reader) -> Result<Self, DecodeError>;
     fn hash(&self) -> u64;
+    /// About how many bytes a copy takes, which decides how many are kept at hand.
+    fn weight(&self) -> usize { 4096 }
 }
+/// Bytes of copies kept for looking back smoothly.
+const NEAR: usize = 24 << 20;
 
 #[derive(Clone, Debug)]
 enum Snap { Key(Vec<u8>), Delta { key: u64, bytes: Vec<u8> } }
@@ -46,6 +50,32 @@ impl<I: Clone + PartialEq> Log<I> {
     }
     pub fn range(&self) -> core::ops::Range<u64> { self.start..self.end }
     pub fn runs(&self) -> usize { self.runs.len() }
+    /// The runs as (first tick, input).
+    pub fn iter(&self) -> impl Iterator<Item = &(u64, I)> { self.runs.iter() }
+}
+impl<I: Codec + Clone + PartialEq> Codec for Log<I> {
+    fn enc(&self, w: &mut Writer) {
+        self.start.enc(w);
+        self.end.enc(w);
+        w.uint(self.runs.len() as u64);
+        let mut last = self.start;
+        for (t, i) in &self.runs { w.uint(t - last); i.enc(w); last = *t }
+    }
+    fn dec(r: &mut Reader) -> Result<Self, DecodeError> {
+        let (start, end) = (u64::dec(r)?, u64::dec(r)?);
+        let n = r.len(1)?;
+        let mut at = start;
+        let mut runs = Vec::with_capacity(n.min(65536));
+        for k in 0..n {
+            let by = r.uint()?;
+            // The first run starts with the log, and no two begin together.
+            if (k == 0) != (by == 0) { return Err(DecodeError::BadValue("时间")) }
+            at = at.checked_add(by).ok_or(DecodeError::BadValue("时间"))?;
+            runs.push((at, I::dec(r)?));
+        }
+        if end < start || runs.is_empty() != (end == start) || (!runs.is_empty() && at >= end) { return Err(DecodeError::BadValue("时间")) }
+        Ok(Log { runs, start, end })
+    }
 }
 
 #[derive(Clone)]
@@ -57,6 +87,8 @@ pub struct Timeline<W: World> {
     every: u64,
     budget: usize,
     cache: Vec<(u64, W)>,
+    /// The stretch before the one in `cache`, worked out while time runs backwards.
+    before: Vec<(u64, W)>,
 }
 
 /// Every this many snapshots, one is stored whole.
@@ -65,7 +97,7 @@ const KEY_EVERY: usize = 16;
 impl<W: World> Timeline<W> {
     pub fn new(w: W, every: u32, budget: usize) -> Self { Self::starting_at(w, 0, every, budget) }
     pub fn starting_at(w: W, tick: u64, every: u32, budget: usize) -> Self {
-        let mut t = Timeline { now: w, tick, log: Log::new(tick), snaps: Vec::new(), every: every.max(1) as u64, budget, cache: Vec::new() };
+        let mut t = Timeline { now: w, tick, log: Log::new(tick), snaps: Vec::new(), every: every.max(1) as u64, budget, cache: Vec::new(), before: Vec::new() };
         t.snapshot();
         t
     }
@@ -78,6 +110,8 @@ impl<W: World> Timeline<W> {
         if t.tick > 0 { t.snapshot() }
         t
     }
+    /// A history that has been recorded but not lived through yet.
+    pub fn awaiting(first: W, log: Log<W::Input>, every: u32, budget: usize) -> Self { let mut t = Self::starting_at(first, log.start, every, budget); t.log = log; t }
     pub fn start(&self) -> u64 { self.log.start }
     /// The last tick that has been lived through; later than `tick` while looking back.
     pub fn end(&self) -> u64 { self.log.end }
@@ -131,7 +165,8 @@ impl<W: World> Timeline<W> {
         let t = self.tick;
         self.log.truncate(t);
         self.snaps.retain(|s| s.0 <= t);
-        self.cache.retain(|c| c.0 <= t);
+        self.cache.clear();
+        self.before.clear();
     }
     fn restore(&self, i: usize) -> W {
         let bytes = match &self.snaps[i].1 {
@@ -149,17 +184,63 @@ impl<W: World> Timeline<W> {
     pub fn state_at(&mut self, t: u64) -> W {
         let t = t.clamp(self.log.start, self.log.end);
         if let Ok(i) = self.cache.binary_search_by_key(&t, |c| c.0) { return self.cache[i].1.clone() }
+        if self.before.first().is_some_and(|b| b.0 <= t) && self.cache.first().is_some_and(|c| t < c.0) {
+            self.look_back(u32::MAX);
+            self.cache = std::mem::take(&mut self.before);
+            if let Ok(i) = self.cache.binary_search_by_key(&t, |c| c.0) { return self.cache[i].1.clone() }
+        }
+        self.before.clear();
         let i = self.snaps.partition_point(|s| s.0 <= t) - 1;
         let (mut k, mut w) = (self.snaps[i].0, self.restore(i));
         self.cache.clear();
         self.cache.push((k, w.clone()));
+        let keep = self.keep();
         while k < t {
             w.tick(self.log.at(k).expect("logged input"));
             k += 1;
-            if t - k < 240 { self.cache.push((k, w.clone())) } else { self.cache.clear() }
+            if t - k < keep { self.cache.push((k, w.clone())) } else { self.cache.clear() }
         }
         w
     }
+    fn keep(&self) -> u64 { (NEAR / self.now.weight().max(1)).clamp(4, 240) as u64 }
+    /// Works on the stretch before the one that is being looked at, `n` ticks at a time, so that
+    /// time can run backwards without a stumble at every snapshot.
+    pub fn look_back(&mut self, n: u32) {
+        let Some(first) = self.cache.first().map(|c| c.0) else { return };
+        if first <= self.log.start { return }
+        if self.before.is_empty() {
+            let i = self.snaps.partition_point(|s| s.0 < first) - 1;
+            if first - self.snaps[i].0 > self.keep() { return }
+            self.before.push((self.snaps[i].0, self.restore(i)));
+        }
+        for _ in 0..n {
+            let (k, w) = self.before.last().unwrap();
+            if k + 1 >= first { break }
+            let (k, mut w) = (*k, w.clone());
+            w.tick(self.log.at(k).expect("logged input"));
+            self.before.push((k + 1, w));
+        }
+    }
+    /// One tick along the recorded future, for watching it again. Returns false at its end.
+    pub fn relive(&mut self) -> bool {
+        let Some(i) = self.log.at(self.tick) else { return false };
+        self.now.tick(i);
+        self.tick += 1;
+        // Histories that came from a file have no snapshots yet.
+        if self.tick % self.every == 0 && self.snaps.last().is_none_or(|s| s.0 < self.tick) { self.snapshot() }
+        true
+    }
+    /// Moves a copy along this history: a small step forward costs just that step.
+    pub fn follow(&self, at: &mut Option<(u64, W)>, t: u64) {
+        let t = t.clamp(self.log.start, self.log.end);
+        if !at.as_ref().is_some_and(|(k, _)| *k <= t && t - *k <= self.every) {
+            let i = self.snaps.partition_point(|s| s.0 <= t) - 1;
+            *at = Some((self.snaps[i].0, self.restore(i)));
+        }
+        let (k, w) = at.as_mut().unwrap();
+        while *k < t { w.tick(self.log.at(*k).expect("logged input")); *k += 1 }
+    }
+    pub fn log(&self) -> &Log<W::Input> { &self.log }
     /// Moves the present to `t` without forgetting what follows, for pausing and looking back.
     pub fn seek(&mut self, t: u64) {
         let t = t.clamp(self.log.start, self.log.end);
@@ -174,7 +255,7 @@ impl<W: World> Timeline<W> {
         w.hash() == self.now.hash()
     }
     /// Releases the scrub cache once looking back is over.
-    pub fn settle(&mut self) { self.cache = Vec::new() }
+    pub fn settle(&mut self) { self.cache = Vec::new(); self.before = Vec::new() }
 }
 
 /// One history among several, with the moment it split from its parent.
@@ -190,15 +271,66 @@ impl<W: World> Multiverse<W> {
     pub fn cur_mut(&mut self) -> &mut Timeline<W> { &mut self.lines[self.active].time }
     /// Splits the active history at its present. The new line shares nothing mutable with the
     /// old one; the old one stays exactly as it was and can be entered again.
-    pub fn fork(&mut self) -> Option<usize> {
+    pub fn fork(&mut self) -> Option<usize> { self.fork_from(self.active) }
+    pub fn fork_from(&mut self, i: usize) -> Option<usize> {
         if self.lines.len() >= self.max { return None }
-        let c = self.cur();
+        let c = &self.lines.get(i)?.time;
         let t = Timeline::starting_at(c.now.clone(), c.tick, c.every as u32, c.budget);
         let born = c.tick;
-        self.lines.push(Line { time: t, parent: Some(self.active), born });
+        self.lines.push(Line { time: t, parent: Some(i), born });
         Some(self.lines.len() - 1)
     }
+    /// Everything that was done from the very beginning to the present of the active line.
+    pub fn whole(&self) -> Log<W::Input> {
+        let mut path = vec![(self.active, self.cur().tick)];
+        while let Some(p) = self.lines[path[path.len() - 1].0].parent { let born = self.lines[path[path.len() - 1].0].born; path.push((p, born)) }
+        let mut out = Log::new(self.lines[path[path.len() - 1].0].time.start());
+        for (i, to) in path.into_iter().rev() { let t = &self.lines[i].time; for k in t.start()..to { if let Some(x) = t.input_at(k) { out.push(x.clone()) } } }
+        out
+    }
     pub fn switch(&mut self, i: usize) -> bool { if i < self.lines.len() { self.active = i; true } else { false } }
+    /// Forgets a line that nothing has grown from. The first one stays.
+    pub fn prune(&mut self, i: usize) -> bool {
+        if i == 0 || i >= self.lines.len() || i == self.active || self.lines.iter().any(|l| l.parent == Some(i)) { return false }
+        self.lines.remove(i);
+        if self.active > i { self.active -= 1 }
+        for l in &mut self.lines { if let Some(p) = &mut l.parent && *p > i { *p -= 1 } }
+        true
+    }
+    /// Writes every history: where each began, all that was done, and where it stands.
+    pub fn store(&self, w: &mut Writer) {
+        w.uint(self.active as u64);
+        w.uint(self.lines.len() as u64);
+        for l in &self.lines {
+            w.uint(l.parent.map_or(0, |p| p as u64 + 1));
+            l.born.enc(w);
+            let t = &l.time;
+            t.log.enc(w);
+            t.tick.enc(w);
+            for s in [&t.restore(0), &t.now] { let mut b = Writer::new(); s.save(&mut b); b.buf.enc(w) }
+        }
+    }
+    /// Reads what `store` wrote. `like` lends the parts that never change.
+    pub fn fetch(like: &W, r: &mut Reader, every: u32, budget: usize) -> Result<Self, DecodeError> {
+        let bad = DecodeError::BadValue("时间线");
+        let (active, n) = (r.uint()? as usize, r.uint()? as usize);
+        if n == 0 || n > 64 || active >= n { return Err(bad) }
+        let mut lines = Vec::with_capacity(n);
+        for i in 0..n {
+            let parent = match r.uint()? as usize { 0 => None, p if p <= i => Some(p - 1), _ => return Err(bad) };
+            let born = u64::dec(r)?;
+            let log: Log<W::Input> = Codec::dec(r)?;
+            let tick = u64::dec(r)?;
+            let mut state = || -> Result<W, DecodeError> { let b: Vec<u8> = Codec::dec(r)?; like.load(&mut Reader::new(&b)) };
+            let (first, now) = (state()?, state()?);
+            if tick < log.start || tick > log.end { return Err(bad) }
+            let mut t = Timeline::starting_at(first, log.start, every, budget);
+            t.log = log;
+            if tick > t.tick { t.now = now; t.tick = tick; t.snapshot() }
+            lines.push(Line { time: t, parent, born });
+        }
+        Ok(Multiverse { lines, active, max: 8 })
+    }
 }
 
 #[cfg(test)]
@@ -235,7 +367,48 @@ mod tests {
         run(&mut t, 2000, &mut r, &mut h);
         for k in [0u64, 1, 29, 30, 31, 777, 1999, 2000] { assert_eq!(t.state_at(k).hash(), h[k as usize], "tick {k}") }
         for k in (1500..1900).rev() { t.seek(k); assert_eq!(t.now.hash(), h[k as usize]) }
+        for k in (1000..1450).rev() { t.seek(k); t.look_back(2); assert_eq!(t.now.hash(), h[k as usize]) }
+        for k in [990u64, 1100, 960, 959, 958, 700] { t.seek(k); t.look_back(1); assert_eq!(t.now.hash(), h[k as usize]) }
         assert!(t.verify());
+    }
+    #[test] fn a_recorded_future_can_be_lived_through_again() {
+        let mut t = Timeline::new(Toy::new(), 30, 1 << 20);
+        let (mut r, mut h) = (Rng::new(4), vec![Toy::new().hash()]);
+        run(&mut t, 500, &mut r, &mut h);
+        t.seek(120);
+        while t.relive() { assert_eq!(t.now.hash(), h[t.tick as usize]) }
+        assert_eq!((t.tick, t.end()), (500, 500));
+        // A copy walks beside it, in small steps and in leaps.
+        let mut c = None;
+        for k in [0u64, 1, 2, 40, 300, 301, 499, 7, 500, 900] { t.follow(&mut c, k); assert_eq!(c.as_ref().unwrap().1.hash(), h[k.min(500) as usize], "{k}") }
+    }
+    #[test] fn all_histories_survive_being_written_down() {
+        let mut m = Multiverse::new(Timeline::new(Toy::new(), 20, 1 << 20));
+        let (mut r, mut h) = (Rng::new(8), vec![]);
+        run(m.cur_mut(), 100, &mut r, &mut h);
+        m.cur_mut().seek(60);
+        let i = m.fork().unwrap();
+        m.switch(i);
+        run(m.cur_mut(), 50, &mut r, &mut h);
+        m.cur_mut().seek(80);
+        let mut w = Writer::new();
+        m.store(&mut w);
+        let mut b = Multiverse::fetch(&Toy::new(), &mut Reader::new(&w.buf), 20, 1 << 20).unwrap();
+        assert_eq!((b.active, b.lines.len(), b.lines[1].parent, b.lines[1].born), (1, 2, Some(0), 60));
+        // The whole way from the beginning, across the fork, leads to the same present.
+        let mut again = Timeline::awaiting(Toy::new(), m.whole(), 20, 1 << 20);
+        while again.relive() {}
+        assert_eq!((again.tick, again.now.hash()), (80, m.cur().now.hash()));
+        for i in 0..2 {
+            assert_eq!(b.lines[i].time.now.hash(), m.lines[i].time.now.hash());
+            assert_eq!(b.lines[i].time.end(), m.lines[i].time.end());
+            for t in [0u64, 30, 61, 85, 100, 110] { assert_eq!(b.lines[i].time.state_at(t).hash(), m.lines[i].time.state_at(t).hash(), "line {i} tick {t}") }
+        }
+        // Broken data is refused, not believed.
+        for cut in [0, 1, 2, 9, w.buf.len() / 2, w.buf.len() - 1] { assert!(Multiverse::fetch(&Toy::new(), &mut Reader::new(&w.buf[..cut]), 20, 1 << 20).is_err()) }
+        assert!(!b.prune(0) && !b.prune(1));
+        b.switch(0);
+        assert!(b.prune(1) && b.lines.len() == 1);
     }
     #[test] fn rewinding_and_acting_replaces_the_future() {
         let mut t = Timeline::new(Toy::new(), 30, 1 << 20);

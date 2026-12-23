@@ -16,6 +16,8 @@ pub enum Task {
     Chart { at: Ground, width: u32 },
     /// Finds out how a chamber is solved, for the one who asks for a sign.
     Solve { stage: u32 },
+    /// The face of a world that was made by hand.
+    Globe { look: u32, kind: u8, width: u32 },
 }
 pub enum Done { Web(Web), Tiles(Vec<Tile>), Chart(Vec<[u8; 4]>), Solve(Vec<Deed>), /** The task could not be done. */ Nothing }
 
@@ -26,6 +28,7 @@ impl Codec for Task {
             Task::Tiles { at, ids } => { w.u8(1); at.enc(w); ids.enc(w) }
             Task::Chart { at, width } => { w.u8(2); at.enc(w); width.enc(w) }
             Task::Solve { stage } => { w.u8(3); stage.enc(w) }
+            Task::Globe { look, kind, width } => { w.u8(4); look.enc(w); kind.enc(w); width.enc(w) }
         }
     }
     fn dec(r: &mut Reader) -> Result<Self, DecodeError> {
@@ -34,6 +37,7 @@ impl Codec for Task {
             1 => Task::Tiles { at: Codec::dec(r)?, ids: Codec::dec(r)? },
             2 => Task::Chart { at: Codec::dec(r)?, width: Codec::dec(r)? },
             3 => Task::Solve { stage: Codec::dec(r)? },
+            4 => Task::Globe { look: Codec::dec(r)?, kind: Codec::dec(r)?, width: Codec::dec(r)? },
             _ => return Err(DecodeError::BadValue("任务")),
         })
     }
@@ -78,6 +82,7 @@ pub fn run(t: &Task) -> Done {
         Task::Web { seed, grid, count } => Done::Web(web::grow(*seed, if *grid >= 64 { 64 } else { 32 }, (*count).clamp(1000, 400_000) as usize)),
         Task::Tiles { at, ids } => on_land(at, |l| ids.iter().map(|(face, level, x, y)| l.tile(TileId { face: (*face).min(5), level: (*level).min(24), x: *x, y: *y })).collect()).map_or(Done::Nothing, Done::Tiles),
         Task::Chart { at, width } => on_land(at, |l| l.chart((*width).clamp(16, 2048) as usize)).map_or(Done::Nothing, Done::Chart),
+        Task::Globe { look, kind, width } => { use inf_physics::cosmos::BodyKind::*; let k = [Rock, Ocean, Ice, Gas].into_iter().find(|k| *k as u8 == *kind).unwrap_or(Rock); if k == Gas { Done::Nothing } else { Done::Chart(crate::sandbox::view::face(k, *look).chart((*width).clamp(16, 2048) as usize)) } }
         Task::Solve { stage } => { let Some(s) = levels::STAGES.get(*stage as usize) else { return Done::Nothing }; let mut b = Bot::new(levels::build(s)); match (s.solve)(&mut b) { Ok(()) => Done::Solve(b.log), Err(_) => Done::Nothing } }
     }
 }
@@ -99,7 +104,7 @@ mod tests {
         let rules = Rules::home();
         let sys = (1..60).find(|s| System::new(*s, &rules).garden().is_some()).unwrap();
         let at = Ground { system: sys, rules, planet: System::new(sys, &rules).garden().unwrap() as u16, moon: u16::MAX, sites: vec![(V3::Y, 300.0, 10.0)] };
-        for t in [Task::Web { seed: 3, grid: 32, count: 2000 }, Task::Tiles { at: at.clone(), ids: vec![(2, 3, 1, 5)] }, Task::Chart { at, width: 32 }, Task::Solve { stage: 7 }] {
+        for t in [Task::Web { seed: 3, grid: 32, count: 2000 }, Task::Tiles { at: at.clone(), ids: vec![(2, 3, 1, 5)] }, Task::Chart { at, width: 32 }, Task::Solve { stage: 7 }, Task::Globe { look: 9, kind: 2, width: 32 }] {
             assert_eq!(Task::from_bytes(&t.to_bytes()).as_ref(), Ok(&t));
             let a = run(&t).to_bytes();
             assert_eq!(run_bytes(&t.to_bytes()), a);

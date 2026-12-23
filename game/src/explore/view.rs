@@ -55,6 +55,8 @@ impl Canvas {
     }
     /// The laws have changed: nothing that was worked out holds any longer.
     pub fn forget(&mut self, r: &mut Renderer) { let f = self.frame; *self = Canvas { frame: f, ..Canvas::default() }; r.land.clear(); r.deep.forget_galaxies() }
+    /// Another screen has painted over the faces of the worlds and over the sky.
+    pub fn lent(&mut self) { self.charts.clear(); self.sky = None }
     fn learn(&self, x: &mut Explorer, r: &Renderer) { for k in 0..RING { if x.knots[k as usize].is_empty() && let Some(v) = r.deep.knots(universe(x.home, k, x.own).0) { x.knots[k as usize] = v.to_vec() } } }
     /// A layer of the chart texture for a body, taken from the one that was not seen for longest.
     fn slot(&mut self, key: u64) -> usize {
@@ -307,7 +309,7 @@ impl Canvas {
                     let ready = chart.filter(|_| !self.busy.contains(&k));
                     self.balls.push(Ball {
                         kind: if gas { Kind::Gas } else if ready.is_some() { Kind::Ground } else { Kind::Bare }, pos, radius, spin: s.turn(w, x.years, rules), chart: ready.unwrap_or(0) as u32, seed: (l.seed % 997) as f32 / 997.0,
-                        tint: f3(l.soil), temp: l.temp as f32, power: 1.4, air: if gas { f3(l.stone) } else { l.air.blue.map(|v| v * l.air.dense as f32) }, scale: (l.air.scale / l.radius) as f32, cloud: l.air.cloud, cloud_tint: l.air.cloud_tint,
+                        tint: f3(l.soil), temp: l.temp as f32, power: 0.0, air: if gas { f3(l.stone) } else { l.air.blue.map(|v| v * l.air.dense as f32) }, scale: (l.air.scale / l.radius) as f32, cloud: l.air.cloud, cloud_tint: l.air.cloud_tint,
                         ring: p.ring.map_or([0.0; 4], |g| [(g.inner / radius) as f32, (g.outer / radius) as f32, g.hue, g.dense]),
                     });
                 }

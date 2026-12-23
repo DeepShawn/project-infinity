@@ -65,12 +65,14 @@ pub struct Laws {
     pub softening: f64,
     /// First post-Newtonian correction and the energy carried away by gravitational waves.
     pub relativity: bool,
+    /// A pull that is the same everywhere, as if all of space were falling.
+    pub pull: V4,
 }
-codec_struct!(Laws { g, c, force, dim, collide, shape, drag, expansion, softening, relativity });
+codec_struct!(Laws { g, c, force, dim, collide, shape, drag, expansion, softening, relativity, pull });
 impl Default for Laws {
     /// In the palm-sized universe light is a hundred times slower than in ours, so that black
     /// holes of modest mass are large enough to see.
-    fn default() -> Self { Laws { g: 1.0, c: 0.01, force: Force::default(), dim: 3, collide: Collide::Natural, shape: Shape::Open, drag: 0.0, expansion: 0.0, softening: 1e-4, relativity: true } }
+    fn default() -> Self { Laws { g: 1.0, c: 0.01, force: Force::default(), dim: 3, collide: Collide::Natural, shape: Shape::Open, drag: 0.0, expansion: 0.0, softening: 1e-4, relativity: true, pull: V4::ZERO } }
 }
 impl Laws {
     #[inline] pub fn big_g(&self) -> f64 { G0 * self.g }
@@ -193,6 +195,14 @@ pub enum Cmd {
     /// Blow a body apart.
     Burst(u32),
     Clear,
+    /// Space itself is pulled wider or narrower around a place. Speeds stay what they are.
+    Stretch { about: V4, by: f64 },
+    /// A ball of gas and dust, turning around `spin` once in 2π/|spin| years.
+    Cloud { pos: V4, vel: V4, radius: f64, spin: V4, count: u32, tint: u32, seed: u64 },
+    /// A heart in a halo of dark matter, with a disc of stars around `axis`.
+    Galaxy { pos: V4, vel: V4, mass: f64, radius: f64, axis: V4, count: u32, tint: u32, seed: u64 },
+    /// Several things at one moment.
+    Many(Vec<Body>),
 }
 impl Codec for Cmd {
     fn enc(&self, w: &mut Writer) {
@@ -205,6 +215,10 @@ impl Codec for Cmd {
             Cmd::Ring { id, inner, outer, count, tint, seed, tilt } => { w.u8(5); id.enc(w); inner.enc(w); outer.enc(w); count.enc(w); tint.enc(w); seed.enc(w); tilt.enc(w) }
             Cmd::Burst(i) => { w.u8(6); i.enc(w) }
             Cmd::Clear => w.u8(7),
+            Cmd::Stretch { about, by } => { w.u8(8); about.enc(w); by.enc(w) }
+            Cmd::Cloud { pos, vel, radius, spin, count, tint, seed } => { w.u8(9); pos.enc(w); vel.enc(w); radius.enc(w); spin.enc(w); count.enc(w); tint.enc(w); seed.enc(w) }
+            Cmd::Galaxy { pos, vel, mass, radius, axis, count, tint, seed } => { w.u8(10); pos.enc(w); vel.enc(w); mass.enc(w); radius.enc(w); axis.enc(w); count.enc(w); tint.enc(w); seed.enc(w) }
+            Cmd::Many(b) => { w.u8(11); b.enc(w) }
         }
     }
     fn dec(r: &mut Reader) -> Result<Self, DecodeError> {
@@ -217,6 +231,10 @@ impl Codec for Cmd {
             5 => Cmd::Ring { id: Codec::dec(r)?, inner: r.finite()?, outer: r.finite()?, count: Codec::dec(r)?, tint: Codec::dec(r)?, seed: Codec::dec(r)?, tilt: r.finite()? },
             6 => Cmd::Burst(Codec::dec(r)?),
             7 => Cmd::Clear,
+            8 => Cmd::Stretch { about: Codec::dec(r)?, by: r.finite()? },
+            9 => Cmd::Cloud { pos: Codec::dec(r)?, vel: Codec::dec(r)?, radius: r.finite()?, spin: Codec::dec(r)?, count: Codec::dec(r)?, tint: Codec::dec(r)?, seed: Codec::dec(r)? },
+            10 => Cmd::Galaxy { pos: Codec::dec(r)?, vel: Codec::dec(r)?, mass: r.finite()?, radius: r.finite()?, axis: Codec::dec(r)?, count: Codec::dec(r)?, tint: Codec::dec(r)?, seed: Codec::dec(r)? },
+            11 => Cmd::Many(Codec::dec(r)?),
             _ => return Err(DecodeError::BadValue("指令")),
         })
     }
@@ -245,6 +263,9 @@ pub struct Cosmos {
     /// instead of the momentary value keeps it constant around an orbit; a step that follows the
     /// planet in and out is not symmetric in time, and energy would creep away.
     pub pace: f64,
+    /// Particles that a great impact throws up, and how many there may be in all.
+    pub spray: u32,
+    pub most_dust: u32,
     // Derived or transient, not part of the state:
     pub events: Vec<Event>,
     acc: Vec<V4>,
@@ -254,7 +275,7 @@ pub struct Cosmos {
 
 impl Cosmos {
     pub fn new(seed: u64) -> Cosmos {
-        Cosmos { laws: Laws::default(), bodies: Vec::new(), dust: Dust::default(), years: 0.0, next_id: 1, rng: Rng::new(seed), scale: 1.0, max_bodies: 600, max_sub: 64, pace: 0.0, events: Vec::new(), acc: Vec::new(), stale: true, substeps: 1 }
+        Cosmos { laws: Laws::default(), bodies: Vec::new(), dust: Dust::default(), years: 0.0, next_id: 1, rng: Rng::new(seed), scale: 1.0, max_bodies: 600, max_sub: 64, pace: 0.0, spray: 260, most_dust: 60_000, events: Vec::new(), acc: Vec::new(), stale: true, substeps: 1 }
     }
     pub fn add(&mut self, mut b: Body) -> u32 {
         b.id = self.next_id;
@@ -280,19 +301,22 @@ impl Cosmos {
         }
         a
     }
+    /// The longest step that `n` divisions can follow accurately.
+    pub fn reach(&self, n: u32) -> f64 { n as f64 * ETA / self.pace.sqrt().max(1e-12) }
     /// The body whose pull at `p` is strongest.
     pub fn dominant(&self, p: V4, skip: Option<u32>) -> Option<&Body> {
         let e2 = self.laws.softening * self.laws.softening;
         let f = |b: &Body| { let r2 = self.laws.shape.nearest(b.pos - p).len2(); b.mass * self.laws.force.k(r2 + e2) * r2.sqrt() };
         self.bodies.iter().filter(|b| Some(b.id) != skip).max_by(|a, b| f(a).total_cmp(&f(b)))
     }
-    /// Velocity for a circular orbit at `p` around whatever dominates there.
-    pub fn circular(&self, p: V4) -> V4 {
+    /// Velocity for a circular orbit at `p` around whatever dominates there. A heavy newcomer pulls
+    /// back, so that the two go round each other faster.
+    pub fn circular(&self, p: V4, mass: f64) -> V4 {
         let Some(b) = self.dominant(p, None) else { return V4::ZERO };
         let d = p - b.pos;
         let r = d.len();
         let g = self.laws.big_g() * b.mass * self.laws.force.k(r * r) * r + b.halo.map_or(0.0, |h| h.k(r * r) * r);
-        b.vel + orbit::prograde(d) * orbit::circular_speed(r, g)
+        b.vel + orbit::prograde(d) * orbit::circular_speed(r, g * (1.0 + mass / b.mass))
     }
 
     // ---- forces ---------------------------------------------------------------------------
@@ -402,12 +426,13 @@ impl Cosmos {
                 if let Some(hi) = self.bodies[i].halo && r2 < h.rt * h.rt {
                     let v = self.bodies[i].vel - self.bodies[j].vel;
                     let ratio = (hi.v2 * hi.rt) / (h.v2 * h.rt);
-                    self.acc[i] -= v * (0.6 * ratio.min(2.0) * kk.sqrt());
+                    self.acc[i] -= v * (0.10 * ratio.min(2.0) * kk.sqrt());
                 }
             }
         }
         if self.laws.relativity { self.post_newtonian(g) }
         if self.laws.drag > 0.0 { for (a, b) in self.acc.iter_mut().zip(&self.bodies) { *a -= b.vel * self.laws.drag } }
+        if self.laws.pull != V4::ZERO { for a in &mut self.acc { *a += self.laws.pull } }
         w2
     }
     /// First post-Newtonian pull of the heaviest bodies on much lighter ones, and the decay of
@@ -498,6 +523,8 @@ impl Cosmos {
         for &(i, j) in touch {
             let (i, j) = (i as usize, j as usize);
             if dead[i] || dead[j] { continue }
+            // Where the tide is stronger than their own weight, pieces do not hold together.
+            if self.bodies[i].kind == BodyKind::Fragment && self.bodies[j].kind == BodyKind::Fragment && self.torn(&self.bodies[i], self.bodies[j].mass) { continue }
             changed |= self.collide(i, j, &mut dead, &mut born);
         }
         let mut k = 0;
@@ -550,15 +577,27 @@ impl Cosmos {
         }
         // With no room for debris the mass has to stay where it is, not disappear.
         let room = self.max_bodies.saturating_sub(self.bodies.len() + born.len()) >= 16;
-        let whole = a.kind != BodyKind::Fragment && b.kind != BodyKind::Fragment;
-        let shatter = self.laws.collide == Collide::Natural && q > 1.4 && b.mass > a.mass * 1e-3 && whole && room;
-        let lost = if shatter { (0.05 * q * (4.0 * b.mass / mt)).clamp(0.02, 0.65) } else { 0.0 };
+        let whole = [a.kind, b.kind].iter().all(|k| !matches!(k, BodyKind::Fragment | BodyKind::Core));
+        // How much of the speed runs along the surface. A slanting blow between bodies of similar
+        // size tears a piece off even when it is no faster than a fall.
+        let along = v - n * v.dot(n);
+        let slant = along.len() / v.len().max(1e-300);
+        let graze = q > 0.85 && slant > 0.45 && b.mass > a.mass * 0.03;
+        let shatter = self.laws.collide == Collide::Natural && (q > 1.4 && b.mass > a.mass * 1e-3 || graze) && whole && room;
+        let lost = if !shatter { 0.0 } else if q > 1.4 { (0.05 * q * (4.0 * b.mass / mt)).clamp(0.02, 0.65) } else { (0.22 * slant * b.mass / mt).clamp(0.01, 0.06) };
         let r3 = a.radius * a.radius * a.radius + b.radius * b.radius * b.radius;
         let keep = mt * (1.0 - lost);
         {
             let k = &mut self.bodies[i];
             (k.mass, k.radius, k.vel, k.pos) = (keep, m::cbrt(r3 * (1.0 - lost)), com_v, com_p);
-            if !matches!(k.kind, BodyKind::Star | BodyKind::Neutron) { k.temp = (k.temp + energy / mt / 1.5e-4).min(9000.0) }
+            // Two hearts of galaxies share one halo of the same total mass.
+            if let Some(h) = b.halo {
+                let old = a.halo.unwrap_or(Halo { v2: 0.0, rc2: h.rc2, rt: h.rt });
+                let rt = old.rt.max(h.rt) * 1.1;
+                k.halo = Some(Halo { v2: (old.v2 * old.rt + h.v2 * h.rt) / rt, rc2: old.rc2.max(h.rc2) * 1.4, rt });
+            }
+            if a.kind != b.kind && b.kind == BodyKind::Core { k.kind = BodyKind::Core }
+            if !matches!(k.kind, BodyKind::Star | BodyKind::Neutron | BodyKind::Core) { k.temp = (k.temp + energy / mt / 1.5e-4).min(9000.0) }
             k.spin += v.cross_xz(d) * b.mass / (mt * k.radius * k.radius).max(1e-12) * 0.4;
         }
         if lost > 0.0 {
@@ -578,20 +617,45 @@ impl Cosmos {
                 f.radius = rad;
                 f.temp = 2500.0 + 3000.0 * self.rng.f64();
                 f.look = self.rng.next_u32();
-                f.pos = com_p + dir * (self.bodies[i].radius + rad * 1.3);
-                f.vel = com_v + dir * sp;
-                kick += dir * (sp * each);
+                (f.pos, f.vel) = if graze && self.rng.f64() < 0.7 {
+                    // What was torn off keeps the sideways motion, and much of it goes into orbit.
+                    let t = along.norm();
+                    let out = (n + u * 0.35 - t * self.rng.range(0.0, 0.8)).norm();
+                    let t = (t - out * t.dot(out) + side * 0.12).norm();
+                    let r = self.bodies[i].radius * self.rng.range(1.5, 3.6);
+                    (com_p + out * r, com_v + t * ((self.laws.big_g() * keep / r).sqrt() * self.rng.range(0.92, 1.22)))
+                } else { (com_p + dir * (self.bodies[i].radius + rad * 1.3), com_v + dir * sp) };
+                kick += (f.vel - com_v) * each;
                 born.push(f);
+            }
+            // And a spray too fine to count, which weighs nothing.
+            let tint = if a.kind == BodyKind::Star { 0x02FF_C080 } else { 0x02FF_9050 };
+            for _ in 0..(self.spray as f64 * (0.25 + 3.0 * lost).min(1.0)) as usize {
+                if self.dust.len() >= self.most_dust as usize { break }
+                let mut u = self.rng.unit4();
+                if self.laws.dim < 4 { u.w = 0.0 }
+                if self.laws.dim < 3 { u.y = 0.0 }
+                let side = (u - n * u.dot(n)).norm();
+                let dir = (side + n * self.rng.range(-0.15, 0.6) + along.norm() * (0.8 * slant)).norm();
+                let sp = vesc * self.rng.range(0.55, 1.3);
+                let from = com_p + dir * (self.bodies[i].radius * self.rng.range(1.02, 1.5));
+                let t = vary(tint, &mut self.rng);
+                self.dust.push(from, com_v + dir * sp, t);
             }
             self.bodies[i].vel -= kick / keep;
         }
         self.events.push(Event::Impact { pos: contact, energy, vapour: lost > 0.0 });
         true
     }
+    /// Whether something much heavier is so close that `a`, together with `more` mass, would be pulled apart.
+    fn torn(&self, a: &Body, more: f64) -> bool {
+        let mass = a.mass + more;
+        self.laws.collide == Collide::Natural && self.bodies.iter().any(|b| b.id != a.id && b.mass > mass * 50.0 && self.laws.shape.nearest(b.pos - a.pos).len() < 1.9 * a.radius * m::cbrt((1.0 + more / a.mass) * b.mass / mass))
+    }
     /// Bodies held together only by their own gravity come apart inside the Roche limit:
     /// `k R (ρ_M/ρ_m)^⅓` with k = 1.26 for solid rock and 2.44 for a liquid; 1.9 is a rubble pile.
     fn tides(&mut self) {
-        if self.laws.collide != Collide::Natural || self.bodies.len() + 8 > self.max_bodies { return }
+        if self.laws.collide != Collide::Natural || self.bodies.len() + 26 > self.max_bodies { return }
         let mut hit = None;
         'o: for (i, a) in self.bodies.iter().enumerate() {
             if matches!(a.kind, BodyKind::Fragment | BodyKind::Hole | BodyKind::Neutron | BodyKind::Core) { continue }
@@ -605,30 +669,35 @@ impl Cosmos {
         let Some((i, by, bp, _)) = hit else { return };
         let a = self.bodies.remove(i);
         self.events.push(Event::TidalBreak { pos: a.pos, by });
-        self.crumble(&a, 6, (a.pos - bp).norm());
+        // Gas is torn into beads too light to shine again by themselves.
+        let n = if a.kind == BodyKind::Star { ((a.mass / 0.078).ceil() as usize).clamp(6, 24) } else { 6 };
+        self.crumble(&a, n, (a.pos - bp).norm());
         self.stale = true;
     }
     /// Turns a body into fragments strung out along `axis`, conserving mass and momentum.
     fn crumble(&mut self, a: &Body, n: usize, axis: V4) {
         let dusty = a.kind == BodyKind::Star || a.kind == BodyKind::Gas;
+        // The tide has pulled the ends apart faster than their own weight can call them back.
+        let fling = (2.0 * self.laws.big_g() * a.mass / a.radius).sqrt() * 1.1;
         for k in 0..n {
             let s = (k as f64 + 0.5) / n as f64 * 2.0 - 1.0;
             let mut f = Body::new(BodyKind::Fragment, a.mass / n as f64, 1.0);
             f.radius = a.radius / m::cbrt(n as f64);
             f.temp = if dusty { 6500.0 } else { 1600.0 };
             f.look = self.rng.next_u32();
-            f.pos = a.pos + axis * (s * a.radius);
-            f.vel = a.vel;
+            f.pos = a.pos + axis * (s * a.radius * 1.5);
+            f.vel = a.vel + axis * (s * fling);
             self.add(f);
         }
         let spread = a.radius * 1.2;
         let sigma = 0.35 * (2.0 * self.laws.big_g() * a.mass / a.radius).sqrt();
-        for _ in 0..if dusty { 260 } else { 90 } {
-            if self.dust.len() >= 200_000 { break }
+        for _ in 0..if dusty { self.spray } else { self.spray / 3 } {
+            if self.dust.len() >= self.most_dust as usize { break }
             let mut u = self.rng.unit4() * self.rng.f64();
             if self.laws.dim < 4 { u.w = 0.0 }
-            let v = a.vel + u * sigma;
-            self.dust.push(a.pos + (u + axis * self.rng.range(-1.0, 1.0)) * spread, v, if dusty { 0x02FF_A050 } else { 0x01C0_9070 });
+            let s = self.rng.range(-1.0, 1.0);
+            let v = a.vel + u * sigma + axis * (s * fling);
+            self.dust.push(a.pos + (u + axis * s) * spread, v, if dusty { 0x02FF_A050 } else { 0x01C0_9070 });
         }
     }
     fn heat(&mut self, dt: f64) {
@@ -651,6 +720,8 @@ impl Cosmos {
             match b.kind {
                 BodyKind::Hole => b.radius = rs,
                 BodyKind::Core => {}
+                // Shreds stay shreds until they have come to rest and cooled.
+                BodyKind::Fragment if b.temp > 3000.0 => {}
                 k => {
                     let bare = natural_radius(k, b.mass);
                     if rs > bare && rs > 1e-9 {
@@ -676,6 +747,20 @@ impl Cosmos {
 
     // ---- dust -------------------------------------------------------------------------------
 
+    /// How finely a tick has to be divided for all but the innermost particles to go round
+    /// smoothly. Found from a sample of them, so that it depends on nothing but the state.
+    fn dust_steps(&self, dt: f64, idx: &[usize]) -> u32 {
+        let (g, e2) = (self.laws.big_g(), self.laws.softening * self.laws.softening);
+        let d = &self.dust;
+        let every = (d.len() / 400).max(1);
+        let mut w: Vec<f64> = (0..d.len()).step_by(every).map(|i| {
+            let p = v4(d.x[i] as f64, d.y[i] as f64, d.z[i] as f64, d.w[i] as f64);
+            idx.iter().fold(0.0f64, |m, &j| { let b = &self.bodies[j]; let r2 = (b.pos - p).len2(); m.max(g * b.mass * self.laws.force.k(r2 + e2.max(0.16 * b.radius * b.radius)) + b.halo.map_or(0.0, |h| h.k(r2))) })
+        }).collect();
+        w.sort_by(f64::total_cmp);
+        (dt * w[(w.len() * 24 / 25).min(w.len() - 1)].max(0.0).sqrt() / 0.45).ceil() as u32
+    }
+
     fn move_dust(&mut self, dt: f64, sub: u32, from: &[V4]) {
         if self.dust.is_empty() { return }
         // Only the heaviest bodies matter to dust.
@@ -683,7 +768,7 @@ impl Cosmos {
         idx.sort_by(|a, b| self.bodies[*b].mass.total_cmp(&self.bodies[*a].mass).then(a.cmp(b)));
         idx.truncate(12);
         let g = self.laws.big_g();
-        let n = sub.clamp(1, 8);
+        let n = sub.max(self.dust_steps(dt, &idx)).clamp(1, 8);
         let h = (dt / n as f64) as f32;
         for s in 0..n {
             let t = (s as f64 + 0.5) / n as f64;
@@ -691,7 +776,7 @@ impl Cosmos {
                 let b = &self.bodies[i];
                 let p = from[i].lerp(b.pos, t);
                 let soft = (0.4 * b.radius).max(self.laws.softening) as f32;
-                Attractor { p: p.f32(), gm: (g * b.mass) as f32, e2: soft * soft, eat2: { let r = if b.kind == BodyKind::Hole { b.radius * 1.2 } else { b.radius * 0.96 }; (r * r) as f32 }, halo: b.halo.map(|h| [h.v2 as f32, h.rc2 as f32, h.rt as f32]) }
+                Attractor { p: p.f32(), gm: (g * b.mass) as f32, e2: soft * soft, eat2: { let r = match b.kind { BodyKind::Hole => b.radius * 1.2, /* The heart of a galaxy is mostly empty. */ BodyKind::Core => 0.0, _ => b.radius * 0.96 }; (r * r) as f32 }, halo: b.halo.map(|h| [h.v2 as f32, h.rc2 as f32, h.rt as f32]) }
             }).collect();
             let four = self.laws.dim == 4;
             match &self.laws.force {
@@ -699,6 +784,7 @@ impl Cosmos {
                 Force::Power(p) if *p == 3.0 => dust_step(&mut self.dust, &att, h, four, |r2| 1.0 / (r2 * r2)),
                 f => dust_step(&mut self.dust, &att, h, four, |r2| f.k(r2 as f64) as f32),
             }
+            if self.laws.pull != V4::ZERO { let p = self.laws.pull.f32(); for (a, p) in [(&mut self.dust.u, p[0]), (&mut self.dust.v, p[1]), (&mut self.dust.s, p[2])] { for v in a { *v += p * h } } }
         }
         // Particles that fell into something are marked with a NaN and swept up here.
         let mut i = 0;
@@ -741,6 +827,63 @@ impl Cosmos {
                 }
             },
             Cmd::Clear => { self.bodies.clear(); self.dust.clear() }
+            Cmd::Many(v) => for b in v { if self.bodies.len() < self.max_bodies { self.add(b.clone()); } },
+            Cmd::Stretch { about, by } => {
+                let by = by.clamp(0.5, 2.0);
+                for b in &mut self.bodies { b.pos = *about + self.laws.shape.nearest(b.pos - *about) * by }
+                let (a, k) = (about.arr().map(|v| v as f32), by as f32);
+                for (v, a) in [(&mut self.dust.x, a[0]), (&mut self.dust.y, a[1]), (&mut self.dust.z, a[2]), (&mut self.dust.w, a[3])] { for x in v { *x = a + (*x - a) * k } }
+                if let Shape::Torus(l) = &mut self.laws.shape { *l = (*l * by).clamp(1e-6, 1e9) }
+            }
+            Cmd::Cloud { pos, vel, radius, spin, count, tint, seed } => {
+                let mut r = Rng::new(*seed);
+                let ax = spin.xyz();
+                for _ in 0..(*count).min(200_000) {
+                    if self.dust.len() >= self.most_dust as usize { break }
+                    // Denser towards the middle, and torn by a few large folds.
+                    let mut u = r.unit3() * (*radius * m::pow(r.f64(), 0.55));
+                    if self.laws.dim < 3 { u.y = 0.0 }
+                    let v = ax.cross(u) + r.unit3() * (radius * ax.len() * 0.12);
+                    self.dust.push(*pos + u.ext(0.0), *vel + v.ext(0.0), vary(*tint, &mut r));
+                }
+            }
+            Cmd::Galaxy { pos, vel, mass, radius, axis, count, tint, seed } => {
+                let mut r = Rng::new(*seed);
+                let up = axis.xyz().norm();
+                let (e1, e2) = (up.any_perp(), up.any_perp().cross(up));
+                // Halo and heart together turn the disc at an even speed nearly to its rim.
+                let v2 = self.laws.big_g() * mass * 6.0 / radius;
+                let mut b = Body::new(BodyKind::Core, *mass, 1.0).at(*pos, *vel);
+                b.halo = Some(Halo { v2, rc2: (radius * 0.12) * (radius * 0.12), rt: radius * 2.5 });
+                b.radius = radius * 0.012;
+                b.look = *seed as u32;
+                let halo = b.halo.unwrap();
+                self.add(b);
+                let (gm, soft) = (self.laws.big_g() * mass, (radius * 0.012) * (radius * 0.012));
+                for i in 0..(*count).min(200_000) {
+                    if self.dust.len() >= self.most_dust as usize { break }
+                    let bulge = i % 6 == 0;
+                    // An exponential disc, with a rounder heart.
+                    let rr = if bulge { radius * 0.22 * m::pow(r.f64(), 1.4) } else { radius * (-0.24 * m::ln((1.0 - r.f64() * 0.985).max(1e-9))).min(1.05) } + radius * 0.01;
+                    // Two arms that trail behind the turning, as dense waves in the disc.
+                    let crest = 3.3 * m::ln(rr / (radius * 0.15));
+                    let mut a = r.f64() * m::TAU;
+                    let mut on = 0.0;
+                    if !bulge { for _ in 0..5 { on = m::cos(a - crest).powi(4); if r.f64() < 0.16 + on { break } a = r.f64() * m::TAU } }
+                    let (s, c) = m::sincos(a);
+                    let k = gm * self.laws.force.k(rr * rr + soft) + halo.k(rr * rr);
+                    let sp = rr * k.max(0.0).sqrt();
+                    let h = r.gauss() * if bulge { rr * 0.45 } else { radius * 0.012 };
+                    let p = e1 * (rr * c) + e2 * (rr * s) + up * h;
+                    // `up` × outward: everything turns the same way.
+                    let v = up.cross(e1 * c + e2 * s) * (sp * if bulge { 0.93 } else { 1.0 }) + r.unit3() * (sp * if bulge { 0.30 } else { 0.05 });
+                    let (mut p, mut v) = (p.ext(0.0), v.ext(0.0));
+                    if self.laws.dim < 3 { p.y = 0.0; v.y = 0.0 }
+                    // Old suns in the middle, young blue ones and glowing clouds along the arms.
+                    let warm = if bulge { 0x02FF_C890 } else if on > 0.5 && r.f64() < 0.10 { 0x02FF_8CA8 } else if on < 0.2 && r.f64() < 0.6 { 0x01E8_C8A8 } else { *tint };
+                    self.dust.push(*pos + p, *vel + v, vary(warm, &mut r));
+                }
+            }
         }
     }
     fn ring(&mut self, id: u32, inner: f64, outer: f64, count: u32, tint: u32, seed: u64, tilt: f64) {
@@ -756,9 +899,8 @@ impl Cosmos {
             let y = r.gauss() * 0.004 * rr;
             let (x, z) = (rr * c, rr * s);
             let (p, v) = (v4(x * ct - y * st, x * st + y * ct, z, 0.0), v4(s * sp * ct, s * sp * st, -c * sp, 0.0));
-            // Tints carry a little variation so that rings are not flat discs of one colour.
-            let t = (tint & 0xFF00_0000) | [16, 8, 0].iter().fold(0, |a, sh| a | (((tint >> sh & 0xFF) as f64 * r.range(0.72, 1.12)).min(255.0) as u32) << sh);
-            self.dust.push(b.pos + p, b.vel + v, t);
+            if self.dust.len() >= self.most_dust as usize { break }
+            self.dust.push(b.pos + p, b.vel + v, vary(tint, &mut r));
         }
     }
 
@@ -781,14 +923,19 @@ impl Cosmos {
     pub fn momentum(&self) -> V4 { self.bodies.iter().fold(V4::ZERO, |s, b| s + b.vel * b.mass) }
     pub fn total_mass(&self) -> f64 { self.bodies.iter().map(|b| b.mass).sum() }
     /// Where a new body would go, launched from `p` with velocity `v`: the other bodies move too.
-    pub fn predict(&self, p: V4, v: V4, steps: usize, dt: f64) -> Vec<V4> {
+    pub fn predict(&self, p: V4, v: V4, steps: usize, dt: f64) -> Vec<V4> { self.predict_beside(p, v, steps, dt, None, None) }
+    /// The same without body `skip`, and as it would look from body `about`.
+    pub fn predict_beside(&self, p: V4, v: V4, steps: usize, dt: f64, skip: Option<u32>, about: Option<u32>) -> Vec<V4> {
         let mut c = Cosmos::new(0);
         c.laws = self.laws.clone();
         c.laws.collide = Collide::Pass;
-        let mut big: Vec<&Body> = self.bodies.iter().collect();
+        let mut big: Vec<&Body> = self.bodies.iter().filter(|b| Some(b.id) != skip).collect();
         big.sort_by(|a, b| b.mass.total_cmp(&a.mass).then(a.id.cmp(&b.id)));
+        // The one we look from has to come along, however light it is.
+        if let Some(i) = about.and_then(|a| big.iter().position(|b| b.id == a)) && i >= 24 { big.swap(23, i) }
         c.bodies = big.into_iter().take(24).cloned().collect();
         c.max_sub = 8;
+        let from = about.and_then(|a| c.get(a)).map(|b| b.pos);
         let mut t = Body::new(BodyKind::Fragment, 1e-15, 0.0).at(p, v);
         t.id = u32::MAX;
         c.bodies.push(t);
@@ -796,11 +943,20 @@ impl Cosmos {
         for _ in 0..steps {
             c.advance(dt, None);
             let Some(b) = c.bodies.last() else { break };
-            o.push(b.pos);
+            let shift = from.zip(about.and_then(|a| c.get(a))).map_or(V4::ZERO, |(f, b)| f - b.pos);
+            o.push(b.pos + shift);
             if c.bodies.iter().any(|k| k.id != u32::MAX && (k.pos - b.pos).len() < k.radius) { break }
         }
         o
     }
+}
+/// More particles than this are not kept.
+pub const MOST_DUST: usize = 200_000;
+/// Tints carry a little variation so that rings are not flat discs of one colour.
+fn vary(tint: u32, r: &mut Rng) -> u32 {
+    let (light, warm) = (r.range(0.7, 1.12), r.range(-0.12, 0.12));
+    let f = |sh: u32, k: f64| ((((tint >> sh & 0xFF) as f64 * light * k).clamp(0.0, 255.0)) as u32) << sh;
+    (tint & 0xFF00_0000) | f(16, 1.0 + warm) | f(8, 1.0) | f(0, 1.0 - warm)
 }
 struct Attractor { p: [f32; 4], gm: f32, e2: f32, eat2: f32, halo: Option<[f32; 3]> }
 
@@ -808,6 +964,7 @@ struct Attractor { p: [f32; 4], gm: f32, e2: f32, eat2: f32, halo: Option<[f32; 
 /// written so that the compiler turns the inner loops into SIMD.
 fn dust_step(d: &mut Dust, att: &[Attractor], h: f32, four: bool, k: impl Fn(f32) -> f32) {
     const B: usize = 512;
+    let cap = 0.7 / (h * h).max(1e-30);
     let n = d.len();
     let (mut ax, mut ay, mut az, mut aw, mut eat) = ([0f32; B], [0f32; B], [0f32; B], [0f32; B], [0u32; B]);
     let mut s = 0;
@@ -820,10 +977,12 @@ fn dust_step(d: &mut Dust, att: &[Attractor], h: f32, four: bool, k: impl Fn(f32
         for a in att {
             let [px, py, pz, pw] = a.p;
             let pw = if four { pw } else { 0.0 };
+            // Closer in than a step can follow, the pull stops growing: a particle there swings
+            // through the middle instead of being thrown out by a mistake.
             for i in 0..c {
                 let (dx, dy, dz, dw) = (px - x[i], py - y[i], pz - z[i], pw - w[i]);
                 let r2 = dx * dx + dy * dy + dz * dz + dw * dw;
-                let f = a.gm * k(r2 + a.e2);
+                let f = (a.gm * k(r2 + a.e2)).clamp(-cap, cap);
                 ax[i] += dx * f; ay[i] += dy * f; az[i] += dz * f; aw[i] += dw * f;
                 eat[i] |= (r2 < a.eat2) as u32;
             }
@@ -900,15 +1059,22 @@ impl CrossXz for V4 { fn cross_xz(self, d: V4) -> f64 { self.x * d.z - self.z * 
 
 impl World for Cosmos {
     type Input = Input;
-    fn tick(&mut self, i: &Input) { for c in &i.cmds { self.obey(c) } self.advance(i.dt, None) }
+    fn tick(&mut self, i: &Input) {
+        self.events.clear();
+        for c in &i.cmds { self.obey(c) }
+        let mut e = std::mem::take(&mut self.events);
+        self.advance(i.dt, None);
+        e.append(&mut self.events);
+        self.events = e;
+    }
     fn save(&self, w: &mut Writer) {
         self.laws.enc(w); self.bodies.enc(w); self.dust.enc(w);
-        self.years.enc(w); self.next_id.enc(w); self.rng.enc(w); self.scale.enc(w); self.max_bodies.enc(w); self.max_sub.enc(w); self.pace.enc(w);
+        self.years.enc(w); self.next_id.enc(w); self.rng.enc(w); self.scale.enc(w); self.max_bodies.enc(w); self.max_sub.enc(w); self.pace.enc(w); self.spray.enc(w); self.most_dust.enc(w);
     }
     fn load(&self, r: &mut Reader) -> Result<Self, DecodeError> {
         let mut c = Cosmos::new(0);
         c.laws = Codec::dec(r)?; c.bodies = Codec::dec(r)?; c.dust = Codec::dec(r)?;
-        c.years = r.finite()?; c.next_id = Codec::dec(r)?; c.rng = Codec::dec(r)?; c.scale = r.finite()?; c.max_bodies = Codec::dec(r)?; c.max_sub = Codec::dec(r)?; c.pace = r.finite()?;
+        c.years = r.finite()?; c.next_id = Codec::dec(r)?; c.rng = Codec::dec(r)?; c.scale = r.finite()?; c.max_bodies = Codec::dec(r)?; c.max_sub = Codec::dec(r)?; c.pace = r.finite()?; c.spray = Codec::dec(r)?; c.most_dust = Codec::dec(r)?;
         Ok(c)
     }
     fn hash(&self) -> u64 {
@@ -918,6 +1084,7 @@ impl World for Cosmos {
         h.f64(self.years).u64(self.rng.state);
         h.finish()
     }
+    fn weight(&self) -> usize { 512 + self.bodies.len() * size_of::<Body>() + self.dust.len() * 36 }
 }
 
 #[cfg(test)]
@@ -950,6 +1117,47 @@ mod tests {
         for _ in 0..1000 { c.advance(1e-3, None) }
         let d = c.bodies[1].pos - c.bodies[0].pos;
         assert!((d - V4::X).len() < 2e-3, "{d:?}");
+    }
+    #[test] fn a_disc_of_stars_keeps_turning_and_keeps_its_shape() {
+        let mut c = Cosmos::new(3);
+        c.laws.relativity = false;
+        c.laws.softening = 0.05;
+        c.obey(&Cmd::Galaxy { pos: V4::ZERO, vel: V4::ZERO, mass: 20.0, radius: 30.0, axis: V4::Y, count: 3000, tint: 0x01FF_FFFF, seed: 5 });
+        assert_eq!((c.bodies.len(), c.dust.len()), (1, 3000));
+        let size = |c: &Cosmos| { let mut r: Vec<f32> = (0..c.dust.len()).map(|i| c.dust.x[i].hypot(c.dust.z[i])).collect(); r.sort_by(f32::total_cmp); [r[r.len() / 4], r[r.len() / 2], r[r.len() * 9 / 10]] };
+        let turn = |c: &Cosmos| (0..c.dust.len()).map(|i| (c.dust.z[i] * c.dust.u[i] - c.dust.x[i] * c.dust.s[i]) as f64).sum::<f64>();
+        let (a, t0) = (size(&c), turn(&c));
+        for _ in 0..600 { c.advance(0.02, None) }
+        let (b, t1) = (size(&c), turn(&c));
+        // The round heart settles a little; the disc stays.
+        for i in 0..3 { assert!((b[i] / a[i] - 1.0).abs() < [0.2, 0.1, 0.05][i], "{a:?} {b:?}") }
+        assert!(t0.abs() > 0.0 && (t1 / t0 - 1.0).abs() < 0.02, "{t0} {t1}");
+        // Its thickness stays small.
+        let h = (0..c.dust.len()).map(|i| c.dust.y[i].abs()).sum::<f32>() / c.dust.len() as f32;
+        assert!(h < 2.0, "{h}");
+    }
+    #[test] fn stretching_space_moves_everything_alike() {
+        let mut c = sun_and(V4::X, V4::ZERO, 1e-6);
+        c.obey(&Cmd::Cloud { pos: V4::X * 2.0, vel: V4::ZERO, radius: 0.3, spin: V4::Y, count: 50, tint: 0x01FF_FFFF, seed: 1 });
+        let (p, d) = (c.bodies[1].pos, c.dust.x[7]);
+        c.obey(&Cmd::Stretch { about: V4::ZERO, by: 1.5 });
+        assert!((c.bodies[1].pos - p * 1.5).len() < 1e-12 && (c.dust.x[7] - d * 1.5).abs() < 1e-5);
+        assert_eq!(c.bodies[1].vel, V4::ZERO);
+    }
+    #[test] fn a_pull_from_outside_moves_everything_alike() {
+        let mut c = sun_and(V4::X * 5.0, V4::ZERO, 1e-6);
+        c.laws.g = 0.0;
+        c.laws.pull = v4(0.0, -2.0, 0.0, 0.0);
+        c.dust.push(V4::X * 3.0, V4::ZERO, 0);
+        for _ in 0..100 { c.advance(0.01, None) }
+        for y in [c.bodies[0].pos.y, c.bodies[1].pos.y, c.dust.y[0] as f64] { assert!((y + 1.0).abs() < 0.02, "{y}") }
+    }
+    #[test] fn commands_survive_being_written_down() {
+        let b = Body::new(BodyKind::Gas, 1e-3, 1.0).at(V4::X, V4::Z);
+        for c in [Cmd::Add(b.clone()), Cmd::Remove(3), Cmd::Launch { id: 2, vel: V4::Y }, Cmd::Move { id: 1, pos: V4::W }, Cmd::Laws(Laws { pull: V4::X, dim: 4, ..Laws::default() }), Cmd::Ring { id: 1, inner: 1.0, outer: 2.0, count: 9, tint: 7, seed: 8, tilt: 0.3 }, Cmd::Burst(4), Cmd::Clear, Cmd::Stretch { about: V4::X, by: 1.1 },
+            Cmd::Cloud { pos: V4::X, vel: V4::Y, radius: 2.0, spin: V4::Z, count: 3, tint: 4, seed: 5 }, Cmd::Galaxy { pos: V4::X, vel: V4::Y, mass: 1.0, radius: 2.0, axis: V4::Y, count: 3, tint: 4, seed: 5 }, Cmd::Many(vec![b.clone(), b])] {
+            assert_eq!(Cmd::from_bytes(&c.to_bytes()).unwrap(), c);
+        }
     }
     #[test] fn energy_and_momentum_are_conserved_over_a_thousand_orbits() {
         let (p, v) = orbit::state(1.0, 0.3, 0.2, 0.0, 0.0, 0.0, G0);
@@ -1047,7 +1255,7 @@ mod tests {
         let r = p.radius;
         c.add(p);
         let q = v4(r * 1.6, 0.0, 0.0, 0.0);
-        let v = c.circular(q);
+        let v = c.circular(q, 0.0);
         c.add(Body::new(BodyKind::Ice, 1e-8, 10.0).at(q, v));
         c.advance(1e-6, None);
         assert!(c.events.iter().any(|e| matches!(e, Event::TidalBreak { .. })), "{:?}", c.events);

@@ -1,6 +1,6 @@
 //! The beginning: a universe in the palm of a hand.
 
-use super::{Cx, Go, Screen, atlas::Atlas, explore::Explore, pen::*, play, settings::Settings, touch::*, work::{Done, Task}};
+use super::{Cx, Go, Screen, atlas::Atlas, explore::Explore, pen::*, play, sandbox::Sandbox, settings::Settings, touch::*, work::{Done, Task}};
 use inf_audio::Cmd;
 use inf_core::{V3, m, v3};
 use inf_renderer::{Align, Layer, Look, deep::{Camera, WebView}};
@@ -21,7 +21,7 @@ impl Screen for Home {
         self.turn[0] -= self.spin * cx.dt as f64;
         self.far = (self.far * m::exp(-g.zoom as f64)).clamp(1.6, 6.0);
         let mut go = Go::Stay;
-        let mut enter = false;
+        let (mut enter, mut table) = (false, false);
         let ready = self.ready;
         let t = self.t;
         let visit = self.visit.is_some();
@@ -42,8 +42,9 @@ impl Screen for Home {
                 p.word(id(k), x, yy, 18.0 * u, 0.25, s, of(IVORY, 0.95 * b))
             };
             if b > 0.05 {
-                if item(&mut p, 0, 2, "explore", "探索") { enter = true }
-                if item(&mut p, 1, 2, "rooms", "谜题") { go = Go::Push(Box::new(Atlas::new(&super::Profile::default()))) }
+                if item(&mut p, 0, 3, "explore", "探索") { enter = true }
+                if item(&mut p, 1, 3, "table", "沙盒") { table = true }
+                if item(&mut p, 2, 3, "rooms", "谜题") { go = Go::Push(Box::new(Atlas::new(&super::Profile::default()))) }
                 p.ui.alpha = b;
                 if p.orb(id("set"), w - sr - 30.0 * u, st + 32.0 * u, 17.0 * u, Icon::Gear, 0.0).clicked { go = Go::Push(Box::new(Settings::new())) }
                 p.ui.alpha = 1.0;
@@ -51,6 +52,7 @@ impl Screen for Home {
             }
         }
         if enter { go = Go::Push(Box::new(Explore::new(self.seed, cx.host.load("explore")))) }
+        if table { go = Go::Push(Box::new(Sandbox::open(cx.host.load("sandbox"), self.seed, cx.gov.tier))) }
         if let Go::Push(s) = &go && s.name() == "atlas" { go = Go::Push(Box::new(Atlas::new(cx.profile))) }
         if let Go::Push(s) = &go && s.name() == "chamber" { cx.host.save("visit", None) }
         let ty = if cx.h > cx.w { 0.62 } else { 0.42 };

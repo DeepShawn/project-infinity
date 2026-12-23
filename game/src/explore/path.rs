@@ -49,7 +49,7 @@ pub fn length(v: f64) -> String {
 /// A stretch of time in words.
 pub fn span(years: f64) -> String {
     let y = years.abs();
-    let s = if y >= 1.0 { format!("{y:.1} 年") } else if y * 365.25 >= 1.0 { format!("{:.1} 天", y * 365.25) } else if y * 8766.0 >= 1.0 { format!("{:.1} 小时", y * 8766.0) } else { format!("{:.0} 分钟", y * 525_960.0) };
+    let s = if y >= 1e8 { format!("{:.2} 亿年", y / 1e8) } else if y >= 1e4 { format!("{:.0} 万年", y / 1e4) } else if y >= 100.0 { format!("{y:.0} 年") } else if y >= 1.0 { format!("{y:.1} 年") } else if y * 365.25 >= 1.0 { format!("{:.1} 天", y * 365.25) } else if y * 8766.0 >= 1.0 { format!("{:.1} 小时", y * 8766.0) } else { format!("{:.0} 分钟", y * 525_960.0) };
     if years < 0.0 { format!("−{s}") } else { s }
 }
 pub fn about(s: &System, w: Where) -> (String, String) {

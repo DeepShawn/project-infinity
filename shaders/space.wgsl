@@ -152,6 +152,14 @@ struct Out { @location(0) color: vec4<f32> };
         c = mix(c, select(i.ring.rgb, vec3(0.93, 0.95, 1.0), i.ring.w > 0.0) * light * 1.15, cl * 0.92);
         // Seas of lava shine by themselves.
         if (i.look.x < 0.5 && i.air.x > i.air.z * 2.5 && wet > 0.0) { c += wet * vec3(1.0, 0.25, 0.04) * (0.6 + 1.8 * noise(q * 60.0 + u.c.back.w * 0.01).x); }
+        // After an impact the crust breaks up and floats on what is below.
+        if (i.tint.w > 0.0) {
+            let hot = i.tint.w;
+            let g = noise(q * 7.0 + sd * 13.0).xyz * 0.6 + noise(q * 19.0).yzx * 0.4;
+            let crack = smoothstep(0.16, 0.0, abs(g.x - 0.5) * (1.6 - hot));
+            let k = sat(hot * 1.5 - 0.35 + 0.8 * hot * (g.y - 0.3)) + crack * smoothstep(0.0, 0.25, hot);
+            c = c * (1.0 - 0.7 * sat(k)) + blackbody(1300.0 + 2600.0 * hot) * k * (0.5 + 2.2 * hot) * (0.6 + 0.8 * g.z);
+        }
         // Lamps of cities on the night side.
         if (i.look.x < 0.5 && u.more.w > 0.5 && i.look.y == u.more.w - 1.0) {
             let f = textureSampleLevel(t_life, s_wrap, chart_uv(q), 0.0);
@@ -273,8 +281,8 @@ struct L { @builtin(position) pos: vec4<f32>, @location(0) s: f32, @location(1) 
     let w = a0.w + 0.75;
     var e = p;
     if (c.y > 0.0) { e = q; }
-    // Lengthened by half a pixel so that neighbours join.
-    let v = (vec2(-d.y, d.x) * c.x * w + d * c.y * 0.5) / half;
+    // Neighbours meet without overlapping: light that is added twice would show as beads.
+    let v = vec2(-d.y, d.x) * c.x * w / half;
     o.pos = vec4(e.xy + v * e.w, e.z, e.w);
     o.color = vec4(color.rgb, color.a * mix(1.0, b0.w, c.y * 0.5 + 0.5) * min(a0.w / 0.75, 1.0));
     return o;
@@ -282,18 +290,21 @@ struct L { @builtin(position) pos: vec4<f32>, @location(0) s: f32, @location(1) 
 @fragment fn fs_line(i: L) -> Out { var o: Out; let k = sat((1.0 - abs(i.s)) * 2.2) * i.color.a * u.c.eye.w; o.color = vec4(i.color.rgb * k, 0.0); return o; }
 
 // ---- dust ----
-struct D { @builtin(position) pos: vec4<f32>, @location(0) q: vec2<f32>, @location(1) @interpolate(flat) color: vec3<f32> };
+struct D { @builtin(position) pos: vec4<f32>, @location(0) q: vec2<f32>, @location(1) color: vec3<f32>, @location(2) @interpolate(flat) haze: f32 };
 @vertex fn vs_dust(@builtin(vertex_index) i: u32, @location(0) p: vec3<f32>, @location(1) tint: vec4<f32>) -> D {
     var o: D;
     let q = project(u.c, p);
     // Bright ones are a little larger, as they are to the eye.
-    let r = u.extra.z * (0.75 + 0.75 * tint.a);
+    // The faintest are not grains but the haze of all those too small to be drawn.
+    let haze = tint.a < 0.1;
+    let r = u.extra.z * select(0.75 + 0.75 * tint.a, 13.0, haze);
     o.q = corner(i);
     o.pos = vec4(q.xy + o.q * r / u.c.size.xy * q.w, q.z, q.w);
-    o.color = tint.rgb * tint.rgb * (tint.a * (1.6 + 5.0 * tint.a) * u.c.eye.w);
+    o.color = tint.rgb * tint.rgb * (tint.a * select(1.6 + 5.0 * tint.a, 1.3, haze) * u.c.eye.w);
+    o.haze = select(0.0, 1.0, haze);
     return o;
 }
-@fragment fn fs_dust(i: D) -> Out { var o: Out; let d = dot(i.q, i.q); if (d > 1.0) { discard; } o.color = vec4(i.color * sq(1.0 - d), 0.0); return o; }
+@fragment fn fs_dust(i: D) -> Out { var o: Out; let d = dot(i.q, i.q); if (d > 1.0) { discard; } let k = sq(1.0 - d); o.color = vec4(i.color * k * mix(1.0, k, i.haze), 0.0); return o; }
 
 // ---- the painted sky ----
 struct S { @builtin(position) pos: vec4<f32>, @location(0) q: vec2<f32> };

@@ -8,6 +8,7 @@ pub mod explore;
 pub mod home;
 pub mod pen;
 pub mod play;
+pub mod sandbox;
 pub mod profile;
 pub mod settings;
 pub mod touch;
@@ -172,7 +173,7 @@ impl App {
     pub fn link(&mut self, code: &str) -> bool {
         let Ok(s) = Save::from_code(code, &[]) else { return false };
         match s.kind {
-            Kind2::World => { let Ok(Some(a)) = s.get::<crate::explore::path::Address>(b"ADDR") else { return false }; if !a.sane() { return false } self.open(Box::new(explore::Explore::visit(&a))); true }
+            Kind2::World => { if let Some(x) = sandbox::Sandbox::visit(&s, self.gov.tier) { self.open(Box::new(x)); return true } let Ok(Some(a)) = s.get::<crate::explore::path::Address>(b"ADDR") else { return false }; if !a.sane() { return false } self.open(Box::new(explore::Explore::visit(&a))); true }
             Kind2::Chamber => { let Ok(Some(l)) = s.get::<crate::level::Level>(b"LEVL") else { return false }; if l.fault().is_some() { return false } self.open(Box::new(play::Play::new(l, play::Origin::Other("有人把这个房间送给了你".into())))); true }
             _ => false,
         }

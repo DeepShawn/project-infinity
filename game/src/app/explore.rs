@@ -300,6 +300,7 @@ impl Explore {
         let marks = cx.profile.marks.clone();
         let solved: Vec<String> = cx.profile.solved.iter().map(|s| s.id.clone()).collect();
         let (mut go, mut note, mut share, mut forget, mut open, mut other, mut apply) = (Go::Stay, false, false, None, None, None, false);
+        let mut table = false;
         let mut p = cx.pen();
         let (w, h, u) = (p.w, p.h, p.u);
         let [_, st, _, sb] = p.safe;
@@ -337,7 +338,10 @@ impl Explore {
             Sheet::Places => {
                 note = p.pill(id("note"), l, top, 0.48 * (r - l), 36.0 * u, "记下此处", false);
                 share = p.pill(id("share"), r - 0.48 * (r - l), top, 0.48 * (r - l), 36.0 * u, "分享此处", false);
-                let rows = ((bh - 150.0 * u) / (42.0 * u)).floor().max(1.0) as usize;
+                // Where there is a star, all that belongs to it can be taken along and played with.
+                let mut top = top;
+                if self.x.here.system.is_some() { table = p.pill(id("table"), l, top + 46.0 * u, r - l, 36.0 * u, "把这个恒星系放上沙盘", true); top += 46.0 * u }
+                let rows = ((y + bh - top - 84.0 * u) / (42.0 * u)).floor().max(1.0) as usize;
                 let pages = marks.len().div_ceil(rows).max(1);
                 self.page = self.page.min(pages - 1);
                 if marks.is_empty() { p.para(0.5 * w, top + 0.4 * bh - 30.0 * u, bw - 90.0 * u, 13.5 * u, 1.7, "你还没有记下任何地方。\n记下的地方可以随时回去，也可以送给别人。", Align::Center, of(IVORY, 0.6)); }
@@ -398,6 +402,7 @@ impl Explore {
             if marks.iter().all(|m| m.code != c) { cx.profile.marks.insert(0, super::profile::Mark { name: format!("{name} · {}", length(self.x.d())), code: c }); cx.profile.marks.truncate(200); cx.keep() }
             cx.play(Kind::Bell, 0.8, 1.2);
         }
+        if table && let Some(q) = &self.x.here.system { let (seed, rules, tier) = (q.seed, self.x.here.rules, cx.gov.tier); self.sheet = Sheet::None; self.keep(cx); go = Go::Push(Box::new(super::sandbox::Sandbox::found(seed, rules, tier))) }
         if share { let t = self.about().0; let l = cx.host.link(&code(&self.x.address())); let ok = cx.host.share(&format!("掌中无限 · {t}"), &l); self.sheet = Sheet::None; self.say(if ok { "地址已经交到你手上，谁拿着它都能站到这里。" } else { "这台设备不让我把地址交出去。" }) }
         if let Some(i) = forget { cx.profile.marks.remove(i); cx.keep() }
         if let Some(a) = open.and_then(|i| read(&marks[i].code)) {
@@ -463,7 +468,7 @@ impl Screen for Explore {
         format!("{{\"ring\":{},\"lg\":{:.4},\"stage\":\"{}\",\"name\":\"{}\",\"flying\":{},\"solid\":{},\"feet\":{},\"loops\":{},\"crossed\":{},\"knot\":{},\"star\":{},\"body\":{},\"years\":{:.6}}}", self.x.ring(), self.x.lg, self.stage.name(), self.about().0, self.x.goal.is_some(), self.c.solid, self.x.feet.is_some(), self.x.loops, self.x.crossed, p.knot.is_some(), p.star.is_some(), p.body.is_some(), self.x.years)
     }
     fn hide(&mut self, cx: &mut Cx) { self.keep(cx) }
-    fn back(&mut self, _: &mut Cx, _: &Reply) { self.heard = false }
+    fn back(&mut self, _: &mut Cx, _: &Reply) { self.heard = false; self.c.lent() }
     fn done(&mut self, cx: &mut Cx, id: u64, d: &mut Done) -> bool { self.c.done(&mut self.x, cx.r, id, d) }
     fn event(&mut self, cx: &mut Cx, e: &Event) { if let Event::Text(Some(s)) = e && !s.trim().is_empty() { let seed = poem::seed_from_text(s.trim()) as u64; self.keep(cx); *self = Explore::born(seed) } }
     fn frame(&mut self, cx: &mut Cx) -> Go {

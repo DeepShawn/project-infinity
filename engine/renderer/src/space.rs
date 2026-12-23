@@ -13,7 +13,7 @@ pub struct Ball {
     pub kind: Kind, pub pos: V3, pub radius: f64, /** From the body's own frame to the world's. */ pub spin: Quat,
     /// Layer of the chart texture for `Kind::Ground`.
     pub chart: u32, pub seed: f32,
-    /// Colour as seen from afar. For stars `w` of `power` counts instead.
+    /// Colour as seen from afar. `power` is the brightness of a star, or how hot the ground glows, from 0 to 1.
     pub tint: [f32; 3], pub temp: f32, pub power: f32,
     /// Scattering colour times density, and scale height over radius. For gas: the second colour of its bands.
     pub air: [f32; 3], pub scale: f32, pub cloud: f32, pub cloud_tint: [f32; 3],
@@ -28,6 +28,7 @@ pub struct Hole { pub pos: V3, pub horizon: f64, pub axis: V3, pub glow: f32 }
 /// A line from `a` to `b`; `fade` is the opacity at `b` relative to `a`.
 #[derive(Clone, Copy, Debug)]
 pub struct Line { pub a: V3, pub b: V3, pub width: f32, pub fade: f32, pub color: [f32; 4] }
+/// A point of light. With an opacity below [`HAZE`] it is a wide faint veil instead.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct Speck { pub pos: [f32; 3], pub tint: [u8; 4] }
@@ -47,6 +48,8 @@ struct U { c: Cam, suns: [[f32; 4]; 4], hole: [f32; 4], disc: [f32; 4], more: [f
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct Inst { at: [f32; 4], axis: [f32; 4], look: [f32; 4], air: [f32; 4], ring: [f32; 4], tint: [f32; 4] }
+/// Specks fainter than this are haze.
+pub const HAZE: u8 = 25;
 static BALL: [VertexAttribute; 6] = vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4];
 static LINE: [VertexAttribute; 3] = vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4];
 static DUST: [VertexAttribute; 2] = vertex_attr_array![0 => Float32x3, 1 => Unorm8x4];
