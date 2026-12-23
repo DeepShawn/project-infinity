@@ -1,0 +1,172 @@
+/** Starts the engine and passes on what happens to the page. The game itself is in Rust. */
+import init, { Game } from './wasm/infinity.js'
+import wasmUrl from './wasm/infinity_bg.wasm?url'
+import fontUrl from '../../../assets/fonts/infinity.otf?url'
+import { Page } from './host'
+import * as motion from './motion'
+import { Sound } from './sound'
+import { Store } from './store'
+
+declare const __WASM_SIZE__: number
+declare const __BUILD__: string
+const el = <T extends Element>(id: string) => document.getElementById(id) as unknown as T
+const wait = el<HTMLDivElement>('wait'), note = el<HTMLParagraphElement>('note')
+const query = new URLSearchParams(location.search)
+
+function progress(k: number): void { el<SVGCircleElement>('arc').style.strokeDashoffset = String(1 - Math.min(1, k)) }
+/** Says plainly that something is wrong, and what can be done. */
+function trouble(text: string, ...buttons: [string, () => void][]): void {
+  note.textContent = text
+  for (const [name, f] of buttons) { const b = document.createElement('button'); b.textContent = name; b.onclick = f; note.append(b) }
+  wait.classList.remove('gone')
+}
+async function compile(): Promise<WebAssembly.Module> {
+  const r = await fetch(wasmUrl)
+  if (!r.ok || !r.body) throw new Error(`引擎无法下载（${r.status}）`)
+  let got = 0
+  const counted = r.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ transform(c, x) { got += c.length; progress((0.9 * got) / (__WASM_SIZE__ || 3e6)); x.enqueue(c) } }))
+  const answer = new Response(counted, { headers: { 'content-type': 'application/wasm' } })
+  if ('compileStreaming' in WebAssembly) return WebAssembly.compileStreaming(answer)
+  return (WebAssembly as { compile(b: BufferSource): Promise<WebAssembly.Module> }).compile(await answer.arrayBuffer())
+}
+/**
+ * WebGPU where it works. A start that never reached a steady picture leaves a mark behind, and the
+ * next one takes WebGL 2, so a broken driver costs one reload, not the game.
+ */
+const MARK = 'project-infinity-gpu'
+async function webgpu(): Promise<boolean> {
+  const wish = query.get('gpu')
+  if (wish) return wish === 'webgpu'
+  if (!navigator.gpu || localStorage.getItem(MARK) === 'broken') return false
+  if (localStorage.getItem(MARK) === 'trying') { localStorage.setItem(MARK, 'broken'); return false }
+  try { return !!(await navigator.gpu.requestAdapter()) } catch { return false }
+}
+function safe(): [number, number, number, number] {
+  const s = getComputedStyle(el<HTMLDivElement>('edges'))
+  return [s.paddingLeft, s.paddingTop, s.paddingRight, s.paddingBottom].map((v) => parseFloat(v) || 0) as [number, number, number, number]
+}
+
+async function refresh(): Promise<void> {
+  if (!('serviceWorker' in navigator) || location.hostname === 'localhost' && !query.has('sw')) return
+  try {
+    const reg = await navigator.serviceWorker.register('./sw.js')
+    // A newer version is ready: start with it, before anything of the old one runs.
+    if (reg.waiting && navigator.serviceWorker.controller && !sessionStorage.getItem('fresh')) {
+      sessionStorage.setItem('fresh', '1')
+      await new Promise<void>((r) => { navigator.serviceWorker.oncontrollerchange = () => r(); reg.waiting?.postMessage('activate'); setTimeout(r, 1500) })
+      location.reload()
+      await new Promise(() => undefined)
+    }
+  } catch (e) { console.warn('无法离线保存', e) }
+}
+
+async function start(): Promise<void> {
+  await refresh()
+  const voice = new Sound()
+  const [module, font, store] = await Promise.all([compile(), fetch(fontUrl).then((r) => r.arrayBuffer()), Store.open()])
+  await init({ module_or_path: module })
+  progress(0.95)
+  const phone = matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0
+  const caps = new Float32Array([+matchMedia('(any-pointer: fine)').matches, +phone, +motion.able(), navigator.hardwareConcurrency || 2, (navigator as { deviceMemory?: number }).deviceMemory ?? 0])
+  let view = el<HTMLCanvasElement>('view')
+  const page = new Page(store, voice, module)
+  const dpr = () => Math.min(devicePixelRatio || 1, 3)
+  const create = (gpu: boolean) => {
+    view.width = Math.round(innerWidth * dpr())
+    view.height = Math.round(innerHeight * dpr())
+    return Game.create(view, new Uint8Array(font), page as never, gpu, caps, navigator.userAgent)
+  }
+  let gpu = await webgpu()
+  let game: Game
+  if (gpu && !query.has('gpu')) localStorage.setItem(MARK, 'trying')
+  try { game = await create(gpu) } catch (e) {
+    if (!gpu) throw e
+    console.warn('WebGPU 无法使用，改用 WebGL 2', e)
+    localStorage.setItem(MARK, 'broken')
+    // A canvas keeps its first kind of context for ever.
+    const other = view.cloneNode() as HTMLCanvasElement
+    view.replaceWith(other)
+    view = other
+    gpu = false
+    game = await create(false)
+  }
+  page.game = game
+  if (query.has('tier')) game.quality(Number(query.get('tier')))
+  Object.assign(window, { infinity: { game, page, voice, store, build: __BUILD__, frames: 0 } })
+  run(game, page, voice, view)
+}
+
+function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement): void {
+  let alive = true, frames = 0, last = 0
+  const dead = (e: unknown) => {
+    if (!alive) return
+    alive = false
+    console.error('∞', e)
+    trouble('宇宙出了一点差错，刚才的进度已经保存。\n', ['重新展开', () => location.reload()])
+  }
+  /** Runs something of the engine; an engine that failed once is not touched again. */
+  const safely = (f: () => void) => { if (alive) try { f() } catch (e) { dead(e) } }
+  const resize = () => safely(() => game.resize(innerWidth, innerHeight, Math.min(devicePixelRatio || 1, 3), ...safe()))
+  resize()
+  addEventListener('resize', resize)
+  screen.orientation?.addEventListener('change', () => setTimeout(resize, 120))
+
+  const pointer = (kind: number) => (e: PointerEvent) => {
+    e.preventDefault()
+    if (kind === 0) { voice.wake(); view.setPointerCapture?.(e.pointerId); view.focus({ preventScroll: true }) }
+    if (kind === 2) voice.wake()
+    safely(() => game.pointer(kind, e.pointerId, e.clientX, e.clientY, e.pointerType === 'mouse', Math.max(0, e.button)))
+  }
+  view.addEventListener('pointerdown', pointer(0))
+  view.addEventListener('pointermove', pointer(1))
+  view.addEventListener('pointerup', pointer(2))
+  view.addEventListener('pointercancel', pointer(3))
+  view.addEventListener('wheel', (e) => { e.preventDefault(); const k = e.deltaMode === 1 ? 30 : 1; safely(() => game.wheel(e.clientX, e.clientY, e.deltaX * k, e.deltaY * k, e.ctrlKey)) }, { passive: false })
+  // Safari's own gestures, menus and double-tap zoom stay out of the way.
+  for (const n of ['gesturestart', 'gesturechange', 'contextmenu', 'dblclick', 'selectstart']) document.addEventListener(n, (e) => { if (!(e.target as Element).closest?.('dialog')) e.preventDefault() }, { passive: false })
+  view.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false })
+  addEventListener('keydown', (e) => { if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog')) return; voice.wake(); safely(() => { if (game.key(e.code, true)) e.preventDefault() }) })
+  addEventListener('keyup', (e) => safely(() => { game.key(e.code, false) }))
+  addEventListener('blur', () => safely(() => { for (const k of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) game.key(k, false) }))
+
+  // "Back" on Android closes what is open instead of leaving the game.
+  const guard = () => history.pushState({ infinity: true }, '')
+  let guarded = false
+  view.addEventListener('pointerup', () => { if (!guarded) { guarded = true; guard() } })
+  addEventListener('popstate', () => { if (!guarded) return; safely(() => { if (game.screen() === 'home') { guarded = false } else { game.back(); guard() } }) })
+  const visit = () => { const c = Page.code(); if (c) { history.replaceState(history.state, '', location.pathname + location.search); safely(() => game.open(c)) } }
+  addEventListener('hashchange', visit)
+
+  let shown = true
+  const see = (on: boolean) => { if (on === shown) return; shown = on; safely(() => { if (on) game.show(); else game.hide() }); if (on) { voice.wake(); last = 0 } else voice.rest() }
+  document.addEventListener('visibilitychange', () => see(document.visibilityState === 'visible'))
+  addEventListener('pagehide', () => see(false))
+  addEventListener('pageshow', () => see(true))
+  // Phones take the graphics device away from pages they do not show.
+  const lost = () => { sessionStorage.setItem('resume', '1'); if (document.visibilityState === 'visible') location.reload(); else document.addEventListener('visibilitychange', () => location.reload(), { once: true }) }
+  view.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost() })
+
+  if (sessionStorage.getItem('resume')) { sessionStorage.removeItem('resume'); safely(() => game.resume()) }
+  visit()
+  const tick = (now: number) => {
+    if (!alive) return
+    requestAnimationFrame(tick)
+    // Screens faster than 100 Hz are halved: nobody sees it, and the phone stays cool.
+    if (!shown || (last && now - last < 9.4)) return
+    const dt = last ? (now - last) / 1000 : 1 / 60
+    last = now
+    safely(() => { game.frame(dt); if (frames % 64 === 63 && game.lost()) lost() })
+    const w = window as { infinity?: { frames: number } }
+    if (w.infinity) w.infinity.frames = ++frames
+    if (frames === 2) { progress(1); wait.classList.add('gone') }
+    if (frames === 90 && localStorage.getItem(MARK) === 'trying') localStorage.setItem(MARK, 'fine')
+  }
+  requestAnimationFrame(tick)
+  void page
+}
+
+start().catch((e: unknown) => {
+  console.error(e)
+  const gl = document.createElement('canvas').getContext('webgl2')
+  trouble(gl ? `宇宙没能展开：${e instanceof Error ? e.message : String(e)}\n` : '这台设备的浏览器不支持 WebGL 2，宇宙无法展开。\n请更新系统或换一个浏览器。\n', ['再试一次', () => location.reload()])
+})

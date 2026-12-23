@@ -85,7 +85,7 @@ impl Space {
     /// Loads the picture of a planet's surface, `CHART` × `CHART / 2` texels of sRGB-like colour.
     pub fn add_chart(&mut self, g: &Gpu, s: &mut Shared, layer: u32, map: &[[u8; 4]]) {
         let c = self.charts.get_or_insert_with(|| {
-            let tex = g.device.create_texture(&TextureDescriptor { label: Some("charts"), size: Extent3d { width: CHART as u32, height: CHART as u32 / 2, depth_or_array_layers: CHARTS }, mip_level_count: MIPS, sample_count: 1, dimension: TextureDimension::D2, format: TextureFormat::Rgba8Unorm, usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST, view_formats: &[], texture_binding_view_dimension: None });
+            let tex = g.device.create_texture(&TextureDescriptor { label: Some("charts"), size: Extent3d { width: CHART as u32, height: CHART as u32 / 2, depth_or_array_layers: CHARTS }, mip_level_count: MIPS, sample_count: 1, dimension: TextureDimension::D2, format: TextureFormat::Rgba8Unorm, usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST, view_formats: &[], texture_binding_view_dimension: Some(TextureViewDimension::D2Array) });
             s.views.charts = tex.create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..Default::default() });
             Charts { tex, layers: CHARTS }
         });
@@ -102,7 +102,7 @@ impl Space {
     /// Paints the sky as seen from inside a galaxy, one face per call. Returns true when all six are done.
     pub fn paint_sky(&mut self, g: &Gpu, s: &mut Shared, deep: &mut Deep, key: u64, galaxy: u64, eye: V3, time: f64, bright: f32, size: u32) -> bool {
         if self.sky.as_ref().is_none_or(|c| c.size != size) {
-            let t = g.texture("sky", (size, size, 6), TextureDimension::D2, g.caps.hdr, TextureUsages::RENDER_ATTACHMENT);
+            let t = g.texture_as("sky", (size, size, 6), TextureDimension::D2, g.caps.hdr, TextureUsages::RENDER_ATTACHMENT, Some(TextureViewDimension::Cube));
             s.views.sky = t.create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::Cube), ..Default::default() });
             let faces = (0..6).map(|i| t.create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::D2), base_array_layer: i, array_layer_count: Some(1), ..Default::default() })).collect();
             self.sky = Some(SkyCube { size, faces, depth: g.target("sky depth", size, size, DEPTH, 1, TextureUsages::empty()), key: 0, todo: 0 });

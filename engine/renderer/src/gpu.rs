@@ -5,6 +5,7 @@
 //! with dynamic offsets, so nothing is allocated while a frame is drawn.
 
 use bytemuck::Pod;
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use wgpu::*;
 
 pub const DEPTH: TextureFormat = TextureFormat::Depth24PlusStencil8;
@@ -16,9 +17,11 @@ pub struct Caps { /** Colour format of the scene: half floats where possible. */
 pub struct Gpu {
     pub device: Device, pub queue: Queue,
     pub surface: Option<Surface<'static>>, pub config: SurfaceConfiguration,
-    pub caps: Caps,
+    pub caps: Caps, lost: Arc<AtomicBool>,
 }
 impl Gpu {
+    /// Whether the system has taken the device away. Nothing can be drawn with it any more.
+    pub fn lost(&self) -> bool { self.lost.load(Ordering::Relaxed) }
     pub async fn new(instance: &Instance, surface: Option<Surface<'static>>, w: u32, h: u32) -> Result<Gpu, String> {
         let adapter = instance.request_adapter(&RequestAdapterOptions { compatible_surface: surface.as_ref(), power_preference: PowerPreference::HighPerformance, ..Default::default() }).await.map_err(|e| format!("没有可用的图形适配器：{e}"))?;
         let info = adapter.get_info();
@@ -27,6 +30,11 @@ impl Gpu {
         let limits = base.using_resolution(adapter.limits());
         let max_texture = limits.max_texture_dimension_2d;
         let (device, queue) = adapter.request_device(&DeviceDescriptor { required_limits: limits, ..Default::default() }).await.map_err(|e| format!("无法创建图形设备：{e}"))?;
+        let lost = Arc::new(AtomicBool::new(false));
+        let flag = lost.clone();
+        device.set_device_lost_callback(move |why, text| { if why != DeviceLostReason::Destroyed { log::warn!("图形设备丢失：{text}"); flag.store(true, Ordering::Relaxed) } });
+        // A faulty draw call should cost a picture, not the game.
+        device.on_uncaptured_error(Arc::new(|e: Error| log::error!("图形错误：{e}")));
         let f = adapter.get_texture_format_features(TextureFormat::Rgba16Float);
         let ok = f.allowed_usages.contains(TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING) && f.flags.contains(TextureFormatFeatureFlags::BLENDABLE | TextureFormatFeatureFlags::FILTERABLE);
         let hdr = if ok { TextureFormat::Rgba16Float } else { TextureFormat::Rgba8Unorm };
@@ -41,7 +49,7 @@ impl Gpu {
             s.configure(&device, &config);
         }
         log::info!("图形：{} / {} / 画布 {:?} / 场景 {:?}", caps.backend, caps.name, config.format, hdr);
-        Ok(Gpu { device, queue, surface, config, caps })
+        Ok(Gpu { device, queue, surface, config, caps, lost })
     }
     /// A device without a window, for tests and screenshots.
     pub async fn headless(w: u32, h: u32) -> Result<Gpu, String> {
@@ -83,8 +91,11 @@ impl Gpu {
     pub fn target(&self, name: &str, w: u32, h: u32, format: TextureFormat, samples: u32, usage: TextureUsages) -> TextureView {
         self.device.create_texture(&TextureDescriptor { label: Some(name), size: Extent3d { width: w.max(1), height: h.max(1), depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: samples, dimension: TextureDimension::D2, format, usage: usage | TextureUsages::RENDER_ATTACHMENT, view_formats: &[], texture_binding_view_dimension: None }).create_view(&Default::default())
     }
-    pub fn texture(&self, name: &str, size: (u32, u32, u32), dim: TextureDimension, format: TextureFormat, usage: TextureUsages) -> Texture {
-        self.device.create_texture(&TextureDescriptor { label: Some(name), size: Extent3d { width: size.0, height: size.1, depth_or_array_layers: size.2 }, mip_level_count: 1, sample_count: 1, dimension: dim, format, usage: usage | TextureUsages::TEXTURE_BINDING, view_formats: &[], texture_binding_view_dimension: None })
+    pub fn texture(&self, name: &str, size: (u32, u32, u32), dim: TextureDimension, format: TextureFormat, usage: TextureUsages) -> Texture { self.texture_as(name, size, dim, format, usage, None) }
+    /// OpenGL decides once and for all whether a texture is an array or a cube, so shaders that
+    /// want one of these have to say so here.
+    pub fn texture_as(&self, name: &str, size: (u32, u32, u32), dim: TextureDimension, format: TextureFormat, usage: TextureUsages, seen: Option<TextureViewDimension>) -> Texture {
+        self.device.create_texture(&TextureDescriptor { label: Some(name), size: Extent3d { width: size.0, height: size.1, depth_or_array_layers: size.2 }, mip_level_count: 1, sample_count: 1, dimension: dim, format, usage: usage | TextureUsages::TEXTURE_BINDING, view_formats: &[], texture_binding_view_dimension: seen })
     }
     /// Uploads a rectangle of texels; `bpp` is bytes per texel.
     pub fn upload(&self, t: &Texture, origin: (u32, u32, u32), size: (u32, u32, u32), bpp: u32, data: &[u8]) {
@@ -167,7 +178,7 @@ impl Shared {
         let bytes: Vec<u8> = (0..n * n * n * 2).flat_map(|_| { let v = r.next_u32(); let (a, b) = (half(v & 0xffff), half(v >> 16)); [a as u8, (a >> 8) as u8, b as u8, (b >> 8) as u8] }).collect();
         g.upload(&noise, (0, 0, 0), (n, n, n), 8, &bytes);
         let one = |name, layers, format, dim: TextureViewDimension, usage| {
-            let t = g.texture(name, (1, 1, layers), TextureDimension::D2, format, usage);
+            let t = g.texture_as(name, (1, 1, layers), TextureDimension::D2, format, usage, Some(dim));
             if format == TextureFormat::Rgba8Unorm { g.upload(&t, (0, 0, 0), (1, 1, layers), 4, &vec![0u8; 4 * layers as usize]) }
             t.create_view(&TextureViewDescriptor { dimension: Some(dim), ..Default::default() })
         };

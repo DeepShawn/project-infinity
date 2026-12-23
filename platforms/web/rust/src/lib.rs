@@ -1,0 +1,118 @@
+//! The browser's side of the game. Only translation happens here: DOM events become
+//! [`inf_game::app::Event`]s, and [`inf_game::app::Host`] calls become calls to `host.ts`.
+#![cfg(target_arch = "wasm32")]
+
+use inf_core::Codec;
+use inf_game::app::{App, Caps, Event, Host, Key, work::{self, Done, Task}};
+use inf_renderer::{Gpu, wgpu};
+use js_sys::Uint8Array;
+use std::{cell::RefCell, collections::VecDeque, rc::Rc};
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+extern "C" {
+    /// The services of the page, written in TypeScript.
+    pub type Page;
+    #[wasm_bindgen(method)] fn load(this: &Page, key: &str) -> Option<Uint8Array>;
+    #[wasm_bindgen(method)] fn save(this: &Page, key: &str, data: Option<Uint8Array>);
+    #[wasm_bindgen(method)] fn sound(this: &Page, data: Uint8Array, lasting: bool);
+    #[wasm_bindgen(method)] fn buzz(this: &Page, ms: u32);
+    #[wasm_bindgen(method)] fn copy(this: &Page, text: &str) -> bool;
+    #[wasm_bindgen(method)] fn share(this: &Page, title: &str, text: &str) -> bool;
+    #[wasm_bindgen(method)] fn link(this: &Page, code: &str) -> String;
+    #[wasm_bindgen(method)] fn ask(this: &Page, title: &str, text: &str, long: bool);
+    #[wasm_bindgen(method)] fn exports(this: &Page, name: &str, data: Uint8Array) -> bool;
+    #[wasm_bindgen(method)] fn imports(this: &Page);
+    #[wasm_bindgen(method, js_name = wantMotion)] fn want_motion(this: &Page);
+    #[wasm_bindgen(method)] fn fullscreen(this: &Page);
+    #[wasm_bindgen(method)] fn submit(this: &Page, id: f64, task: Uint8Array) -> bool;
+}
+type Results = Rc<RefCell<VecDeque<(u64, Done)>>>;
+struct Browser { page: Page, caps: Caps, done: Results, here: work::Inline }
+impl Host for Browser {
+    fn caps(&self) -> &Caps { &self.caps }
+    fn load(&self, key: &str) -> Option<Vec<u8>> { self.page.load(key).map(|a| a.to_vec()) }
+    fn save(&mut self, key: &str, data: Option<&[u8]>) { self.page.save(key, data.map(Uint8Array::from)) }
+    fn sound(&mut self, cmds: Vec<inf_audio::Cmd>) {
+        // Before the first touch nothing can sound; then only what lasts is worth keeping.
+        let (hits, lasting): (Vec<_>, Vec<_>) = cmds.into_iter().partition(|c| matches!(c, inf_audio::Cmd::Hit(_)));
+        if !lasting.is_empty() { self.page.sound(Uint8Array::from(&lasting.to_bytes()[..]), true) }
+        if !hits.is_empty() { self.page.sound(Uint8Array::from(&hits.to_bytes()[..]), false) }
+    }
+    fn buzz(&mut self, ms: u32) { self.page.buzz(ms) }
+    fn copy(&mut self, text: &str) -> bool { self.page.copy(text) }
+    fn share(&mut self, title: &str, text: &str) -> bool { self.page.share(title, text) }
+    fn link(&self, code: &str) -> String { self.page.link(code) }
+    fn ask(&mut self, title: &str, text: &str, long: bool) { self.page.ask(title, text, long) }
+    fn export(&mut self, name: &str, data: &[u8]) -> bool { self.page.exports(name, Uint8Array::from(data)) }
+    fn import(&mut self) { self.page.imports() }
+    fn want_motion(&mut self) { self.page.want_motion() }
+    fn fullscreen(&mut self) { self.page.fullscreen() }
+    fn submit(&mut self, id: u64, t: Task) { if !self.page.submit(id as f64, Uint8Array::from(&t.to_bytes()[..])) { self.here.submit(id, t) } }
+    fn poll(&mut self) -> Option<(u64, Done)> { let d = self.done.borrow_mut().pop_front(); d.or_else(|| self.here.poll()) }
+}
+
+struct Console;
+impl log::Log for Console {
+    fn enabled(&self, m: &log::Metadata) -> bool { m.level() <= log::Level::Info && !(m.level() == log::Level::Info && m.target().starts_with("wgpu")) }
+    fn log(&self, r: &log::Record) { if self.enabled(r.metadata()) { let s = format!("[{}] {}", r.target(), r.args()).into(); match r.level() { log::Level::Error => web_sys::console::error_1(&s), log::Level::Warn => web_sys::console::warn_1(&s), _ => web_sys::console::log_1(&s) } } }
+    fn flush(&self) {}
+}
+fn prepare() {
+    std::panic::set_hook(Box::new(|i| web_sys::console::error_1(&format!("∞ {i}").into())));
+    let _ = log::set_logger(&Console).map(|_| log::set_max_level(log::LevelFilter::Info));
+}
+
+#[wasm_bindgen]
+pub struct Game { app: App, done: Results }
+#[wasm_bindgen]
+impl Game {
+    /// `caps`: mouse, phone, motion, threads, memory.
+    pub async fn create(canvas: web_sys::HtmlCanvasElement, font: Vec<u8>, page: Page, webgpu: bool, caps: Vec<f32>, platform: String) -> Result<Game, JsValue> {
+        prepare();
+        let e = |s: String| JsValue::from_str(&s);
+        let mut d = wgpu::InstanceDescriptor::new_without_display_handle();
+        d.backends = if webgpu { wgpu::Backends::BROWSER_WEBGPU } else { wgpu::Backends::GL };
+        let (w, h) = (canvas.width(), canvas.height());
+        let instance = wgpu::Instance::new(d);
+        let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas)).map_err(|x| e(format!("{x}")))?;
+        let gpu = Gpu::new(&instance, Some(surface), w, h).await.map_err(e)?;
+        let on = |i: usize| caps.get(i).copied().unwrap_or(0.0);
+        let caps = Caps { mouse: on(0) > 0.0, phone: on(1) > 0.0, motion: on(2) > 0.0, threads: on(3) as usize, memory: on(4), platform };
+        let done = Results::default();
+        let host = Browser { page, caps, done: done.clone(), here: Default::default() };
+        Ok(Game { app: App::new(gpu, &font, Box::new(host)).map_err(e)?, done })
+    }
+    pub fn frame(&mut self, dt: f32) { self.app.frame(dt) }
+    /// 0 down, 1 move, 2 up, 3 cancelled.
+    pub fn pointer(&mut self, kind: u8, id: i32, x: f32, y: f32, mouse: bool, button: u8) {
+        let id = if mouse { -1 } else { id as i64 };
+        self.app.event(match kind { 0 => Event::Down { id, x, y, mouse, button }, 1 => Event::Move { id, x, y }, 2 => Event::Up { id, x, y }, _ => Event::Cancel { id } });
+        // Some services work only while the browser is handling a touch.
+        if kind == 2 { self.app.react() }
+    }
+    pub fn wheel(&mut self, x: f32, y: f32, dx: f32, dy: f32, pinch: bool) { self.app.event(Event::Wheel { x, y, by: [dx, dy], pinch }) }
+    /// Returns whether the game uses this key.
+    pub fn key(&mut self, code: &str, down: bool) -> bool { match Key::named(code) { Some(key) => { self.app.event(Event::Key { key, down }); true } None => false } }
+    pub fn tilt(&mut self, x: f32, y: f32, z: f32) { self.app.event(Event::Tilt([x, y, z])) }
+    pub fn spin(&mut self, x: f32, y: f32, z: f32) { self.app.event(Event::Spin([x, y, z])) }
+    pub fn text(&mut self, t: Option<String>) { self.app.event(Event::Text(t)) }
+    pub fn file(&mut self, name: String, data: Vec<u8>) { self.app.event(Event::File { name, data }) }
+    pub fn back(&mut self) { self.app.event(Event::Back) }
+    pub fn hide(&mut self) { self.app.event(Event::Hide) }
+    pub fn show(&mut self) { self.app.event(Event::Show) }
+    pub fn resize(&mut self, w: f32, h: f32, dpr: f32, left: f32, top: f32, right: f32, bottom: f32) { self.app.resize(w, h, dpr, [left, top, right, bottom]) }
+    /// A worker has finished something.
+    pub fn done(&mut self, id: f64, data: &[u8]) { let d = Done::from_bytes(data).unwrap_or(Done::Nothing); self.done.borrow_mut().push_back((id as u64, d)) }
+    pub fn open(&mut self, code: &str) -> bool { self.app.link(code) }
+    pub fn resume(&mut self) { self.app.resume() }
+    pub fn lost(&self) -> bool { self.app.r.gpu.lost() }
+    pub fn screen(&self) -> String { self.app.screen().into() }
+    /// For tests and the curious: backend, adapter, quality, frame time.
+    pub fn stats(&self) -> String { let g = &self.app.gov; let s = self.app.r.scene_size(); format!("{{\"backend\":\"{}\",\"gpu\":\"{}\",\"tier\":{},\"ms\":{:.2},\"width\":{},\"height\":{}}}", self.app.r.gpu.caps.backend, self.app.r.gpu.caps.name.replace(['"', '\\'], " "), g.tier, g.ms, s.0, s.1) }
+    /// Fixes the quality, for tests.
+    pub fn quality(&mut self, q: u8) { self.app.gov.choose(q); let k = self.app.gov.quality(); self.app.r.set_quality(k) }
+}
+/// What a worker does.
+#[wasm_bindgen]
+pub fn work(task: &[u8]) -> Vec<u8> { work::run_bytes(task) }

@@ -15,7 +15,7 @@ pub mod work;
 pub use profile::Profile;
 pub use touch::{Event, Key, Touch};
 use inf_audio::{Cmd, Hit, Kind};
-use inf_core::clock::FrameStats;
+use inf_core::{clock::FrameStats, save::{Kind as Kind2, Save}};
 use inf_renderer::{Frame, Gpu, Layer, Look, Quality, Renderer, wgpu};
 use pen::*;
 use work::{Done, Task};
@@ -38,8 +38,8 @@ pub trait Host {
     fn share(&mut self, _title: &str, text: &str) -> bool { self.copy(text) }
     /// An address that opens the game with this code.
     fn link(&self, code: &str) -> String { code.into() }
-    /// Asks for a line of text; the answer comes as [`Event::Text`].
-    fn ask(&mut self, _title: &str, _text: &str) {}
+    /// Asks for a line of text, or for a `long` one; the answer comes as [`Event::Text`].
+    fn ask(&mut self, _title: &str, _text: &str, _long: bool) {}
     fn export(&mut self, _name: &str, _data: &[u8]) -> bool { false }
     /// Lets the player choose a file, which comes as [`Event::File`].
     fn import(&mut self) {}
@@ -160,6 +160,16 @@ impl App {
     pub fn volume(&mut self) { self.sound.push(Cmd::Level(self.profile.sound, self.profile.music)) }
     fn remember(&mut self) { self.host.save("profile", Some(&self.profile.store())); self.dirty = false }
     pub fn screen(&self) -> &'static str { self.stack.last().map_or("", |s| s.name()) }
+    /// Opens what someone has shared.
+    pub fn link(&mut self, code: &str) -> bool {
+        let Ok(s) = Save::from_code(code, &[]) else { return false };
+        match s.kind {
+            Kind2::Chamber => { let Ok(Some(l)) = s.get::<crate::level::Level>(b"LEVL") else { return false }; if l.fault().is_some() { return false } self.open(Box::new(play::Play::new(l, play::Origin::Other("有人把这个房间送给了你".into())))); true }
+            _ => false,
+        }
+    }
+    /// Goes on where the system interrupted the game.
+    pub fn resume(&mut self) { if let Some(p) = self.host.load("visit").and_then(|b| play::resume(&b)) { self.open(Box::new(p)) } }
     /// Opens something on top of what is shown.
     pub fn open(&mut self, s: Box<dyn Screen>) { self.next = Some(Go::Push(s)) }
     fn each(&mut self, mut f: impl FnMut(&mut Box<dyn Screen>, &mut Cx)) {

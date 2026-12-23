@@ -1,0 +1,17 @@
+[package]
+name = "inf-worklet"
+description = "The synthesiser as a tiny module for an AudioWorklet, without any glue."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+inf-core.workspace = true
+inf-audio.workspace = true
+
+[lints]
+workspace = true

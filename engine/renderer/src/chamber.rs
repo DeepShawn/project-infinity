@@ -421,7 +421,7 @@ impl Chamber {
 
     fn make_shadows(&mut self, g: &Gpu, s: &mut Shared, size: u32) {
         let real = size.max(1);
-        let t = g.texture("shadows", (real, real, LAYERS), TextureDimension::D2, TextureFormat::Depth32Float, TextureUsages::RENDER_ATTACHMENT);
+        let t = g.texture_as("shadows", (real, real, LAYERS), TextureDimension::D2, TextureFormat::Depth32Float, TextureUsages::RENDER_ATTACHMENT, Some(TextureViewDimension::D2Array));
         let layers = (0..LAYERS).map(|i| (t.create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::D2), base_array_layer: i, array_layer_count: Some(1), ..Default::default() }), 0)).collect();
         s.views.shadow = t.create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..Default::default() });
         s.rebind(g);

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>PROJECT ∞ — 掌中无限</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=overlays-content">
+<meta name="description" content="一个装在掌心里的宇宙：可折叠的空间、第四个方向、与过去的自己同行。一切都在你的手机上实时计算。">
+<meta name="theme-color" content="#05060a">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="掌中无限">
+<!-- The page can talk to nobody but its own server: everything is computed here. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="./icons/icon-180.png">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<canvas id="view" aria-label="掌中无限"></canvas>
+<div id="wait" role="status" aria-label="正在展开宇宙">
+  <svg viewBox="-60 -60 120 120" aria-hidden="true">
+    <circle r="46" class="rim"/>
+    <circle r="46" class="arc" id="arc" pathLength="1"/>
+    <ellipse rx="46" ry="15" class="orb"/>
+    <ellipse rx="46" ry="15" class="orb two"/>
+    <circle r="2.2" class="dot"/>
+  </svg>
+  <p id="note"></p>
+</div>
+<div id="edges" aria-hidden="true"></div>
+<noscript><p class="plain">这个宇宙需要 JavaScript 与 WebAssembly 才能展开。</p></noscript>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

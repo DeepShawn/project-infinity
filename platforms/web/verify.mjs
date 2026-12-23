@@ -1,0 +1,26 @@
+// Checks that a build is complete, stays within its budget and works under any path.
+import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
+import { gzipSync } from 'node:zlib'
+import { join } from 'node:path'
+
+const out = join(import.meta.dirname, 'dist')
+const walk = (d) => readdirSync(d).flatMap((f) => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : [p] })
+const files = walk(out)
+const fail = []
+const need = ['index.html', 'lab.html', 'sw.js', 'manifest.webmanifest', 'audio-worklet.js', 'wasm/audio.wasm', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable.png', 'icons/icon-180.png']
+for (const f of need) if (!existsSync(join(out, f))) fail.push(`缺少 ${f}`)
+if (files.some((f) => f.endsWith('.map'))) fail.push('含有源映射')
+// Nothing may be asked of the root of the server: the game lives in a folder on GitHub Pages.
+for (const f of files.filter((f) => /\.(html|css|webmanifest)$/.test(f))) for (const m of readFileSync(f, 'utf8').matchAll(/(?:src|href)="(\/[^"]*)"|url\((\/[^)]*)\)/g)) fail.push(`${f} 使用绝对路径 ${m[1] ?? m[2]}`)
+for (const m of readFileSync(join(out, 'index.html'), 'utf8').matchAll(/(?:src|href)="\.\/([^"]*)"/g)) if (!existsSync(join(out, m[1]))) fail.push(`index.html 指向不存在的 ${m[1]}`)
+const sw = readFileSync(join(out, 'sw.js'), 'utf8')
+const listed = JSON.parse(/const FILES = (\[.*\])/.exec(sw)[1]).map((f) => f.slice(2)).sort()
+const there = files.map((f) => f.slice(out.length + 1).replaceAll('\\', '/')).filter((f) => f !== 'sw.js').sort()
+if (JSON.stringify(listed) !== JSON.stringify(there)) fail.push('离线清单与文件不符')
+const wasm = files.filter((f) => f.endsWith('.wasm'))
+for (const f of wasm) if (!WebAssembly.validate(readFileSync(f))) fail.push(`${f} 不是有效的 WebAssembly`)
+const first = files.filter((f) => !/icons|lab|sw\.js/.test(f)).reduce((n, f) => n + gzipSync(readFileSync(f)).length, 0)
+const BUDGET = Number(process.env.BUDGET ?? 2.6e6)
+if (first > BUDGET) fail.push(`首屏 ${first} 字节，超出 ${BUDGET}`)
+console.log(`${there.length + 1} 个文件；首屏压缩后 ${(first / 1024).toFixed(0)} KB`)
+if (fail.length) { console.error(fail.join('\n')); process.exit(1) }

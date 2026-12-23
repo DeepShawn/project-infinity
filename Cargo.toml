@@ -10,6 +10,8 @@ members = [
   "engine/renderer",
   "engine/audio",
   "game",
+  "platforms/web/rust",
+  "platforms/web/audio",
   # "engine/life",
   # "engine/scripting",
 ]
@@ -74,3 +76,13 @@ opt-level = 3
 opt-level = 3
 [profile.web.package.inf-life]
 opt-level = 3
+
+# For trying things out in a browser: compiles in seconds, runs well enough.
+[profile.webdev]
+inherits = "dev"
+opt-level = 1
+debug = false
+debug-assertions = false
+overflow-checks = false
+[profile.webdev.package."*"]
+opt-level = 2
