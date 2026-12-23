@@ -10,7 +10,7 @@ use wgpu::*;
 pub struct Tone { /** Two colours and the direction of the light. */ pub x: [f32; 3], pub y: [f32; 3], pub light: V3 }
 /// The crystal, in units where its nearest corner is the origin and its first edge is 2 long.
 #[derive(Clone, Copy, Debug)]
-pub struct CrystalView { pub cam: Camera, pub fade: f32, /** Turn per level about the diagonal. */ pub turn: f32, pub glow: f32, pub tone: Tone }
+pub struct CrystalView { pub cam: Camera, pub fade: f32, /** Turn per level about the diagonal. */ pub turn: f32, pub glow: f32, pub tone: Tone, /** 0: it hangs in front of what was drawn before; 1: it is all there is. */ pub solid: f32 }
 #[derive(Clone, Copy, Debug)]
 pub struct Bead { pub pos: V3, pub radius: f64, /** Colour, and light of its own. */ pub color: [f32; 4] }
 #[derive(Clone, Copy, Debug)]
@@ -43,7 +43,7 @@ impl Micro {
         let any = CompareFunction::Always;
         let on = |name, vs, fs, buffers, blend, depth, strip| Pipe { buffers, format: Some(g.caps.hdr), samples, blend, depth: Some(depth), strip, ..Pipe::new(name, m, vs, fs) }.build(g, s);
         self.pipes = Some(Pipes {
-            crystal: on("crystal", "vs_full", "fs_crystal", &[], Blend::Add, (false, any), false), bead: on("beads", "vs_ball", "fs_ball", &b, Blend::Add, (true, CompareFunction::Less), true),
+            crystal: on("crystal", "vs_full", "fs_crystal", &[], Blend::Over, (false, any), false), bead: on("beads", "vs_ball", "fs_ball", &b, Blend::Add, (true, CompareFunction::Less), true),
             cloud: on("cloud", "vs_full", "fs_orbital", &[], Blend::Add, (false, any), false), back: on("back", "vs_full", "fs_back", &[], Blend::Add, (false, any), false), clear: on("clear", "vs_full", "fs_clear", &[], Blend::Hidden, (true, any), false), samples,
         });
     }
@@ -55,6 +55,7 @@ impl Micro {
         self.pipes(g, s, samples);
         let mut u = Self::base(&v.cam, v.fade, &v.tone, size, 1e-4);
         u.a = [v.turn, 11.0, v.glow, (110.0 * detail).clamp(48.0, 160.0)];
+        u.b[0] = v.solid;
         Ready::Crystal(s.uniform(&u))
     }
     pub fn beads(&mut self, g: &Gpu, s: &mut Shared, v: &BeadView, size: (u32, u32), samples: u32) -> Ready {

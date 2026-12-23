@@ -38,7 +38,7 @@ pub struct SpaceView<'a> {
     pub balls: &'a [Ball], pub suns: [Option<Sun>; 2], pub hole: Option<Hole>, pub lines: &'a [Line],
     /// Positions relative to the camera already.
     pub specks: &'a [Speck], pub speck_size: f32,
-    pub sky: f32, pub sky_turn: Quat, /** Chart layer of the planet whose life map is loaded. */ pub living: Option<u32>,
+    pub sky: f32, pub sky_turn: Quat, /** The stars of the galaxy around us, sharper than the painted sky has them. */ pub stars: Option<crate::deep::GalaxyView>, /** Chart layer of the planet whose life map is loaded. */ pub living: Option<u32>,
 }
 
 #[repr(C)]
@@ -100,7 +100,7 @@ impl Space {
         s.rebind(g);
     }
     /// Paints the sky as seen from inside a galaxy, one face per call. Returns true when all six are done.
-    pub fn paint_sky(&mut self, g: &Gpu, s: &mut Shared, deep: &mut Deep, key: u64, galaxy: u64, eye: V3, time: f64, bright: f32, size: u32) -> bool {
+    pub fn paint_sky(&mut self, g: &Gpu, s: &mut Shared, deep: &mut Deep, key: u64, galaxy: u64, eye: V3, time: f64, band: f32, size: u32) -> bool {
         if self.sky.as_ref().is_none_or(|c| c.size != size) {
             let t = g.texture_as("sky", (size, size, 6), TextureDimension::D2, g.caps.hdr, TextureUsages::RENDER_ATTACHMENT, Some(TextureViewDimension::Cube));
             s.views.sky = t.create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::Cube), ..Default::default() });
@@ -113,12 +113,14 @@ impl Space {
         if c.todo >= 6 { return true }
         let i = c.todo;
         let cam = Camera { eye, axes: face_axes(i), tan: [1.0, 1.0], time: 0.0 };
-        let Some(r) = deep.prepare_galaxy(g, s, &crate::deep::GalaxyView { key: galaxy, cam, fade: 1.0, time, bright }, (size, size), 1) else { return false };
+        let mut view = |bright, key_light| deep.prepare_galaxy(g, s, &crate::deep::GalaxyView { key: galaxy, cam, fade: 1.0, time, bright, key_light, stars: 1.0 }, (size, size), 1);
+        let (Some(b), Some(r)) = (view(band, true), view(0.6, false)) else { return false };
         s.flush(g);
         let mut e = g.device.create_command_encoder(&Default::default());
         {
             let mut p = e.begin_render_pass(&RenderPassDescriptor { label: Some("sky"), color_attachments: &[Some(RenderPassColorAttachment { view: &c.faces[i], depth_slice: None, resolve_target: None, ops: Operations { load: LoadOp::Clear(Color::BLACK), store: StoreOp::Store } })], depth_stencil_attachment: Some(RenderPassDepthStencilAttachment { view: &c.depth, depth_ops: Some(Operations { load: LoadOp::Clear(1.0), store: StoreOp::Discard }), stencil_ops: Some(Operations { load: LoadOp::Clear(0), store: StoreOp::Discard }) }), ..Default::default() });
-            deep.draw_on(s, &s.plain, &mut p, &r, 1);
+            deep.draw_band(&s.plain, &mut p, &b, 1);
+            deep.draw_stars(&s.plain, &mut p, &r, 1);
         }
         g.queue.submit([e.finish()]);
         c.todo += 1;
@@ -163,13 +165,18 @@ impl Space {
     }
     /// Whether this view needs the scene drawn so far as a picture.
     pub fn needs_copy(r: &Ready) -> bool { r.lens }
-    /// Everything behind the black hole, or simply everything if there is none.
-    pub fn draw(&self, s: &Shared, p: &mut RenderPass, r: &Ready) {
+    /// Clears the depth and draws the painted sky.
+    pub fn draw_sky(&self, s: &Shared, p: &mut RenderPass, r: &Ready) {
         let Some(pp) = &self.pipes else { return };
         p.set_bind_group(0, &s.main, &[r.off]);
         p.set_pipeline(&pp.clear);
         p.draw(0..3, 0..1);
         if r.sky { p.set_pipeline(&pp.sky); p.draw(0..3, 0..1) }
+    }
+    /// Everything behind the black hole, or simply everything if there is none.
+    pub fn draw(&self, s: &Shared, p: &mut RenderPass, r: &Ready) {
+        let Some(pp) = &self.pipes else { return };
+        p.set_bind_group(0, &s.main, &[r.off]);
         self.balls(s, p, r, pp, 0..if r.lens { r.front } else { r.items.len() });
         if !r.lens { self.rest(s, p, r, pp) }
     }

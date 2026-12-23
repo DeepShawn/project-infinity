@@ -31,13 +31,12 @@ struct Out { @location(0) color: vec4<f32> };
 fn daylight(c: f32) -> vec3<f32> {
     // Light of the open sky: bluish by day, faint and warm at dusk.
     let k = smoothstep(-0.22, 0.35, c);
-    return (u.air.beta.rgb * 0.55 + u.air.beta.w * 0.6) * u.air.color.rgb * u.air.size.w * 0.20 * k + vec3(0.0010, 0.0013, 0.0022);
+    return (u.air.beta.rgb * 0.55 + u.air.beta.w * 0.6) * u.air.color.rgb * u.air.size.w * 0.20 * k + vec3(0.0060, 0.0085, 0.0140);
 }
 fn heaven(d: vec3<f32>) -> vec3<f32> { return textureSampleLevel(t_sky, s_clamp, turn(u.sky, d), 0.0).rgb * u.more.x; }
 
 @fragment fn fs_land(i: V) -> Out {
     let j = ign(i.pos.xy);
-    if (i.fade * u.look.w < 1.0 && j >= i.fade * u.look.w) { discard; }
     let far = length(i.q);
     let d = i.q / far;
     let r0 = u.air.size.x + u.up.w;
@@ -55,20 +54,21 @@ fn heaven(d: vec3<f32>) -> vec3<f32> { return textureSampleLevel(t_sky, s_clamp,
     // ---- dry ground ----
     var bump = vec3(0.0);
     var speck = 0.0;
-    var per = array<f32, 5>(2400.0, 448.0, 96.0, 0.0, 0.0);
-    var l = 1.7;
-    for (var k = 0; k < 5; k++) {
+    var per = array<f32, 6>(12288.0, 2432.0, 448.0, 96.0, 0.0, 0.0);
+    var l = 0.33;
+    for (var k = 0; k < 6; k++) {
         let w = smoothstep(l * 0.5, l * 0.16, px);
         if (w > 0.0) {
             // Short waves use coordinates that repeat every 8192 m, long ones the direction itself:
             // either way a 32-bit float has digits to spare and neighbouring tiles agree.
             var at = i.p * per[k] / 4096.0;
-            if (k > 2) { at = dir * (u.air.size.x / l); }
-            let g = noise(at + f32(k) * 9.7);
-            bump += (g.xyz - 0.5) * w * 0.34;
-            speck += (g.w - 0.5) * w * 0.34;
+            if (k > 3) { at = dir * (u.air.size.x / l); }
+            // Two grids that do not line up hide each other. Whole numbers keep the repeat intact.
+            let g = (noise(at + f32(k) * 9.7) + noise(vec3(at.x + at.y, at.y - at.x + at.z, 2.0 * at.z - at.y) + f32(k) * 5.3)) * 0.5;
+            bump += (g.xyz - 0.5) * w * 0.46;
+            speck += (g.w - 0.5) * w * 0.46;
         }
-        l *= 5.3;
+        l *= 5.1;
     }
     var life = vec4(0.0);
     if (u.plant.w > 0.5) { life = textureSampleLevel(t_life, s_wrap, chart_uv(dir), 0.0); c = mix(c, mix(u.plant.rgb * 0.55, u.plant.rgb, speck + 0.5), sat(life.r * 0.75) * smoothstep(0.75, 0.93, dot(n, dir))); }
@@ -99,7 +99,7 @@ fn heaven(d: vec3<f32>) -> vec3<f32> { return textureSampleLevel(t_sky, s_clamp,
             out_ = mix(out_, vec3(0.02, 0.012, 0.01) * light + vec3(1.0, 0.24, 0.035) * k * 2.4, wet);
         } else {
             let depth = max(i.deep, 0.0);
-            let body = mix(vec3(0.03, 0.17, 0.18), vec3(0.004, 0.022, 0.055), 1.0 - exp(-depth / 120.0));
+            let body = mix(vec3(0.020, 0.088, 0.092), vec3(0.004, 0.020, 0.046), 1.0 - exp(-depth / 30.0));
             let v = -d;
             let fr = 0.02 + 0.98 * pow(1.0 - max(dot(nn, v), 0.0), 5.0) * 0.85;
             let r = reflect(d, nn);
@@ -124,7 +124,7 @@ fn heaven(d: vec3<f32>) -> vec3<f32> { return textureSampleLevel(t_sky, s_clamp,
     }
     let a = scatter(u.air, u.up.w, u.up.xyz, d, max(air_span(u.air, u.up.w, u.up.xyz, d).x, 0.0), far, j);
     var o: Out;
-    o.color = vec4(out_ * a.left + a.light, i.z);
+    o.color = vec4(out_ * a.left + a.light, 1.0) * u.look.w;
     return o;
 }
 
@@ -176,18 +176,29 @@ struct C { @location(0) color: vec4<f32>, @builtin(frag_depth) depth: f32 };
     if (!above && g > 0.0) { discard; }
     let p = normalize(u.up.xyz * r0 + d * t);
     let q = clouds(p, u.look.x, u.cloud.w, u.c.back.w, 6);
-    // Finer billows close by.
+    // Finer billows close by, each size as soon as it can be seen.
     let px = pixel(u.c, t);
-    var f = q;
-    let near = smoothstep(260.0, 30.0, px);
-    if (near > 0.0) { let w = noise(p * u.air.size.x / 1900.0 + vec3(u.c.back.w * 0.004)); let v = noise(p * u.air.size.x / 420.0); f = sat(q + near * (w.x * 0.65 + v.y * 0.35 - 0.52) * 1.1 * smoothstep(0.02, 0.4, q)); }
+    var heap = 0.0;
+    var l = 90000.0;
+    var share = 0.5;
+    var z = p;
+    for (var k = 0; k < 7; k++) {
+        let w = share * smoothstep(l * 0.35, l * 0.08, px);
+        if (w > 0.0) { let g = noise(z * (u.air.size.x / l) + vec3(u.c.back.w * 0.0004 * f32(k + 1), f32(k) * 3.7, 0.0)); heap += w * (g.x - 0.5); }
+        z = vec3(0.8 * z.x + 0.6 * z.z, z.y, -0.6 * z.x + 0.8 * z.z);
+        z = vec3(z.x, 0.6 * z.y - 0.8 * z.z, 0.8 * z.y + 0.6 * z.z);
+        share *= 0.62;
+        l *= 0.41;
+    }
+    let f = sat(q * 1.05 + heap * 1.9 * smoothstep(0.0, 0.5, q) - 0.03);
     if (f <= 0.004) { discard; }
     let mu = dot(p, u.air.sun.xyz);
     let sun = sun_through(u.air, h, mu) * u.air.color.rgb * u.air.size.w * 0.30;
     let thick = clouds(normalize(p + u.air.sun.xyz * 0.003), u.look.x, u.cloud.w, u.c.back.w, 4);
     let silver = 1.0 + 1.6 * pow(sat(dot(d, u.air.sun.xyz)), 24.0) * (1.0 - f);
     let c = u.cloud.rgb * 0.62 * (sun * smoothstep(-0.08, 0.12, mu) * mix(1.0, 0.42, thick * select(1.0, 0.75, above)) * silver + daylight(mu) * 1.6);
-    let a = f * 0.93 * smoothstep(0.0, h * 0.4, abs(u.up.w - h));
+    // They give way to whoever comes through them.
+    let a = f * 0.92 * smoothstep(1500.0, 30000.0, t);
     let v = scatter(u.air, max(u.up.w, 0.5), u.up.xyz, d, max(air_span(u.air, u.up.w, u.up.xyz, d).x, 0.0), t, ign(i.pos.xy));
     var o: C;
     // The air behind the cloud is already in the picture.

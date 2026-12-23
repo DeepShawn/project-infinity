@@ -39,9 +39,9 @@ impl Quality {
 
 /// One scale of the world. A frame is a stack of them, the largest scale first; each is placed in
 /// its own unit of length, so no coordinate ever has to span more than a few powers of ten.
-pub enum Layer<'a> { Web(deep::WebView), Galaxy(deep::GalaxyView), Space(space::SpaceView<'a>), Land(land::LandView<'a>), Crystal(micro::CrystalView), Beads(micro::BeadView<'a>), Cloud(micro::CloudView), /** Rooms; `true` keeps what was drawn before as their sky. */ Room(chamber::Room<'a>, bool) }
+pub enum Layer<'a> { Web(deep::WebView), Galaxy(deep::GalaxyView), Isles(deep::IsleView<'a>), Space(space::SpaceView<'a>), Land(land::LandView<'a>), Crystal(micro::CrystalView), Beads(micro::BeadView<'a>), Cloud(micro::CloudView), /** Rooms; `true` keeps what was drawn before as their sky. */ Room(chamber::Room<'a>, bool) }
 pub struct Frame<'a> { pub layers: &'a [Layer<'a>], pub look: Look, /** Whether anything in the picture shows the picture. */ pub mirror: bool }
-enum Ready { Deep(deep::Ready), Space(space::Ready), Land(land::Ready), Micro(micro::Ready), Room }
+enum Ready { Deep(deep::Ready), Space(space::Ready, Option<deep::Ready>), Land(land::Ready), Micro(micro::Ready), Room }
 
 pub struct Renderer {
     pub gpu: Gpu, pub shared: gpu::Shared, pub text: text::Text, pub ui: Ui,
@@ -107,7 +107,8 @@ impl Renderer {
             ready.push(match l {
                 Layer::Web(v) => { let Some(r) = self.deep.prepare_web(g, s, v, used, samples) else { continue }; Ready::Deep(r) }
                 Layer::Galaxy(v) => { let Some(r) = self.deep.prepare_galaxy(g, s, v, used, samples) else { continue }; Ready::Deep(r) }
-                Layer::Space(v) => Ready::Space(self.space.prepare(g, s, v, used, part, samples, bend)),
+                Layer::Isles(v) => Ready::Deep(self.deep.prepare_isles(g, s, v, used, samples)),
+                Layer::Space(v) => { let stars = v.stars.as_ref().and_then(|q| self.deep.prepare_galaxy(g, s, q, used, samples)); Ready::Space(self.space.prepare(g, s, v, used, part, samples, bend), stars) }
                 Layer::Land(v) => Ready::Land(self.land.prepare(g, s, v, used, samples, air)),
                 Layer::Crystal(v) => Ready::Micro(self.micro.crystal(g, s, v, used, samples, q.detail)),
                 Layer::Beads(v) => Ready::Micro(self.micro.beads(g, s, v, used, samples)),
@@ -131,12 +132,12 @@ impl Renderer {
                 first = false;
                 p.set_viewport(0.0, 0.0, used.0 as f32, used.1 as f32, 0.0, 1.0);
                 p.set_scissor_rect(0, 0, used.0, used.1);
-                if i > 0 && let Ready::Space(r) = &ready[i - 1] && space::Space::needs_copy(r) { self.space.draw_lens(g, s, &self.targets, self.epoch, &mut p, r) }
+                if i > 0 && let Ready::Space(r, _) = &ready[i - 1] && space::Space::needs_copy(r) { self.space.draw_lens(g, s, &self.targets, self.epoch, &mut p, r) }
                 while i < ready.len() {
                     i += 1;
                     match &ready[i - 1] {
                         Ready::Deep(r) => self.deep.draw(s, &mut p, r, samples),
-                        Ready::Space(r) => { self.space.draw(s, &mut p, r); if space::Space::needs_copy(r) { lens = Some(r); break } }
+                        Ready::Space(r, stars) => { self.space.draw_sky(s, &mut p, r); if let Some(q) = stars { self.deep.draw_stars(&s.main, &mut p, q, samples) } self.space.draw(s, &mut p, r); if space::Space::needs_copy(r) { lens = Some(r); break } }
                         Ready::Land(r) => self.land.draw(s, &mut p, r),
                         Ready::Micro(r) => self.micro.draw(s, &mut p, r),
                         Ready::Room => self.chamber.draw(s, &mut p),

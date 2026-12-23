@@ -38,7 +38,7 @@ fn cover_ball(i: u32, a: In, reach: f32, least: f32) -> B {
     return o;
 }
 @vertex fn vs_planet(@builtin(vertex_index) i: u32, a: In) -> B { return cover_ball(i, a, 1.0 + 7.0 * a.look.w * step(1e-5, a.air.b), 1.3); }
-@vertex fn vs_star(@builtin(vertex_index) i: u32, a: In) -> B { return cover_ball(i, a, 7.0, 26.0); }
+@vertex fn vs_star(@builtin(vertex_index) i: u32, a: In) -> B { return cover_ball(i, a, 7.0, 0.16 * u.c.size.y); }
 
 /// Density of a ring at distance r, and its colour.
 fn ring_at(g: vec4<f32>, r: f32) -> vec4<f32> {
@@ -209,7 +209,9 @@ struct Out { @location(0) color: vec4<f32> };
     c += k * power * (1.0 - cover) * (0.34 * pow(far, -5.0) + 0.07 * pow(far, -2.2) * streak) * e;
     // Seen from far away it is a point with a halo of its own light.
     let q = near / px;
-    c += k * power * (0.9 * exp(-q * q * 0.35) + 0.05 / (1.0 + q * q * 0.12)) * smoothstep(0.05, 0.9, px) * smoothstep(26.0, 12.0, q);
+    let w = q / u.c.size.y * 600.0;
+    let glare = 0.22 / (1.0 + w * w * 0.10) + 0.035 / (1.0 + w * w * 0.006) * (0.55 + 0.9 * noise(vec3(cos(a) * 5.0, sin(a) * 5.0, 0.5 + i.look.z * 9.0)).x);
+    c += k * power * (1.6 * exp(-q * q * 0.30) + glare * smoothstep(0.155, 0.05, q / u.c.size.y)) * smoothstep(0.02, 0.5, px);
     var out: Out;
     out.color = vec4(c * u.c.eye.w, cover * u.c.eye.w * step(px, 0.9));
     if (lum(c) < 1e-4 && cover <= 0.0) { discard; }
@@ -280,16 +282,18 @@ struct L { @builtin(position) pos: vec4<f32>, @location(0) s: f32, @location(1) 
 @fragment fn fs_line(i: L) -> Out { var o: Out; let k = sat((1.0 - abs(i.s)) * 2.2) * i.color.a * u.c.eye.w; o.color = vec4(i.color.rgb * k, 0.0); return o; }
 
 // ---- dust ----
-@vertex fn vs_dust(@builtin(vertex_index) i: u32, @location(0) p: vec3<f32>, @location(1) tint: vec4<f32>) -> L {
-    let c = corner(i);
-    var o: L;
+struct D { @builtin(position) pos: vec4<f32>, @location(0) q: vec2<f32>, @location(1) @interpolate(flat) color: vec3<f32> };
+@vertex fn vs_dust(@builtin(vertex_index) i: u32, @location(0) p: vec3<f32>, @location(1) tint: vec4<f32>) -> D {
+    var o: D;
     let q = project(u.c, p);
-    o.pos = vec4(q.xy + c / u.c.size.xy * u.extra.z * q.w, q.z, q.w);
-    o.s = f32(i);
-    o.color = vec4(tint.rgb * tint.rgb * tint.a, 0.0);
+    // Bright ones are a little larger, as they are to the eye.
+    let r = u.extra.z * (0.75 + 0.75 * tint.a);
+    o.q = corner(i);
+    o.pos = vec4(q.xy + o.q * r / u.c.size.xy * q.w, q.z, q.w);
+    o.color = tint.rgb * tint.rgb * (tint.a * (1.6 + 5.0 * tint.a) * u.c.eye.w);
     return o;
 }
-@fragment fn fs_dust(i: L) -> Out { var o: Out; o.color = vec4(i.color.rgb * u.c.eye.w, 0.0); return o; }
+@fragment fn fs_dust(i: D) -> Out { var o: Out; let d = dot(i.q, i.q); if (d > 1.0) { discard; } o.color = vec4(i.color * sq(1.0 - d), 0.0); return o; }
 
 // ---- the painted sky ----
 struct S { @builtin(position) pos: vec4<f32>, @location(0) q: vec2<f32> };

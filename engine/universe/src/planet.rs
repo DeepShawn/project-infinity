@@ -35,8 +35,8 @@ pub struct Site { pub dir: V3, pub radius: f64, pub height: f64 }
 pub struct Land {
     pub seed: u64, pub name: String, pub climate: Climate,
     pub radius: f64, pub temp: f64, pub wet: f64, pub air: Air,
-    /// Height of mountains, metres.
-    pub relief: f64,
+    /// Height of mountains and of hills, metres.
+    pub relief: f64, pub hills: f64,
     /// Position along the fourth axis.
     pub w: f64,
     /// Colours of plants and of bare ground, linear RGB.
@@ -134,7 +134,7 @@ impl Land {
             Climate::Steam => (hsv(r.range(0.09, 0.13), 0.4, 0.62), hsv(0.08, 0.35, 0.4)),
             Climate::Gas => { let h = r.range(0.02, 0.7); (hsv(h, r.range(0.2, 0.5), 0.85), hsv(h + r.range(-0.07, 0.07), r.range(0.3, 0.65), 0.55)) }
         };
-        let mut l = Land { seed: sd, name, climate, radius, temp, wet, air, relief, w: r.range(-50.0, 50.0), plant, soil, stone, shift: 0.0, sites: vec![] };
+        let mut l = Land { seed: sd, name, climate, radius, temp, wet, air, relief, hills: relief * Rng::new(sd ^ 0x4111).range(0.014, 0.055), w: r.range(-50.0, 50.0), plant, soil, stone, shift: 0.0, sites: vec![] };
         if climate != Climate::Gas { l.flood() }
         l
     }
@@ -157,7 +157,13 @@ impl Land {
     }
     /// Height in metres above the sea (or above the datum of dry worlds) in direction `d`.
     /// `finest` is the shortest wavelength of interest, in metres.
-    pub fn height(&self, d: V3, finest: f64) -> f64 {
+    pub fn height(&self, d: V3, finest: f64) -> f64 { self.shape(d, finest).0 }
+    /// Height of what one would stand on or swim in.
+    pub fn surface(&self, d: V3, finest: f64) -> f64 { let (h, w) = self.shape(d, finest); h.max(w) }
+    /// Height of the ground, and that to which water (or lava) would fill it.
+    pub fn shape(&self, d: V3, finest: f64) -> (f64, f64) {
+        let sea = if self.has_sea() { 0.0 } else { -1.0e4 };
+        let mut level = f64::MIN;
         let c = self.plates(d) + self.shift;
         let r = self.relief;
         let s = self.seed;
@@ -187,6 +193,24 @@ impl Land {
         }
         let rough = lerp(0.035, 0.10, up) * if c < 0.0 { 0.6 } else { 1.0 };
         let mut h = r * (base + 0.78 * up * ridge + rough * fine);
+        // Hills and the valleys between them, a few kilometres across: what one sees when standing.
+        let side = self.radius / 5200.0;
+        if most > side && c > -0.05 {
+            let k = smoothstep(-0.35, 0.45, noise::noise3(s ^ 60, d * 37.0)) * smoothstep(-0.05, 0.03, c) * smoothstep(side, 3.0 * side, most);
+            if k > 0.0 {
+                let bend = v3(noise::noise3(s ^ 61, d * side * 0.41), noise::noise3(s ^ 62, d * side * 0.41), noise::noise3(s ^ 63, d * side * 0.41)) * (0.55 / side);
+                let q = d + bend;
+                let (mut f, mut a, mut sum, mut last) = (side, 1.0, 0.0, 1.0);
+                for i in 0..6 { if f > most { break } let n = 1.0 - noise::noise3(s ^ (64 + i), q * f).abs() * 1.7; let n = n * n.abs(); sum += a * n * last; last = clamp01(0.35 + n); a *= 0.44; f *= 2.1; }
+                let tall = self.hills * (0.35 + 1.1 * smoothstep(-0.1, 0.6, noise::noise3(s ^ 70, d * 90.0)));
+                // Rivers have cut their beds where a slow field changes its sign; the valley floor is
+                // flat, and full up to a level that follows the wider lie of the land.
+                let v = noise::noise3(s ^ 71, q * (side * 0.23)).abs();
+                let bed = k * tall * (1.0 - smoothstep(0.0, 0.16, v));
+                if self.has_sea() && self.wet > 0.15 { level = h - 0.43 * k * tall - 40.0 * (1.0 - smoothstep(0.1, 0.35, k)) }
+                h += k * tall * sum * smoothstep(0.02, 0.30, v) - 0.55 * bed;
+            }
+        }
         if self.air.dense < 0.3 && !self.has_sea() { h += self.craters(d, most) }
         if self.climate == Climate::Ice { let k = noise::noise3(s ^ 77, d * 9.0 + V3::splat(noise::noise3(s ^ 78, d * 4.0))).abs(); h -= r * 0.09 * (1.0 - smoothstep(0.0, 0.045, k)) }
         if self.climate == Climate::Desert && most > 3000.0 {
@@ -197,9 +221,9 @@ impl Land {
         }
         for t in &self.sites {
             let x = (d - t.dir).len() * self.radius / t.radius;
-            if x < 3.0 { h = lerp(t.height, h, smoothstep(1.0, 3.0, x)) }
+            if x < 3.0 { h = lerp(t.height, h, smoothstep(1.0, 3.0, x)); level = level.min(t.height - 3.0) }
         }
-        h
+        (h, level.max(sea))
     }
     fn craters(&self, d: V3, most: f64) -> f64 {
         let mut h = 0.0;
@@ -261,34 +285,33 @@ impl Land {
         let step = self.radius * id.span() / GRID as f64;
         let finest = 1.6 * step;
         let center = id.dir(0.5, 0.5) * self.radius;
-        let sea = self.has_sea();
         // One extra ring of samples gives normals that agree with the neighbours.
         let e = n + 2;
         let mut p = vec![V3::ZERO; e * e];
-        let mut hs = vec![0.0; e * e];
+        let mut hs = vec![(0.0, 0.0); e * e];
         for y in 0..e { for x in 0..e {
             let d = id.dir((x as f64 - 1.0) / GRID as f64, (y as f64 - 1.0) / GRID as f64);
-            let h = self.height(d, finest);
-            hs[y * e + x] = h;
+            let (h, w) = self.shape(d, finest);
+            hs[y * e + x] = (h, w);
             p[y * e + x] = d * (self.radius + h);
         } }
         let mut verts = Vec::with_capacity(VERTS);
         let (mut lo, mut hi, mut reach) = (f64::MAX, f64::MIN, 0.0f64);
         for y in 0..n { for x in 0..n {
             let i = (y + 1) * e + x + 1;
-            let h = hs[i];
+            let (h, w) = hs[i];
             let up = p[i].norm();
             let nr = (p[i + 1] - p[i - 1]).cross(p[i + e] - p[i - e]).norm();
             let nr = if nr.dot(up) < 0.0 { -nr } else { nr };
             let steep = 1.0 - nr.dot(up);
             let c = self.color(up, h, steep * 2.2);
-            let under = sea && h < 0.0;
-            let q = if under { up * self.radius } else { p[i] } - center;
+            let under = h < w;
+            let q = if under { up * (self.radius + w) } else { p[i] } - center;
             reach = reach.max(q.len());
             lo = lo.min(h);
             hi = hi.max(h);
             let b = |v: f64| (v * 127.0) as i8;
-            verts.push(Vert { pos: q.f32(), deep: if sea { -h as f32 } else { -1e4 }, nrm: [b(nr.x), b(nr.y), b(nr.z), 0], col: c.map(|v| (m::pow(v, 1.0 / 2.2) * 255.0) as u8) });
+            verts.push(Vert { pos: q.f32(), deep: (w - h) as f32, nrm: [b(nr.x), b(nr.y), b(nr.z), 0], col: c.map(|v| (m::pow(v, 1.0 / 2.2) * 255.0) as u8) });
         } }
         let drop = 0.035 * self.radius * id.span() + 2.0 * step;
         for side in 0..4 { for k in 0..n {
@@ -324,20 +347,26 @@ impl Land {
     pub fn spot(&self, sd: u64) -> V3 {
         let mut r = Rng::new(seed(self.seed ^ 0x5b07, sd));
         let mut best = (f64::MIN, V3::Y);
-        for _ in 0..60 {
+        for _ in 0..90 {
             let d = r.unit3();
             let h = self.height(d, 4000.0);
             let e = d.any_perp() * 0.002;
             let steep = (self.height((d + e).norm(), 4000.0) - h).abs() / (0.002 * self.radius);
-            let (t, _) = self.weather(d, h);
-            let score = -(d.y.abs() * 1.5) - steep * 30.0 - if self.has_sea() && h < 30.0 { 9.0 } else { 0.0 } - (t - 290.0).abs() / 90.0 - if h > 0.35 * self.relief { 1.0 } else { 0.0 };
+            let (t, wet) = self.weather(d, h);
+            let score = if self.climate == Climate::Garden { 1.8 * smoothstep(0.25, 0.6, wet) } else { 0.0 } - d.y.abs() * 1.5 - steep * 30.0 - if h < self.shape(d, 400.0).1 + 25.0 { 9.0 } else { 0.0 } - (t - 290.0).abs() / 90.0 - if h > 0.35 * self.relief { 1.0 } else { 0.0 };
+            if score <= best.0 - 1.6 { continue }
+            // Better still with something to look at: heights or a coast not too far away.
+            let (e1, e2) = (d.any_perp(), d.any_perp().cross(d));
+            let (mut lo, mut hi) = (h, h);
+            for i in 0..14 { let (s, c) = m::sincos(m::TAU * i as f64 / 14.0); let far = if i % 2 == 0 { 4500.0 } else { 14_000.0 } / self.radius; let q = self.height((d + e1 * (c * far) + e2 * (s * far)).norm(), 900.0); lo = lo.min(q); hi = hi.max(q) }
+            let score = score + 1.6 * smoothstep(60.0, 900.0, hi - h) + if self.has_sea() && lo < 0.0 { 0.7 } else { 0.0 };
             if score > best.0 { best = (score, d) }
         }
         best.1
     }
     /// Levels the ground around a spot and remembers it. Returns the height of the platform.
     pub fn level(&mut self, dir: V3, radius: f64) -> f64 {
-        let h = self.height(dir, 2.0).max(if self.has_sea() { 3.0 } else { f64::MIN });
+        let h = self.shape(dir, 2.0); let h = h.0.max(h.1 + 3.0);
         self.sites.push(Site { dir, radius, height: h });
         h
     }

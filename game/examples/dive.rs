@@ -1,0 +1,73 @@
+//! Pictures of the ring of scales: `dive OUT w h seed 'lg [yaw pitch [years]]' …`, one PNG each.
+//! `lg` is the power of ten of the distance in metres; the place is the cradle of the seed.
+use inf_core::Quat;
+use inf_game::{app::work, explore::{self, Explorer, ground::Feet, path::Path, view::Canvas}};
+use inf_renderer::{Frame, Gpu, Layer, Quality, Renderer};
+
+fn main() {
+    let a: Vec<String> = std::env::args().collect();
+    let (w, h): (u32, u32) = (a[2].parse().unwrap(), a[3].parse().unwrap());
+    let seed: u64 = a[4].parse().unwrap();
+    let tier: usize = std::env::var("TIER").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
+    let g = pollster::block_on(Gpu::headless(w, h)).unwrap();
+    let font = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../assets/fonts/infinity.otf")).unwrap();
+    let mut r = Renderer::new(g, &font, [Quality::LOW, Quality::NORMAL, Quality::ULTRA, Quality::EXTREME][tier]).unwrap();
+    let ty = if h > w { 0.62 } else { 0.42 };
+    let tan = [ty * w as f64 / h as f64, ty];
+    let tex = r.gpu.canvas();
+    let v = tex.create_view(&Default::default());
+    let mut c = Canvas::new();
+    let ring: u32 = std::env::var("RING").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let (sd, rules) = explore::path::universe(seed, ring, None);
+    let home = explore::cradle(sd, &rules);
+    println!("{home:?}");
+    let mut next = 0;
+    for (n, s) in a[5..].iter().enumerate() {
+        let f: Vec<f64> = s.split_whitespace().map(|v| v.parse().unwrap()).collect();
+        let mut x = Explorer::new(seed, None);
+        x.here = explore::Place::new(seed, None, Path { ring, ..home.clone() });
+        let lat = f[0] < 9.0;
+        let goal = x.frame(&Path { spot: None, body: home.body.filter(|_| f[0] < 9.6), star: home.star.filter(|_| f[0] < 14.5), ..home.clone() }, tan[0].min(tan[1]));
+        if let Some(q) = goal.rot { x.rot = q }
+        if f[0] < -0.4 { x.rot = explore::facing(explore::diagonal(), inf_core::V3::Y) }
+        x.lg = f[0];
+        if let Some(y) = f.get(3) { x.years = *y }
+        if lat && let (Some(l), Some(dir)) = (&x.here.land, home.spot) && f[0] < (l.radius * 0.8).log10() && f[0] > -1.0 { let mut t = Feet { dir, fwd: dir.any_perp(), pitch: 0.0, ground: 0.0 }; t.turn(f.get(1).copied().unwrap_or(0.0)); t.pitch = f.get(2).copied().unwrap_or(0.0); t.ground = explore::level(l, dir, 1.0); x.feet = Some(t) }
+        else { x.rot = Quat::axis_angle(inf_core::V3::Y, f.get(1).copied().unwrap_or(0.0)) * Quat::axis_angle(x.axes()[0], f.get(2).copied().unwrap_or(0.0)) * x.rot }
+        // Pitch 9: along the disc of the galaxy, `yaw` away from its centre.
+        if f.get(2) == Some(&9.0) && let Some(g) = &x.here.galaxy {
+            let to = inf_renderer::deep::in_disc(g, x.here.star(x.age) * -1.0).norm();
+            let side = g.tilt.cross(to).norm();
+            let (s, c) = f[1].sin_cos();
+            x.rot = explore::facing((to * c + side * s) * -1.0, g.tilt);
+        }
+        if f.get(3).is_none() && let Some(dir) = home.spot { x.years = x.morning(dir) }
+        let t0 = std::time::Instant::now();
+        let mut jobs = std::collections::VecDeque::new();
+        // Until everything has arrived that was asked for.
+        for i in 0..400 {
+            x.pace = 0.0;
+            let lg = x.lg;
+            x.step(1.0 / 30.0, &Default::default());
+            x.lg = lg;
+            c.tend(&mut x, &mut r, tier, tan, &mut |t| { next += 1; jobs.push_back((next, t)); next });
+            if jobs.is_empty() && i > 30 { break }
+            let list: Vec<_> = jobs.drain(..).collect();
+            let done: Vec<_> = std::thread::scope(|s| { let hs: Vec<_> = list.iter().map(|(id, t)| s.spawn(move || (*id, work::run(t)))).collect(); hs.into_iter().map(|h| h.join().unwrap()).collect() });
+            for (id, mut d) in done { c.done(&mut x, &mut r, id, &mut d); }
+        }
+        let t1 = std::time::Instant::now();
+        r.ui.begin(w as f32, h as f32, 1.0);
+        let (layers, look) = c.layers(&x, &r, tier, tan, 40.0);
+        let names: Vec<_> = layers.iter().map(|l| match l { Layer::Web(v) => format!("web {:.2}", v.fade), Layer::Galaxy(v) => format!("galaxy {:.2}", v.fade), Layer::Isles(v) => format!("isles {:.2}", v.fade), Layer::Space(v) => format!("space sky {:.2} balls {} lines {} specks {}", v.sky, v.balls.len(), v.lines.len(), v.specks.len()), Layer::Land(v) => format!("land {:.2} tiles {}", v.fade, v.tiles.len()), Layer::Crystal(v) => format!("crystal {:.2}/{:.2}", v.fade, v.solid), Layer::Beads(v) => format!("beads {:.2} n {}", v.fade, v.beads.len()), Layer::Cloud(v) => format!("cloud {:.2}", v.fade), Layer::Room(..) => "room".into() }).collect();
+        let list = layers.len();
+        let k = std::time::Instant::now();
+        r.render_to(&Frame { layers: &layers, look, mirror: false }, &v);
+        let px = r.gpu.read(&tex);
+        println!("{n:2} lg {:6.2} {} layers {list} {names:?} tiles {} ready {:?} compose {:?} draw {:?}", x.lg, x.stage().name(), r.land.count(), t1 - t0, k - t1, k.elapsed());
+        let mut e = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(format!("{}/{n:02}.png", a[1])).unwrap()), w, h);
+        e.set_color(png::ColorType::Rgba);
+        e.set_depth(png::BitDepth::Eight);
+        e.write_header().unwrap().write_image_data(&px).unwrap();
+    }
+}

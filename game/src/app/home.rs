@@ -10,7 +10,7 @@ impl Home { pub fn new(seed: u64) -> Home { Home { seed, asked: false, ready: fa
 impl Screen for Home {
     fn name(&self) -> &'static str { "home" }
     fn back(&mut self, cx: &mut Cx, _: &super::Reply) { self.heard = false; self.visit = cx.host.load("visit") }
-    fn done(&mut self, cx: &mut Cx, _: u64, d: &mut Done) -> bool { let Done::Web(w) = d else { return false }; cx.r.deep.add_web(&cx.r.gpu, 1, w); self.ready = true; self.t = 0.0; cx.gov.reset(); true }
+    fn done(&mut self, cx: &mut Cx, _: u64, d: &mut Done) -> bool { let Done::Web(w) = d else { return false }; cx.r.deep.add_web(&cx.r.gpu, self.seed, w); self.ready = true; self.t = 0.0; cx.gov.reset(); true }
     fn frame(&mut self, cx: &mut Cx) -> Go {
         if !self.asked { self.asked = true; self.visit = cx.host.load("visit"); let (g, n) = [(32, 24_000), (64, 60_000), (64, 110_000), (64, 220_000)][cx.gov.tier]; cx.submit(Task::Web { seed: self.seed, grid: g, count: n }); }
         if !self.heard { self.heard = true; cx.sound.push(Cmd::Pad { root: 41.2, scale: 4, bright: 0.45, gain: 0.55 }); cx.sound.push(Cmd::Space(1.0)); cx.sound.push(Cmd::Choir(vec![])); cx.sound.push(Cmd::Dive { at: 0.0, gain: 0.0 }) }
@@ -58,7 +58,7 @@ impl Screen for Home {
         let cam = Camera { eye: back * far + v3(0.0, -0.06, 0.0), axes: [right, back.cross(right), back], tan, time: cx.time as f32 };
         let grow = 0.02 + 0.98 * m::pow((self.t as f64 / 9.0).min(1.0), 1.3);
         let look = Look { tan: tan.map(|v| v as f32), time: cx.time as f32, ..Look::default() };
-        if ready { cx.show(&[Layer::Web(WebView { key: 1, cam, fade: smooth(t / 1.5), growth: grow as f32, hue: 0.0, bright: 1.0, glass: true })], look, false) } else { cx.show(&[], look, false) }
+        if ready { cx.show(&[Layer::Web(WebView { key: self.seed, cam, fade: smooth(t / 1.5), growth: grow as f32, hue: 0.0, bright: 1.0, glass: true })], look, false) } else { cx.show(&[], look, false) }
         go
     }
 }

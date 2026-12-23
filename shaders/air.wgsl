@@ -51,7 +51,9 @@ fn scatter(a: Air, h0: f32, up: vec3<f32>, d: vec3<f32>, t0: f32, t1: f32, jitte
         let more = a.sun.w * smoothstep(-0.25, 0.4, c);
         o.light += k * v * (s * (a.beta.rgb * ray + a.beta.w * mie) + more * a.beta.rgb * 0.08);
     }
-    o.light *= a.color.rgb * a.size.w;
+    // Photographs from orbit are taken with the blue veil filtered out: straight down the ground wins.
+    let low = (r0 * mu + t1) / sqrt(max(r0 * r0 + 2.0 * r0 * mu * t1 + t1 * t1, 1e-12));
+    o.light *= a.color.rgb * a.size.w * mix(1.0, 0.36, smoothstep(0.1, 0.9, -low));
     o.left = exp(-depth * (a.beta.rgb + a.beta.w));
     return o;
 }
@@ -81,5 +83,8 @@ fn clouds(d: vec3<f32>, seed: f32, amount: f32, time: f32, oct: i32) -> f32 {
     // Wind blows along circles of latitude, so clouds are stretched that way.
     let k = fbm(vec3(q.x, q.y * 1.9, q.z) + w * 1.5 + vec3(0.0, time * 0.003, 0.0), oct);
     let belt = 0.06 * cos(d.y * 11.0);
-    return smoothstep(0.66 - 0.42 * amount - belt, 0.86 - 0.32 * amount - belt, k * 1.06);
+    let c = smoothstep(0.66 - 0.42 * amount - belt, 0.86 - 0.32 * amount - belt, k * 1.06);
+    // Weather comes in fields with clear sky between them.
+    let b = noise(q * 5.3 + w * 4.0 + 7.0);
+    return c * smoothstep(0.20 + 0.15 * (1.0 - amount), 0.62, b.x * 0.65 + b.y * 0.35);
 }

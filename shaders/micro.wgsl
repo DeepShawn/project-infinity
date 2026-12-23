@@ -2,7 +2,7 @@
 // atoms, the clouds of their electrons, and the nucleus.
 struct U {
     c: Cam,
-    a: vec4<f32>,  // crystal: turn per level, most levels, glow, steps. balls: fog. orbital: n, l, m, cosine or sine
+    a: vec4<f32>,  // crystal: turn per level, most levels, glow, steps; b.x: how solid the space around it is. balls: fog. orbital: n, l, m, cosine or sine
     b: vec4<f32>,  // orbital: the second state
     n: vec4<f32>,  // orbital: radial and angular norms of both states
     k: vec4<f32>,  // orbital: amplitude of each state, phase between them, charge
@@ -58,7 +58,7 @@ fn sponge(p: vec3<f32>, most: i32) -> vec2<f32> {
     // Start at the ball that contains everything nearby.
     let h = hit_sphere(e + 0.9, d, 3.6);
     var o: Out;
-    if (h.y < 0.0 || h.x > h.y) { o.color = vec4(backdrop(d) * u.c.eye.w, 6.0e4); return o; }
+    if (h.y < 0.0 || h.x > h.y) { o.color = vec4(backdrop(d) * u.b.x, u.b.x) * u.c.eye.w; return o; }
     t = max(h.x, 0.0) + ign(i.pos.xy) * 0.002;
     var r = vec2(1.0);
     var hit = false;
@@ -72,7 +72,7 @@ fn sponge(p: vec3<f32>, most: i32) -> vec2<f32> {
         if (r.x < px * t * 0.8) { hit = true; break; }
         t += r.x * 0.86;
     }
-    var c = backdrop(d);
+    var c = backdrop(d) * u.b.x;
     if (hit) {
         let p = e + d * t;
         let q = max(px * t, 1e-5) * 1.2;
@@ -96,9 +96,10 @@ fn sponge(p: vec3<f32>, most: i32) -> vec2<f32> {
         c = base * (nl * sh * 1.35 + ao * ao * (0.16 + 0.12 * n.y)) + backdrop(rf) * (0.8 + 5.0 * fr) * ao + vec3(1.0, 0.95, 0.85) * pow(sat(dot(rf, l)), 48.0) * sh * 0.45;
         // Light seeps out of the deepest corners.
         c += u.y.rgb * u.a.z * (1.0 - ao) * (1.0 - ao) * 0.55 + u.y.rgb * g * u.a.z * 0.10;
-        c = mix(c, backdrop(d), 1.0 - exp(-t * 0.22));
+        c = mix(c, backdrop(d), 1.0 - exp(-t * 0.22 * u.b.x));
     } else { c += u.y.rgb * u.a.z * used / f32(steps) * 0.10; }
-    o.color = vec4(c * u.c.eye.w, select(6.0e4, t, hit));
+    // Coverage: around the crystal one sees what lies behind it, until it is all there is.
+    o.color = vec4(c, select(u.b.x, 1.0, hit)) * u.c.eye.w;
     return o;
 }
 
@@ -128,8 +129,13 @@ struct Deep { @location(0) color: vec4<f32>, @builtin(frag_depth) depth: f32 };
     let l = u.z.xyz;
     let fr = pow(1.0 - sat(-dot(n, d)), 3.0);
     let nl = max(dot(n, l), 0.0);
-    var c = i.color.rgb * (0.10 + 0.95 * nl + 0.25 * (n.y * 0.5 + 0.5)) + vec3(1.0) * pow(sat(dot(reflect(d, n), l)), 60.0) * 0.7 + backdrop(reflect(d, n)) * (0.6 + 3.0 * fr);
-    c += i.color.rgb * i.color.a * (0.35 + 1.6 * fr);
+    let rim = pow(1.0 - sat(-dot(n, d)), 2.2);
+    let shine = pow(sat(dot(reflect(d, n), l)), 70.0);
+    // A shell of light around a dark heart.
+    var c = i.color.rgb * i.color.rgb * (0.05 + 0.62 * nl * nl + 0.10 * (n.y * 0.5 + 0.5)) + i.color.rgb * rim * 0.42 + backdrop(reflect(d, n)) * (0.5 + 2.0 * fr) + vec3(1.0, 0.96, 0.9) * shine * 0.55;
+    c += i.color.rgb * max(i.color.a, 0.0) * (0.10 + 1.1 * rim);
+    // The one that holds a universe is glass, and dark inside.
+    if (i.color.a < 0.0) { c = vec3(0.30, 0.42, 0.80) * rim * rim * 0.22 + vec3(1.0) * shine * 0.5 + backdrop(d) * 0.15; }
     c = mix(c, backdrop(d), 1.0 - exp(-h.x * u.a.x));
     var o: Deep;
     o.color = vec4(c * u.c.eye.w, h.x);

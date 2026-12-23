@@ -28,10 +28,10 @@ fn main() {
     let sys = (sd..).map(|s| System::new(s, &rules)).find(|s| !matches!(view, "planet" | "ground" | "orbit") || s.garden().is_some()).unwrap();
     match view {
         "web" => { let wb = web::grow(sd, 64, 90_000); r.deep.add_web(&r.gpu, 1, &wb); let cam = camera(v3(0.6, 0.7, 3.4), V3::ZERO, V3::Y, tan); shoot(&mut r, &[Layer::Web(WebView { key: 1, cam, fade: 1.0, growth: 1.0, hue: 0.0, bright: 1.0, glass: true })], look) }
-        "galaxy" => { let cam = camera(gal.tilt * 1.6 + gal.tilt.any_perp() * 2.0, V3::ZERO, gal.tilt, tan); shoot(&mut r, &[Layer::Galaxy(GalaxyView { key: 1, cam, fade: 1.0, time: 3.0, bright: 1.0 })], look) }
+        "galaxy" => { let cam = camera(gal.tilt * 1.6 + gal.tilt.any_perp() * 2.0, V3::ZERO, gal.tilt, tan); shoot(&mut r, &[Layer::Galaxy(GalaxyView { key: 1, cam, fade: 1.0, time: 3.0, bright: 1.0, key_light: false, stars: 1.0 })], look) }
         "system" | "planet" | "hole" | "star" | "ground" | "orbit" => {
             let star = in_disc(&gal, gal.place(&gal.system(3).0, 3.0));
-            for _ in 0..6 { r.space.paint_sky(&r.gpu, &mut r.shared, &mut r.deep, 1, 1, star, 3.0, 1.0, 512); }
+            for _ in 0..6 { r.space.paint_sky(&r.gpu, &mut r.shared, &mut r.deep, 1, 1, star, 3.0, 0.3, 512); }
             let i = sys.garden().unwrap_or(0);
             let p = &sys.planets[i];
             let mut land = p.land.clone();
@@ -62,7 +62,7 @@ fn main() {
                 _ => { let s = (sun.pos - me.pos).norm(); let d = (s + s.cross(V3::Y).norm() * 1.1 + V3::Y * 0.3).norm(); camera(me.pos + d * (me.radius * 4.2), me.pos, V3::Y, tan) }
             };
             if view == "planet" || view == "ground" || view == "orbit" { lines.clear() }
-            let sv = SpaceView { cam, fade: 1.0, near: 1e-6, far: 100.0, balls: &balls, suns: [Some(sun), None], hole, lines: &lines, specks: &[], speck_size: 1.0, sky: 1.0, sky_turn: Quat::ID, living: None };
+            let sv = SpaceView { cam, fade: 1.0, near: 1e-6, far: 100.0, balls: &balls, suns: [Some(sun), None], hole, lines: &lines, specks: &[], speck_size: 1.0, sky: 1.0, sky_turn: Quat::ID, living: None, stars: None };
             if view == "ground" || view == "orbit" {
                 let spot = land.spot(3);
                 let alt = if view == "orbit" { 9.0e5 } else { 60.0 };
@@ -92,7 +92,7 @@ fn main() {
                 shoot(&mut r, &[Layer::Land(lv)], look);
             } else { shoot(&mut r, &[Layer::Space(sv)], look) }
         }
-        "crystal" => { let cam = camera(v3(0.9, 0.7, 1.3), v3(-0.35, -0.35, -0.35), V3::Y, tan); shoot(&mut r, &[Layer::Crystal(CrystalView { cam, fade: 1.0, turn: 0.35, glow: 1.0, tone })], look) }
+        "crystal" => { let cam = camera(v3(0.9, 0.7, 1.3), v3(-0.35, -0.35, -0.35), V3::Y, tan); shoot(&mut r, &[Layer::Crystal(CrystalView { cam, fade: 1.0, turn: 0.35, glow: 1.0, tone, solid: 1.0 })], look) }
         "orbital" => { let o = Orbital::new(4, 2, 1); let cam = camera(v3(0.5, 0.35, 1.0) * (o.extent(1.0) * 2.4), V3::ZERO, V3::Y, tan); shoot(&mut r, &[Layer::Cloud(CloudView { cam, fade: 1.0, a: o, b: Some(Orbital::new(3, 1, 0)), mix: 0.3, phase: 1.0, charge: 1.0, tone: Tone { x: [0.35, 0.55, 1.0], y: [1.0, 0.62, 0.28], light: V3::Y }, back: true })], look) }
         "atoms" => { let mut beads = vec![]; for x in -5..6 { for y in -5..6 { for z in -5..6 { let odd = (x + y + z) & 1 == 0; beads.push(Bead { pos: v3(x as f64, y as f64, z as f64), radius: if odd { 0.42 } else { 0.28 }, color: if odd { [0.85, 0.75, 0.6, 0.05] } else { [0.95, 0.45, 0.15, 0.4] } }) } } } let cam = camera(v3(3.2, 6.4, 9.0), V3::ZERO, V3::Y, tan); shoot(&mut r, &[Layer::Beads(BeadView { cam, fade: 1.0, beads: &beads, fog: 0.06, back: true, tone, near: 0.01 })], look) }
         _ => panic!("web galaxy system star planet orbit ground hole crystal orbital atoms"),

@@ -24,24 +24,29 @@ struct U { c: Cam, beta: [f32; 4], size: [f32; 4], sun: [f32; 4], color: [f32; 4
 static VERT: [VertexAttribute; 4] = vertex_attr_array![0 => Float32x3, 1 => Float32, 2 => Snorm8x4, 3 => Unorm8x4];
 static TILE: [VertexAttribute; 2] = vertex_attr_array![4 => Float32x4, 5 => Float32x4];
 
-struct Mesh { buf: Buffer, center: V3, used: u64 }
+struct Mesh { buf: Buffer, center: V3, used: std::cell::Cell<u64> }
 struct Pipes { land: RenderPipeline, sky: RenderPipeline, cloud: RenderPipeline, clear: RenderPipeline, samples: u32 }
 pub struct Land { module: Option<ShaderModule>, pipes: Option<Pipes>, index: Option<(Buffer, u32)>, tiles: HashMap<(u64, TileId), Mesh>, frame: u64, life: Option<(Texture, (u32, u32))> }
 pub struct Ready { off: u32, tiles: Vec<((u64, TileId), u32)>, cloud: bool, sky: bool }
 
 impl Land {
     pub fn new() -> Land { Land { module: None, pipes: None, index: None, tiles: HashMap::new(), frame: 0, life: None } }
-    pub fn has(&self, planet: u64, id: TileId) -> bool { self.tiles.contains_key(&(planet, id)) }
+    /// Whether a tile is loaded. Asking keeps it: pieces that wait for their neighbours, or that
+    /// have been split further, are needed as much as those that are drawn.
+    pub fn has(&self, planet: u64, id: TileId) -> bool { self.tiles.get(&(planet, id)).is_some_and(|t| { t.used.set(self.frame); true }) }
+    /// Starts a new round of asking.
+    pub fn begin(&mut self) { self.frame += 1 }
     pub fn count(&self) -> usize { self.tiles.len() }
     pub fn add(&mut self, g: &Gpu, planet: u64, t: &Tile) {
-        self.tiles.insert((planet, t.id), Mesh { buf: g.buffer("tile", bytemuck::cast_slice::<Vert, u8>(&t.verts), BufferUsages::VERTEX), center: t.center, used: self.frame });
+        self.tiles.insert((planet, t.id), Mesh { buf: g.buffer("tile", bytemuck::cast_slice::<Vert, u8>(&t.verts), BufferUsages::VERTEX), center: t.center, used: std::cell::Cell::new(self.frame) });
     }
     /// Forgets the tiles that were not needed for longest.
     pub fn trim(&mut self, keep: usize) {
         if self.tiles.len() <= keep { return }
-        let mut age: Vec<_> = self.tiles.iter().map(|(k, t)| (t.used, *k)).collect();
+        let mut age: Vec<_> = self.tiles.iter().map(|(k, t)| (t.used.get(), *k)).filter(|k| k.0 + 2 < self.frame).collect();
         age.sort_unstable();
-        for (_, k) in &age[..self.tiles.len() - keep] { self.tiles.remove(k); }
+        let many = (self.tiles.len() - keep).min(age.len());
+        for (_, k) in &age[..many] { self.tiles.remove(k); }
     }
     /// The map of living things: plants, lamps, fields and herds in the four channels.
     pub fn set_life(&mut self, g: &Gpu, s: &mut Shared, w: u32, h: u32, map: &[[u8; 4]]) {
@@ -61,7 +66,7 @@ impl Land {
         let f = Some(g.caps.hdr);
         self.index.get_or_insert_with(|| { let v = planet::indices(); (g.buffer("tile index", bytemuck::cast_slice(&v), BufferUsages::INDEX), v.len() as u32) });
         self.pipes = Some(Pipes {
-            land: Pipe { buffers: &b, format: f, samples, depth: Some((true, CompareFunction::Less)), ..Pipe::new("land", m, "vs", "fs_land") }.build(g, s),
+            land: Pipe { buffers: &b, format: f, samples, blend: Blend::Over, depth: Some((true, CompareFunction::Less)), ..Pipe::new("land", m, "vs", "fs_land") }.build(g, s),
             sky: Pipe { format: f, samples, depth: Some((false, le)), ..Pipe::new("land sky", m, "vs_full", "fs_sky") }.build(g, s),
             cloud: Pipe { format: f, samples, blend: Blend::Over, depth: Some((false, le)), ..Pipe::new("clouds", m, "vs_full", "fs_cloud") }.build(g, s),
             clear: Pipe { format: f, samples, blend: Blend::Hidden, depth: Some((true, CompareFunction::Always)), ..Pipe::new("clear", m, "vs_full", "fs_clear") }.build(g, s),
@@ -70,7 +75,6 @@ impl Land {
     }
     pub fn prepare(&mut self, g: &Gpu, s: &mut Shared, v: &LandView, size: (u32, u32), samples: u32, steps: u32) -> Ready {
         self.pipes(g, s, samples);
-        self.frame += 1;
         let r = v.cam.eye.len();
         let h = r - v.radius;
         let up = v.cam.eye / r;
@@ -88,7 +92,7 @@ impl Land {
         for id in v.tiles {
             let k = (v.planet, *id);
             let Some(m) = self.tiles.get_mut(&k) else { continue };
-            m.used = self.frame;
+            m.used.set(self.frame);
             let o = m.center - v.cam.eye;
             // The finest detail noise repeats every 8192 m.
             let b = |x: f64| x.rem_euclid(8192.0);

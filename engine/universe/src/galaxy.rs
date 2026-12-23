@@ -73,6 +73,31 @@ impl Galaxy {
         let speed = 1.1 / (a * a + 0.0036).sqrt();
         Mote { a: a as f32, h: up as f32, phase: r.range(0.0, m::TAU) as f32, speed: speed as f32, temp: 0.0, lum: 0.0, size: 0.0, squash: squash as f32 }
     }
+    /// Light gathered along `v` from the point `p`, both in the frame of the disc (y is its axis):
+    /// the smooth part of what the painted sky shows. Used to choose its exposure.
+    pub fn glow(&self, p: V3, v: V3) -> f64 {
+        let round = if self.form == Form::Elliptic { 1.0 } else { 0.0 };
+        let (mut t, mut sum) = (0.002, 0.0);
+        while t < 2.4 {
+            let dt = 0.005 + t * 0.12;
+            let q = p + v * (t + dt * 0.5);
+            let r = (q.x * q.x + q.z * q.z).sqrt();
+            let disc = m::exp(-r * 3.1) * m::exp(-q.y.abs() / (self.thick * 0.62 * (0.6 + r))) * 2.4 * (1.0 - round);
+            let core = v3(q.x, q.y * lerp(1.7, 1.1, round), q.z).len();
+            sum += (disc + self.bulge * m::exp(-core * lerp(13.0, 5.0, round)) * lerp(9.0, 3.5, round)) * dt;
+            t += dt;
+        }
+        sum
+    }
+    /// Factor that turns `glow` into brightness, as eyes would adapt to it: a dark sky with a band
+    /// in it, wherever one stands.
+    pub fn exposure(&self, p: V3) -> f64 {
+        let mut r = Rng::new(7);
+        let (mut mean, mut top) = (0.0, self.glow(p, -p.norm()));
+        for _ in 0..48 { let g = self.glow(p, r.unit3()); mean += g / 48.0; top = top.max(g); }
+        for i in 0..12 { let (s, c) = m::sincos(m::TAU * i as f64 / 12.0); top = top.max(self.glow(p, v3(c, 0.0, s))) }
+        (0.17 / mean).min(1.2 / top)
+    }
     /// Stars, gas and dust, in that order. Returns the motes and how many of each.
     pub fn motes(&self, stars: usize) -> (Vec<Mote>, [usize; 3]) {
         let mut r = Rng::new(self.seed ^ 0x307e);
@@ -138,6 +163,16 @@ mod tests {
         assert!(cor(&a, &b) > 0.5, "pattern persists: {}", cor(&a, &b));
         let moved = v[..n[0]].iter().filter(|s| (g.place(s, 0.0) - g.place(s, 9.0)).len() > 0.1 * s.a as f64).count();
         assert!(moved * 10 > n[0] * 9);
+    }
+    #[test] fn the_sky_from_inside_is_a_band() {
+        for sd in 0..40 {
+            let g = home(sd);
+            let p = v3(0.45, 0.0, 0.1);
+            let k = g.exposure(p);
+            let (centre, pole) = (g.glow(p, -p.norm()) * k, g.glow(p, V3::Y) * k);
+            assert!(centre <= 1.2001 && centre > 0.08, "{:?} {centre}", g.form);
+            if matches!(g.form, Form::Spiral | Form::Barred) { assert!(centre > pole * 6.0, "{sd}: {centre} {pole}") }
+        }
     }
     #[test] fn systems_are_charted_inside_the_disc_and_repeat() {
         for sd in 0..12 { let g = home(sd); for i in 0..20 { let (s, k) = g.system(i); assert_eq!(k, g.system(i).1); let p = g.place(&s, 3.0); assert!(p.len() < 1.05 && p.is_finite()) } }
