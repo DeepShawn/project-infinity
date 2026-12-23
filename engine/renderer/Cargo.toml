@@ -1,0 +1,29 @@
+[package]
+name = "inf-renderer"
+description = "One WGSL renderer for WebGPU, WebGL 2, Vulkan, DirectX 12 and Metal."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+inf-core.workspace = true
+inf-dimension.workspace = true
+inf-spacetime.workspace = true
+inf-physics.workspace = true
+inf-universe.workspace = true
+bytemuck.workspace = true
+log.workspace = true
+fontdue = { version = "0.9", default-features = false, features = ["hashbrown"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "webgl", "webgpu"] }
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "vulkan", "gles", "dx12", "metal"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+png = "0.18"
+pollster = "1"
+
+[lints]
+workspace = true

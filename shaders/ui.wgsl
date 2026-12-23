@@ -1,0 +1,73 @@
+struct U { size: vec2<f32>, pad: vec2<f32> };
+@group(0) @binding(0) var<uniform> u: U;
+struct In {
+    @location(0) pos: vec2<f32>, @location(1) ax: vec2<f32>, @location(2) ay: vec2<f32>,
+    @location(3) p: vec4<f32>, @location(4) uv: vec4<f32>, @location(5) c0: vec4<f32>, @location(6) c1: vec4<f32>, @location(7) clip: vec4<f32>,
+};
+struct V {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) q: vec2<f32>, @location(1) uv: vec2<f32>, @location(2) @interpolate(flat) half: vec2<f32>,
+    @location(3) @interpolate(flat) p: vec4<f32>, @location(4) @interpolate(flat) r: vec4<f32>,
+    @location(5) color: vec4<f32>, @location(6) @interpolate(flat) clip: vec4<f32>, @location(7) at: vec2<f32>,
+};
+@vertex fn vs(@builtin(vertex_index) i: u32, a: In) -> V {
+    let c = corner(i);
+    var o: V;
+    let half = vec2(length(a.ax), length(a.ay));
+    // Leave room for antialiasing and blur around everything except glyphs.
+    let grow = select(1.0 + a.p.z * 1.5, 0.0, a.p.w > 0.5 && a.p.w < 1.5);
+    let k = c * (1.0 + grow / max(half, vec2(0.01)));
+    let p = a.pos + a.ax * k.x + a.ay * k.y;
+    o.at = p;
+    o.pos = vec4(p.x / u.size.x * 2.0 - 1.0, 1.0 - p.y / u.size.y * 2.0, 0.0, 1.0);
+    o.q = half * k;
+    o.uv = mix(a.uv.xy, a.uv.zw, c * 0.5 + 0.5);
+    o.half = half;
+    o.p = a.p;
+    o.r = a.uv;
+    o.color = mix(a.c0, a.c1, c.y * 0.5 + 0.5);
+    o.clip = a.clip;
+    return o;
+}
+fn round_box(q: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
+    let k = min(r, min(b.x, b.y));
+    let d = abs(q) - b + k;
+    return min(max(d.x, d.y), 0.0) + length(max(d, vec2(0.0))) - k;
+}
+@fragment fn fs(i: V) -> @location(0) vec4<f32> {
+    // Sample first: control flow below depends on per-quad data.
+    let glyph = textureSampleLevel(t_life, s_clamp, i.uv, 0.0).r;
+    let shot = textureSampleLevel(t_screen, s_clamp, i.uv, 0.0).rgb;
+    var a = 0.0;
+    var c = i.color.rgb;
+    let kind = i.p.w;
+    if (kind < 0.5) {
+        let d = round_box(i.q, i.half, i.p.x);
+        if (i.p.y > 0.0) { a = sat(0.5 - (abs(d + i.p.y * 0.5) - i.p.y * 0.5)); }
+        else if (i.p.z > 0.0) { let t = sat(0.5 - d / (2.0 * i.p.z)); a = t * t * (3.0 - 2.0 * t); }
+        else { a = sat(0.5 - d); }
+    } else if (kind < 1.5) {
+        a = pow(glyph, 0.85);
+    } else if (kind < 2.5) {
+        // Undo the squash so that angles are those of the flat circle.
+        let q = vec2(i.q.x, i.q.y / max(i.r.z, 0.02));
+        let len = length(q);
+        var t = atan2(q.y, q.x) - i.p.z;
+        t = abs(t - TAU * round(t / TAU));
+        let over = max(t - i.r.x, 0.0) * len;
+        // Width in pixels shrinks where the ring runs away from us.
+        let g = length(vec2(q.x, q.y / max(i.r.z, 0.02)) / max(len, 0.001));
+        let d = length(vec2(abs(len - i.p.x) / g, over)) - i.p.y;
+        a = sat(0.5 - d);
+    } else if (kind < 3.5) {
+        a = sat(0.5 - round_box(i.q, i.half, i.p.x));
+        c = shot * i.color.rgb;
+    } else {
+        let d = length(i.q / i.half);
+        let k = sat(1.0 - d);
+        a = k * k * k;
+    }
+    let e = min(i.at - i.clip.xy, i.clip.zw - i.at);
+    a *= i.color.a * sat(min(e.x, e.y) + 0.5);
+    return vec4(c * a, a);
+}
