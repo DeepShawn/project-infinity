@@ -56,6 +56,8 @@ pub enum Go { Stay, Push(Box<dyn Screen>), Swap(Box<dyn Screen>), Pop(Reply) }
 pub trait Screen {
     fn name(&self) -> &'static str;
     fn frame(&mut self, cx: &mut Cx) -> Go;
+    /// What is going on, as JSON, for tests.
+    fn peek(&self) -> String { "{}".into() }
     /// Answers to questions, and files.
     fn event(&mut self, _cx: &mut Cx, _e: &Event) {}
     /// Work that was submitted is done. Returns whether it was meant for this screen.
@@ -159,6 +161,9 @@ impl App {
     }
     pub fn volume(&mut self) { self.sound.push(Cmd::Level(self.profile.sound, self.profile.music)) }
     fn remember(&mut self) { self.host.save("profile", Some(&self.profile.store())); self.dirty = false }
+    /// Where a control is on the screen: `name`, or `name:3` for one of a row.
+    pub fn spot(&self, name: &str) -> Option<[f32; 4]> { let (n, i) = name.split_once(':').map_or((name, None), |(n, i)| (n, i.parse().ok())); self.touch.find(i.map_or(touch::id(n), |i| touch::nth(touch::id(n), i))) }
+    pub fn peek(&self) -> String { self.stack.last().map_or("{}".into(), |s| s.peek()) }
     pub fn screen(&self) -> &'static str { self.stack.last().map_or("", |s| s.name()) }
     /// Opens what someone has shared.
     pub fn link(&mut self, code: &str) -> bool {

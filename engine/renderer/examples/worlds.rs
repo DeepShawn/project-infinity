@@ -51,7 +51,7 @@ fn main() {
                 let l = pl.map(|q| &q.land);
                 let f = |c: [f64; 3]| c.map(|v| v as f32);
                 balls.push(Ball { kind, pos: b.pos.xyz(), radius: b.radius, spin: pl.map_or(Quat::ID, |q| Quat::between(V3::Y, q.axis())), chart: 0, seed: (b.look % 997) as f32 / 997.0, tint: l.map_or([0.5; 3], |l| f(l.soil)), temp: b.temp as f32, power: 1.4, air: l.map_or([0.0; 3], |l| if b.kind == Gas { f(l.stone) } else { l.air.blue.map(|v| v * l.air.dense as f32) }), scale: l.map_or(0.0, |l| (l.air.scale / l.radius) as f32), cloud: l.map_or(0.0, |l| l.air.cloud), cloud_tint: [0.93, 0.95, 1.0], ring: pl.and_then(|q| q.ring).map_or([0.0; 4], |g| [(g.inner / b.radius) as f32, (g.outer / b.radius) as f32, g.hue, g.dense]) });
-                if pl.is_some() { let o = pl.unwrap(); let n = 160; for s in 0..n { let q = |k: i32| inf_physics::orbit::state(o.a, o.e, o.inc, o.node, o.arg, m::TAU * k as f64 / n as f64, 1.0).0; lines.push(Line { a: q(s), b: q(s + 1), width: 0.8, fade: 1.0, color: [0.8, 0.7, 0.5, 0.35] }) } }
+                if let Some(o) = pl { let n = 160; for s in 0..n { let q = |k: i32| inf_physics::orbit::state(o.a, o.e, o.inc, o.node, o.arg, m::TAU * k as f64 / n as f64, 1.0).0; lines.push(Line { a: q(s), b: q(s + 1), width: 0.8, fade: 1.0, color: [0.8, 0.7, 0.5, 0.35] }) } }
             }
             let sun = Sun { pos: bodies[0].pos.xyz(), color: [1.0, 0.94, 0.86], bright: 1.0 };
             let me = balls[garden];

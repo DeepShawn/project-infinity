@@ -1,0 +1,115 @@
+name: 构建与测试
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  engine:
+    name: 引擎测试（${{ matrix.name }}）
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: 数学 物理 维度 时空, args: "-p inf-core -p inf-physics -p inf-dimension -p inf-spacetime" }
+          - { name: 宇宙 渲染 声音, args: "-p inf-universe -p inf-renderer -p inf-audio" }
+          - { name: 关卡与玩法, args: "-p inf-game" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with: { shared-key: tests-${{ strategy.job-index }} }
+      - run: cargo test ${{ matrix.args }}
+
+  lint:
+    name: 静态检查
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev libudev-dev pkg-config
+      - run: rustup component add clippy && rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with: { shared-key: lint }
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy -p inf-web -p inf-worklet --target wasm32-unknown-unknown -- -D warnings
+
+  web:
+    name: 网页构建
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with: { shared-key: web }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: platforms/web/package-lock.json }
+      - run: tools/setup-web.sh | tee -a "$GITHUB_ENV"
+      - run: tools/build-web.sh
+      - run: npm ci --no-audit --no-fund
+        working-directory: platforms/web
+      - run: npm run build
+        working-directory: platforms/web
+      - uses: actions/upload-artifact@v4
+        with: { name: web, path: platforms/web/dist, if-no-files-found: error }
+
+  browser:
+    name: 浏览器测试（${{ matrix.browser }}）
+    needs: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: web, path: platforms/web/dist }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: platforms/web/package-lock.json }
+      - run: npm ci --no-audit --no-fund
+        working-directory: platforms/web
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+        working-directory: platforms/web
+      - run: npx playwright test --trace off
+        working-directory: platforms/web
+        env: { BROWSER: "${{ matrix.browser }}" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: browser-${{ matrix.browser }}, path: platforms/web/test-results, if-no-files-found: ignore }
+
+  pages:
+    name: 发布到 GitHub Pages
+    needs: [engine, lint, web, browser]
+    if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    permissions: { contents: read, pages: write, id-token: write }
+    environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
+    concurrency: { group: pages, cancel-in-progress: false }
+    steps:
+      - id: ask
+        name: Pages 是否已启用
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" >/dev/null 2>&1; then echo on=true >> "$GITHUB_OUTPUT"
+          else echo "::warning::GitHub Pages 尚未启用：Settings → Pages → Source 选择 GitHub Actions，然后重新运行此任务。"; echo on=false >> "$GITHUB_OUTPUT"; fi
+      - if: steps.ask.outputs.on == 'true'
+        uses: actions/download-artifact@v4
+        with: { name: web, path: dist }
+      - if: steps.ask.outputs.on == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with: { path: dist }
+      - if: steps.ask.outputs.on == 'true'
+        id: deploy
+        uses: actions/deploy-pages@v4

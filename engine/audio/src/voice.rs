@@ -119,7 +119,7 @@ impl Voice {
             self.seed ^= self.seed << 13; self.seed ^= self.seed >> 17; self.seed ^= self.seed << 5;
             let w = (self.seed as i32) as f32 / 2_147_483_648.0;
             let k = 1.0 - (-t * z.fall * 0.5).exp();
-            let f = (6.2832 * (z.from + (z.to - z.from) * k) * dt).min(0.9);
+            let f = (std::f32::consts::TAU * (z.from + (z.to - z.from) * k) * dt).min(0.9);
             // State-variable filter.
             z.low += f * z.band;
             let high = w - z.low - (1.4 - z.q) * z.band;

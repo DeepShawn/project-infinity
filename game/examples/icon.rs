@@ -20,7 +20,7 @@ fn main() {
         let cam = Camera { eye: back * far, axes: [right, back.cross(right), back], tan, time: 3.0 };
         r.ui.begin(n as f32, n as f32, 1.0);
         let look = Look { tan: tan.map(|v| v as f32), vignette: 0.0, grain: 0.0, bloom: 0.10, exposure: 1.35, ..Look::default() };
-        for _ in 0..2 { r.render_to(&Frame { layers: &[Layer::Web(WebView { key: 1, cam: cam.clone(), fade: 1.0, growth: 1.0, hue: 0.0, bright: 1.15, glass })], look, mirror: false }, &view); }
+        for _ in 0..2 { r.render_to(&Frame { layers: &[Layer::Web(WebView { key: 1, cam, fade: 1.0, growth: 1.0, hue: 0.0, bright: 1.15, glass })], look, mirror: false }, &view); }
         let px = r.gpu.read(&canvas);
         let mut e = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(format!("{dir}/{name}.png")).unwrap()), n, n);
         e.set_color(png::ColorType::Rgba);

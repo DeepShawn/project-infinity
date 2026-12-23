@@ -108,6 +108,8 @@ impl Game {
     pub fn resume(&mut self) { self.app.resume() }
     pub fn lost(&self) -> bool { self.app.r.gpu.lost() }
     pub fn screen(&self) -> String { self.app.screen().into() }
+    pub fn spot(&self, name: &str) -> Option<Vec<f32>> { self.app.spot(name).map(|v| v.to_vec()) }
+    pub fn peek(&self) -> String { self.app.peek() }
     /// For tests and the curious: backend, adapter, quality, frame time.
     pub fn stats(&self) -> String { let g = &self.app.gov; let s = self.app.r.scene_size(); format!("{{\"backend\":\"{}\",\"gpu\":\"{}\",\"tier\":{},\"ms\":{:.2},\"width\":{},\"height\":{}}}", self.app.r.gpu.caps.backend, self.app.r.gpu.caps.name.replace(['"', '\\'], " "), g.tier, g.ms, s.0, s.1) }
     /// Fixes the quality, for tests.

@@ -17,7 +17,7 @@ fn main() {
     let (yaw, pitch) = (num(6, 0.0), num(7, 0.0));
     s.step(Input { look: [(yaw * 4096.0) as i16, (pitch * 4096.0) as i16], ..Default::default() });
     s.before = None;
-    if let Some(m) = s.tl.now.actors.first_mut() { if a.len() > 8 { m.feet.x = num(8, 0.0); m.feet.z = num(9, 0.0) } }
+    if let Some(m) = s.tl.now.actors.first_mut() && a.len() > 8 { m.feet.x = num(8, 0.0); m.feet.z = num(9, 0.0) }
     let mut sc = view::Scene::default();
     sc.update(&s, 1.0, 3.0);
     let ty = if h > w { 0.95 } else { 0.62 };

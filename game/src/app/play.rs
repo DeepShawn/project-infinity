@@ -391,7 +391,7 @@ impl Play {
         let mut item = |p: &mut Pen, k: &str, s: &str| { let r = p.word(id(k), 0.5 * w, y, 17.0 * u, 0.22, s, of(IVORY, 0.92)); y += 43.0 * u; r };
         if item(&mut p, "m0", "继续") || p.touch.struck(Key::Escape) || p.touch.back { self.sheet = Sheet::None }
         if item(&mut p, "m1", "重新开始") { let l = self.s.level().clone(); *self = Play::new(l, self.origin.clone()); return Go::Stay }
-        if ask || guiding { if item(&mut p, "m2", if guiding { "送走先知" } else { "请先知带路" }) { self.sheet = Sheet::None; if guiding { self.guide = None; self.asked = false } else { self.asked = true; if let Origin::Stage(i) = self.origin { cx.submit(Task::Solve { stage: i as u32 }); } return Go::Stay } } }
+        if (ask || guiding) && item(&mut p, "m2", if guiding { "送走先知" } else { "请先知带路" }) { self.sheet = Sheet::None; if guiding { self.guide = None; self.asked = false } else { self.asked = true; if let Origin::Stage(i) = self.origin { cx.submit(Task::Solve { stage: i as u32 }); } return Go::Stay } }
         if tilts { let on = self.sensor || self.twist; if item(&mut p, "m3", if on { "不再用手机的转动" } else { "用手机的转动操控" }) {
             self.sheet = Sheet::None;
             if on { self.sensor = false; self.twist = false; self.tilt = [0.0; 2] }
@@ -510,6 +510,11 @@ impl Play {
 
 impl Screen for Play {
     fn name(&self) -> &'static str { "chamber" }
+    fn peek(&self) -> String {
+        let c = self.s.now();
+        let (p, w, held) = self.s.me().map_or((V4::ZERO, 0.0, false), |a| (a.feet, a.frame.c[3].w, a.held.is_some()));
+        format!("{{\"level\":\"{}\",\"tick\":{},\"x\":{:.4},\"y\":{:.4},\"z\":{:.4},\"w\":{:.4},\"hidden\":{:.4},\"held\":{},\"lives\":{},\"done\":{},\"outside\":{},\"hash\":\"{:016x}\"}}", c.level.name, c.tick, p.x, p.y, p.z, p.w, w, held, c.lives.len(), c.done, self.s.outside.is_some(), inf_spacetime::World::hash(c))
+    }
     fn frame(&mut self, cx: &mut Cx) -> Go {
         let tan = lens(cx.w, cx.h);
         self.age += cx.dt;

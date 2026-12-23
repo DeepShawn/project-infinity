@@ -9,7 +9,8 @@ impl Room {
         let i = std::mem::replace(&mut self.pre[self.pre_at], x);
         self.pre_at = (self.pre_at + 1) % self.pre.len();
         let mut v = [0.0; 8];
-        for k in 0..8 { let o = self.lines[k][self.at[k]]; self.damp[k] += (o - self.damp[k]) * (1.0 - self.dull); v[k] = self.damp[k] }
+        for k in 0..8 { let o = self.lines[k][self.at[k]]; self.damp[k] += (o - self.damp[k]) * (1.0 - self.dull) }
+        v.copy_from_slice(&self.damp[..]);
         // Householder mixing keeps the energy exactly and spreads it evenly.
         let s = v.iter().sum::<f32>() * 0.25;
         for k in 0..8 {

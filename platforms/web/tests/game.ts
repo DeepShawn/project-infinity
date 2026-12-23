@@ -1,0 +1,58 @@
+import { expect, type Page, type TestInfo } from '@playwright/test'
+
+type Hooks = { infinity?: { frames: number; voice: { state: string }; game: { screen(): string; peek(): string; stats(): string; spot(n: string): Float32Array | undefined; quality(q: number): void; hide(): void; show(): void } } }
+
+/** Finds and touches things in a game that is one big canvas. */
+export class Game {
+  readonly errors: string[] = []
+  constructor(readonly page: Page, private readonly info: TestInfo) {
+    page.on('pageerror', (e) => this.errors.push(e.message))
+    page.on('console', (m) => { if (m.type() === 'error') this.errors.push(m.text()) })
+    page.on('request', (r) => { if (!/^(http:\/\/localhost|data:|blob:)/.test(r.url())) this.errors.push(`外部请求 ${r.url()}`) })
+  }
+  get webgpu(): boolean { return this.info.project.name.includes('webgpu') }
+  async open(query = '', hash = ''): Promise<this> {
+    await this.page.goto(`./?gpu=${this.webgpu ? 'webgpu' : 'webgl'}&tier=0${query}${hash}`)
+    await this.page.waitForFunction(() => ((window as Hooks).infinity?.frames ?? 0) > 2, undefined, { timeout: 60_000 })
+    return this
+  }
+  screen(): Promise<string> { return this.page.evaluate(() => (window as Hooks).infinity!.game.screen()) }
+  async peek(): Promise<Record<string, number | string | boolean>> { return JSON.parse(await this.page.evaluate(() => (window as Hooks).infinity!.game.peek())) }
+  async stats(): Promise<{ backend: string; width: number; height: number }> { return JSON.parse(await this.page.evaluate(() => (window as Hooks).infinity!.game.stats())) }
+  frames(): Promise<number> { return this.page.evaluate(() => (window as Hooks).infinity!.frames) }
+  async spot(name: string): Promise<{ x: number; y: number; w: number; h: number }> {
+    const h = await this.page.waitForFunction((n) => { const s = (window as Hooks).infinity!.game.spot(n); return s ? [...s] : null }, name)
+    const [x, y, w, k] = (await h.jsonValue()) as number[]
+    return { x: x!, y: y!, w: w!, h: k! }
+  }
+  async tap(name: string): Promise<void> {
+    const s = await this.spot(name)
+    const at = [s.x + s.w / 2, s.y + s.h / 2] as const
+    if (this.info.project.name === 'desktop') await this.page.mouse.click(...at)
+    else await this.page.touchscreen.tap(...at)
+  }
+  async reaches(screen: string): Promise<void> { await expect.poll(() => this.screen(), { timeout: 30_000 }).toBe(screen) }
+  /** Moves one finger, in steps, and leaves it down for a while. */
+  async drag(from: [number, number], to: [number, number], hold = 0): Promise<void> {
+    const c = await this.page.context().newCDPSession(this.page)
+    const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', p?: [number, number]) => c.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p[0], y: p[1], id: 1 }] : [] })
+    await send('touchStart', from)
+    for (let i = 1; i <= 6; i++) { await send('touchMove', [from[0] + ((to[0] - from[0]) * i) / 6, from[1] + ((to[1] - from[1]) * i) / 6]); await this.page.waitForTimeout(30) }
+    await this.page.waitForTimeout(hold)
+    await send('touchEnd')
+  }
+  /** Shares of dark, middling and bright pixels: an empty or broken picture has only one kind. */
+  async shades(): Promise<[number, number, number]> {
+    const png = (await this.page.screenshot()).toString('base64')
+    return this.page.evaluate(async (b) => {
+      const i = await createImageBitmap(new Blob([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))]))
+      const c = new OffscreenCanvas(96, 96).getContext('2d')!
+      c.drawImage(i, 0, 0, 96, 96)
+      const d = c.getImageData(0, 0, 96, 96).data
+      const n: [number, number, number] = [0, 0, 0]
+      for (let k = 0; k < d.length; k += 4) { const l = d[k]! + d[k + 1]! + d[k + 2]!; n[l < 90 ? 0 : l < 420 ? 1 : 2]! += 4 / d.length }
+      return n
+    }, png)
+  }
+  clean(): void { expect(this.errors).toEqual([]) }
+}

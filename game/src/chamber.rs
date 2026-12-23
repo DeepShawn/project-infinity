@@ -352,7 +352,7 @@ impl Chamber {
             match c {
                 Cmd::Law(k, v) if p & power::LAWS != 0 => { set_law(&mut self.laws, *k, *v); self.rebuild(); for (b, t) in self.bodies.iter_mut().zip(&self.tags) { b.wake(); if t.thing != SHARD { b.bounce = self.level.things[t.thing as usize].bounce.max(self.laws.bounce) } } }
                 Cmd::Sew(x, y) if p & power::FOLD != 0 => { let n = self.level.portals.len(); if (*x as usize) < n && (*y as usize) < n && x != y && self.level.portals[*x as usize].free && self.level.portals[*y as usize].free { let s = self.sheet_of(self.actors[i].space); self.sew(s, *x, *y) } }
-                Cmd::Unsew(x) if p & power::FOLD != 0 => { if self.level.portals.get(*x as usize).is_some_and(|p| p.free) { let s = self.sheet_of(self.actors[i].space); self.unsew(s, *x) } }
+                Cmd::Unsew(x) if p & power::FOLD != 0 && self.level.portals.get(*x as usize).is_some_and(|p| p.free) => { let s = self.sheet_of(self.actors[i].space); self.unsew(s, *x) }
                 _ => {}
             }
         }
@@ -468,7 +468,7 @@ impl Chamber {
         let hit = rigid::raycast(&ar, &self.bodies, a.space, a.eye(), d, REACH * s, a.held);
         if let Some(h) = &hit {
             if let What::Solid(k) = h.what && let k = k as usize % per && (self.built.lever..self.built.sensor).contains(&k) { let sh = self.sheet_of(h.space); return self.lever(sh, k - self.built.lever, h.point) }
-            if let What::Body(id) = h.what && a.held.is_none() && self.level.powers & power::GRAB != 0 { if self.grab(i, id, h.dist, &h.map) { return } }
+            if let What::Body(id) = h.what && a.held.is_none() && self.level.powers & power::GRAB != 0 && self.grab(i, id, h.dist, &h.map) { return }
         }
         if a.held.is_some() { return self.release(i, 0.0) }
         if self.level.powers & power::FOLD != 0 && let Some(g) = self.gate_at(&a, d) {

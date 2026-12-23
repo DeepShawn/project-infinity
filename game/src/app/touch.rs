@@ -111,6 +111,8 @@ impl Touch {
     }
     /// Claims a rectangle. What is claimed later lies on top.
     pub fn area(&mut self, id: u64, x: f32, y: f32, w: f32, h: f32) { self.areas.push(Area { id, x, y, w, h }) }
+    /// Where something lay in the last picture. Tests use it to find things by name.
+    pub fn find(&self, id: u64) -> Option<[f32; 4]> { self.last.iter().rev().find(|a| a.id == id).map(|a| [a.x, a.y, a.w, a.h]) }
     pub fn on(&self, id: u64) -> Option<&Pointer> { self.list.iter().find(|p| p.owner == id) }
     pub fn held(&self, id: u64) -> bool { self.list.iter().any(|p| p.owner == id && !p.up) }
     pub fn hover(&self, x: f32, y: f32, w: f32, h: f32) -> bool { self.mouse.is_some_and(|m| m[0] >= x && m[0] < x + w && m[1] >= y && m[1] < y + h) }

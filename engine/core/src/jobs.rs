@@ -20,8 +20,8 @@ impl Jobs {
     /// `threads == 0` runs everything in [`Jobs::pump`]; that is also what happens on the web.
     pub fn new(threads: usize) -> Jobs {
         let s = Arc::new(Shared { q: Mutex::new(VecDeque::new()), cv: Condvar::new(), stop: AtomicBool::new(false), live: AtomicUsize::new(0) });
-        #[cfg(target_arch = "wasm32")]
-        let threads = threads * 0;
+        // A page has no threads of its own.
+        let threads = if cfg!(target_arch = "wasm32") { 0 } else { threads };
         #[cfg(not(target_arch = "wasm32"))]
         for i in 0..threads {
             let s = s.clone();

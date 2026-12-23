@@ -77,7 +77,7 @@ impl Session {
         let n = self.tl.now.places() as u16;
         let shift = if o.branch.is_some() { actor.space / n * n } else { 0 };
         actor.space -= shift;
-        let cargo = o.cargo.map(|(b, tag)| (Rigid { space: b.space - (b.space / n * n).min(shift), ..b }, Tag { debt: Some(id as u32).filter(|_| o.branch.is_none()), ..tag }));
+        let cargo = o.cargo.map(|(b, tag)| (Rigid { space: b.space - (b.space / n * n).min(shift), ..b }, Tag { debt: o.branch.is_none().then_some(id as u32), ..tag }));
         lives.push(Life { start: t, actor, cargo, branch: o.branch, track: None, took: false });
         self.tl.settle();
         self.tl.now.lives = Arc::new(lives);
