@@ -1,7 +1,9 @@
 //! Heavy work as plain data, so that a thread, a Web Worker or the main loop can do it.
 
 use crate::{bot::{Bot, Deed}, levels};
-use inf_core::{Codec, DecodeError, Reader, V3, Writer, codec_struct};
+use crate::explore::wild::{TURF, conditions};
+use inf_core::{Codec, DecodeError, Reader, V3, Writer, codec_struct, mesh::{Mesh, Prop}};
+use inf_life::{flora::{Flora, LODS, NICHES}, grove::{self, Sprout}};
 use inf_universe::{planet::{Site, Tile, TileId, Vert}, rules::Rules, system::System, web::{self, Parcel, Web}};
 use std::cell::RefCell;
 
@@ -18,8 +20,15 @@ pub enum Task {
     Solve { stage: u32 },
     /// The face of a world that was made by hand.
     Globe { look: u32, kind: u8, width: u32 },
+    /// Lets one kind of plant evolve, and shapes it for every distance.
+    Flora { at: Ground, kind: u8 },
+    /// What stands on a piece of ground: trees with crowns as wide as `room` says, or, without it, undergrowth and stones.
+    Grove { at: Ground, id: (u8, u8, u32, u32), room: Vec<f32> },
 }
-pub enum Done { Web(Web), Tiles(Vec<Tile>), Chart(Vec<[u8; 4]>), Solve(Vec<Deed>), /** The task could not be done. */ Nothing }
+/// A kind of plant as it came out of its evolution.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Grown { pub title: String, pub high: f64, pub wide: f64, pub leaf: f64, pub wood: f64, /** Fitness of the best of every generation. */ pub fit: Vec<f32>, pub lods: Vec<Mesh> }
+pub enum Done { Web(Web), /** Ground, and the grass on it. */ Tiles(Vec<(Tile, Vec<Prop>)>), Chart(Vec<[u8; 4]>), Solve(Vec<Deed>), Flora(Grown), Grove(Vec<Sprout>), /** The task could not be done. */ Nothing }
 
 impl Codec for Task {
     fn enc(&self, w: &mut Writer) {
@@ -29,6 +38,8 @@ impl Codec for Task {
             Task::Chart { at, width } => { w.u8(2); at.enc(w); width.enc(w) }
             Task::Solve { stage } => { w.u8(3); stage.enc(w) }
             Task::Globe { look, kind, width } => { w.u8(4); look.enc(w); kind.enc(w); width.enc(w) }
+            Task::Flora { at, kind } => { w.u8(5); at.enc(w); kind.enc(w) }
+            Task::Grove { at, id, room } => { w.u8(6); at.enc(w); id.enc(w); room.enc(w) }
         }
     }
     fn dec(r: &mut Reader) -> Result<Self, DecodeError> {
@@ -38,6 +49,8 @@ impl Codec for Task {
             2 => Task::Chart { at: Codec::dec(r)?, width: Codec::dec(r)? },
             3 => Task::Solve { stage: Codec::dec(r)? },
             4 => Task::Globe { look: Codec::dec(r)?, kind: Codec::dec(r)?, width: Codec::dec(r)? },
+            5 => Task::Flora { at: Codec::dec(r)?, kind: Codec::dec(r)? },
+            6 => Task::Grove { at: Codec::dec(r)?, id: Codec::dec(r)?, room: Codec::dec(r)? },
             _ => return Err(DecodeError::BadValue("任务")),
         })
     }
@@ -48,24 +61,30 @@ impl Codec for Done {
     fn enc(&self, w: &mut Writer) {
         match self {
             Done::Web(v) => { w.u8(0); raw(w, &v.parcels); v.knots.enc(w); v.now.enc(w) }
-            Done::Tiles(t) => { w.u8(1); w.uint(t.len() as u64); for t in t { (t.id.face, t.id.level, t.id.x, t.id.y).enc(w); t.center.enc(w); raw(w, &t.verts); t.reach.enc(w); t.span.enc(w) } }
+            Done::Tiles(t) => { w.u8(1); w.uint(t.len() as u64); for (t, turf) in t { (t.id.face, t.id.level, t.id.x, t.id.y).enc(w); t.center.enc(w); raw(w, &t.verts); t.reach.enc(w); t.span.enc(w); raw(w, turf) } }
             Done::Chart(c) => { w.u8(2); raw(w, c) }
             Done::Solve(d) => { w.u8(3); w.uint(d.len() as u64); for d in d { match d { Deed::Tick(i) => { w.u8(0); i.enc(w) } Deed::Back(n, f) => { w.u8(1); n.enc(w); f.enc(w) } } } }
             Done::Nothing => w.u8(4),
+            Done::Flora(g) => { w.u8(5); g.title.enc(w); (g.high, g.wide, g.leaf, g.wood).enc(w); raw(w, &g.fit); w.uint(g.lods.len() as u64); for m in &g.lods { raw(w, &m.verts); raw(w, &m.index) } }
+            Done::Grove(v) => { w.u8(6); raw(w, v) }
         }
     }
     fn dec(r: &mut Reader) -> Result<Self, DecodeError> {
         Ok(match r.u8()? {
             0 => Done::Web(Web { parcels: cooked::<Parcel>(r)?, knots: Codec::dec(r)?, now: Codec::dec(r)? }),
-            1 => { let n = r.len(8)?; let mut v = vec![]; for _ in 0..n { let (face, level, x, y) = Codec::dec(r)?; v.push(Tile { id: TileId { face, level, x, y }, center: Codec::dec(r)?, verts: cooked::<Vert>(r)?, reach: Codec::dec(r)?, span: Codec::dec(r)? }) } Done::Tiles(v) }
+            1 => { let n = r.len(8)?; let mut v = vec![]; for _ in 0..n { let (face, level, x, y) = Codec::dec(r)?; let t = Tile { id: TileId { face, level, x, y }, center: Codec::dec(r)?, verts: cooked::<Vert>(r)?, reach: Codec::dec(r)?, span: Codec::dec(r)? }; v.push((t, cooked::<Prop>(r)?)) } Done::Tiles(v) }
             2 => Done::Chart(cooked(r)?),
             3 => { let n = r.len(2)?; let mut v = vec![]; for _ in 0..n { v.push(if r.u8()? == 0 { Deed::Tick(Codec::dec(r)?) } else { Deed::Back(Codec::dec(r)?, Codec::dec(r)?) }) } Done::Solve(v) }
+            5 => { let title = Codec::dec(r)?; let (high, wide, leaf, wood) = Codec::dec(r)?; let fit = cooked(r)?; let n = r.len(2)?; let mut lods = vec![]; for _ in 0..n { lods.push(Mesh { verts: cooked(r)?, index: cooked(r)? }) } Done::Flora(Grown { title, high, wide, leaf, wood, fit, lods }) }
+            6 => Done::Grove(cooked(r)?),
             _ => Done::Nothing,
         })
     }
 }
 thread_local! { static LAST: RefCell<Option<(u64, Rules, System)>> = const { RefCell::new(None) } }
-fn on_land<T>(g: &Ground, f: impl FnOnce(&inf_universe::planet::Land) -> T) -> Option<T> {
+fn on_land<T>(g: &Ground, f: impl FnOnce(&inf_universe::planet::Land) -> T) -> Option<T> { on_world(g, |l, _, _| f(l)) }
+/// The same, with the weight of things there and the strength of its sun.
+fn on_world<T>(g: &Ground, f: impl FnOnce(&inf_universe::planet::Land, f64, f64) -> T) -> Option<T> {
     LAST.with(|l| {
         let mut l = l.borrow_mut();
         if !l.as_ref().is_some_and(|(s, r, _)| *s == g.system && *r == g.rules) { *l = Some((g.system, g.rules, System::new(g.system, &g.rules))) }
@@ -73,16 +92,24 @@ fn on_land<T>(g: &Ground, f: impl FnOnce(&inf_universe::planet::Land) -> T) -> O
         let p = s.planets.get_mut(g.planet as usize)?;
         let p = if g.moon == u16::MAX { p } else { p.moons.get_mut(g.moon as usize)? };
         p.land.sites = g.sites.iter().map(|(dir, radius, height)| Site { dir: *dir, radius: *radius, height: *height }).collect();
-        Some(f(&p.land))
+        let p = &*p;
+        let a = if g.moon == u16::MAX { p.a } else { l.as_ref()?.2.planets.get(g.planet as usize)?.a };
+        let s = &l.as_ref()?.2;
+        let p = s.planets.get(g.planet as usize)?;
+        let p = if g.moon == u16::MAX { p } else { p.moons.get(g.moon as usize)? };
+        let (pull, light) = conditions(s, p, a, &g.rules);
+        Some(f(&p.land, pull, light))
     })
 }
 /// Does the work. The result depends on nothing but the task.
 pub fn run(t: &Task) -> Done {
     match t {
         Task::Web { seed, grid, count } => Done::Web(web::grow(*seed, if *grid >= 64 { 64 } else { 32 }, (*count).clamp(1000, 400_000) as usize)),
-        Task::Tiles { at, ids } => on_land(at, |l| ids.iter().map(|(face, level, x, y)| l.tile(TileId { face: (*face).min(5), level: (*level).min(24), x: *x, y: *y })).collect()).map_or(Done::Nothing, Done::Tiles),
+        Task::Tiles { at, ids } => on_land(at, |l| ids.iter().map(|(face, level, x, y)| { let t = l.tile(TileId { face: (*face).min(5), level: (*level).min(24), x: *x, y: *y }); let g = grove::turf(l, &t, TURF); (t, g) }).collect()).map_or(Done::Nothing, Done::Tiles),
         Task::Chart { at, width } => on_land(at, |l| l.chart((*width).clamp(16, 2048) as usize)).map_or(Done::Nothing, Done::Chart),
         Task::Globe { look, kind, width } => { use inf_physics::cosmos::BodyKind::*; let k = [Rock, Ocean, Ice, Gas].into_iter().find(|k| *k as u8 == *kind).unwrap_or(Rock); if k == Gas { Done::Nothing } else { Done::Chart(crate::sandbox::view::face(k, *look).chart((*width).clamp(16, 2048) as usize)) } }
+        Task::Flora { at, kind } => { let Some(n) = NICHES.get(*kind as usize) else { return Done::Nothing }; on_world(at, |l, g, light| { let s = Flora::kind(l, *n, g, light); Grown { title: s.title(), high: s.high, wide: s.wide, leaf: s.leaf, wood: s.wood, fit: s.line.fit.iter().map(|f| *f as f32).collect(), lods: (0..LODS).map(|k| s.mesh(k)).collect() } }).map_or(Done::Nothing, Done::Flora) }
+        Task::Grove { at, id, room } => { let id = TileId { face: id.0.min(5), level: id.1.min(24), x: id.2, y: id.3 }; on_land(at, |l| if room.is_empty() { grove::under(l, id) } else { grove::trees(l, id, room) }).map_or(Done::Nothing, Done::Grove) }
         Task::Solve { stage } => { let Some(s) = levels::STAGES.get(*stage as usize) else { return Done::Nothing }; let mut b = Bot::new(levels::build(s)); match (s.solve)(&mut b) { Ok(()) => Done::Solve(b.log), Err(_) => Done::Nothing } }
     }
 }
@@ -104,7 +131,7 @@ mod tests {
         let rules = Rules::home();
         let sys = (1..60).find(|s| System::new(*s, &rules).garden().is_some()).unwrap();
         let at = Ground { system: sys, rules, planet: System::new(sys, &rules).garden().unwrap() as u16, moon: u16::MAX, sites: vec![(V3::Y, 300.0, 10.0)] };
-        for t in [Task::Web { seed: 3, grid: 32, count: 2000 }, Task::Tiles { at: at.clone(), ids: vec![(2, 3, 1, 5)] }, Task::Chart { at, width: 32 }, Task::Solve { stage: 7 }, Task::Globe { look: 9, kind: 2, width: 32 }] {
+        for t in [Task::Web { seed: 3, grid: 32, count: 2000 }, Task::Tiles { at: at.clone(), ids: vec![(2, 3, 1, 5)] }, Task::Chart { at: at.clone(), width: 32 }, Task::Flora { at: at.clone(), kind: 4 }, Task::Grove { at, id: (1, 17, 9000, 70000), room: vec![] }, Task::Solve { stage: 7 }, Task::Globe { look: 9, kind: 2, width: 32 }] {
             assert_eq!(Task::from_bytes(&t.to_bytes()).as_ref(), Ok(&t));
             let a = run(&t).to_bytes();
             assert_eq!(run_bytes(&t.to_bytes()), a);

@@ -10,7 +10,7 @@ use inf_renderer::{Layer, Look, Renderer, deep::*, land::{Land as _Land, LandVie
 use inf_universe::{atom::Orbital, blackbody, planet::TileId, stars::Point};
 use std::collections::{HashMap, HashSet};
 
-enum Ask { Web(u64), Tiles(Vec<TileId>), Chart(u64) }
+enum Ask { Web(u64), Tiles(Vec<TileId>), Chart(u64), Wild(u64, wild::Errand) }
 /// What the electrons of the atom in focus are doing.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Atom { /** Share of the excited state. */ pub mix: f64, pub phase: f64 }
@@ -20,10 +20,10 @@ pub struct Canvas {
     asked: HashMap<u64, Ask>, busy: HashSet<u64>, wanted: HashSet<TileId>,
     charts: Vec<(u64, u64)>, sky: Option<(u64, bool)>, /** The frame in which the sky was finished: it does not appear at once. */ lit: u64, frame: u64,
     pub(super) field: Vec<Option<(StarId, f64, Vec<Point>)>>, orbits: Option<(u64, Vec<Vec<V3>>)>, belt: Option<(u64, Vec<[f64; 4]>)>,
-    balls: Vec<Ball>, lines: Vec<Line>, specks: Vec<Speck>, tiles: Vec<TileId>, lattice: Vec<Bead>, core: Vec<Bead>, gate: Vec<Bead>,
+    balls: Vec<Ball>, lines: Vec<Line>, specks: Vec<Speck>, tiles: Vec<TileId>, shown: Vec<TileId>, lattice: Vec<Bead>, core: Vec<Bead>, gate: Vec<Bead>,
     pub(super) cluster: Option<(u64, u32, Vec<(V3, Galaxy)>)>, isles: Vec<Isle>,
     /// Whether the ground in view is complete.
-    pub solid: bool, pub atom: Atom,
+    pub solid: bool, pub atom: Atom, pub wild: wild::Wild,
 }
 /// Sizes of things by quality.
 struct Scope { web: (u32, u32), isles: u32, stars: usize, sky: u32, squares: u32, reach: i32, fine: f64, tiles: usize, belt: usize }
@@ -46,7 +46,10 @@ impl Canvas {
         let Some(a) = self.asked.remove(&id) else { return false };
         match (a, d) {
             (Ask::Web(s), Done::Web(w)) => { self.busy.remove(&s); r.deep.add_web(&r.gpu, s, w); self.learn(x, r) }
-            (Ask::Tiles(ids), Done::Tiles(t)) => { for i in &ids { self.wanted.remove(i); } if let Some(l) = &x.here.land { let key = l.seed; if ids.len() == t.len() { for t in t { r.land.add(&r.gpu, key, t) } } } }
+            (Ask::Tiles(ids), Done::Tiles(t)) => { for i in &ids { self.wanted.remove(i); } if let Some(l) = &x.here.land { let key = l.seed; if ids.len() == t.len() { for (t, turf) in t { r.land.add(&r.gpu, key, t); r.land.wild.sow(&r.gpu, key, t.id, turf) } } } }
+            (Ask::Wild(w, e), Done::Flora(g)) => self.wild.grown(r, w, e, g),
+            (Ask::Wild(w, e), Done::Grove(v)) => { if let Some(l) = x.here.land.as_ref().filter(|l| l.seed == w) { self.wild.planted(l, e, v) } }
+            (Ask::Wild(_, e), _) => self.wild.lost(e),
             (Ask::Chart(k), Done::Chart(c)) => { self.busy.remove(&k); let i = self.slot(k); r.space.add_chart(&r.gpu, &mut r.shared, i as u32, c) }
             (Ask::Tiles(ids), _) => for i in &ids { self.wanted.remove(i); },
             (Ask::Web(k) | Ask::Chart(k), _) => { self.busy.remove(&k); }
@@ -67,6 +70,8 @@ impl Canvas {
         i
     }
     /// Fetches what is missing. `submit` hands a task to a worker and returns its number.
+    /// Tiles of the ground that are in the picture.
+    pub fn around(&self) -> &[TileId] { &self.tiles }
     pub fn tend(&mut self, x: &mut Explorer, r: &mut Renderer, tier: usize, tan: [f64; 2], submit: &mut dyn FnMut(Task) -> u64) {
         self.frame += 1;
         let q = &SCOPES[tier.min(3)];
@@ -118,7 +123,8 @@ impl Canvas {
         self.solid = false;
         if let (Some(l), Some(s), Some(b)) = (&x.here.land, &x.here.system, x.here.path.body) && l.climate != Climate::Gas && x.lg < m::log10(l.radius * 3.0) && x.lg > -1.6 {
             let (eye, axes) = if x.feet.is_some() { (x.land_eye(), x.land_axes()) } else { let k = x.spin().conj(); (k.rot((x.system_eye() - s.place(b, x.years, &x.here.rules)) * AU), x.axes().map(|a| k.rot(a))) };
-            let c = ground::choose(l, eye, axes[2] * -1.0, q.fine, &|t| r.land.has(l.seed, t));
+            let under = x.feet.map_or(0.0, |f| f.ground);
+            let c = ground::choose(l, eye, under, axes[2] * -1.0, q.fine, &|t| r.land.has(l.seed, t));
             self.solid = c.want.iter().all(|w| w.0 < 100.0);
             self.tiles = c.draw;
             let flying = self.wanted.len();
@@ -127,6 +133,8 @@ impl Canvas {
             let at = Ground { system: s.seed, rules: x.here.rules, planet: match b { Where::Moon(i, _) | Where::Planet(i) | Where::Star(i) => i as u16 }, moon: match b { Where::Moon(_, k) => k as u16, _ => u16::MAX }, sites: l.sites.iter().map(|s| (s.dir, s.radius, s.height)).collect() };
             for t in ids.chunks(3) { self.wanted.extend(t); let id = submit(Task::Tiles { at: at.clone(), ids: t.iter().map(|t| (t.face, t.level, t.x, t.y)).collect() }); self.asked.insert(id, Ask::Tiles(t.to_vec())); }
             r.land.trim(q.tiles.max(self.tiles.len() * 2));
+            // The ground comes first, then what stands on it.
+            if self.wanted.len() < 6 { for _ in 0..2 { if let Some(t) = self.wild.tend(x, r, tier, &at) { let e = wild::Wild::errand(&t).unwrap(); let id = submit(t); self.asked.insert(id, Ask::Wild(l.seed, e)); } } }
         }
     }
 
@@ -177,6 +185,16 @@ impl Canvas {
         let open = x.feet.is_some() && self.solid && lg < land_from(place) - 0.5;
         let show_space = lg < w - 0.7 && lg > land_from(place) - 0.6 && !open || lg < w - 0.7 && !self.solid && lg > 0.0;
         if show_space { self.field(x, q); self.system(x, r, q, tan) }
+        self.shown.clear();
+        if let (Some(l), Some(sys), Some(b)) = (&place.land, &place.system, place.path.body) && !self.tiles.is_empty() {
+            let (eye, axes) = if x.feet.is_some() { (x.land_eye(), x.land_axes()) } else { let k = x.spin().conj(); (k.rot((x.system_eye() - sys.place(b, x.years, &place.rules)) * AU), axes.map(|a| k.rot(a))) };
+            let under = x.feet.map_or(0.0, |f| f.ground);
+            self.shown.extend(self.tiles.iter().filter(|t| ground::in_view(l, **t, eye, under, &axes, &tan)));
+        }
+        if x.feet.is_some() && lg < 3.4 && lg > -1.45 && let (Some(sys), Some(b)) = (&place.system, place.path.body) {
+            let to = x.spin().conj().rot((sys.place(Where::Star(sys.sun() as u8), x.years, &place.rules) - sys.place(b, x.years, &place.rules)).norm());
+            self.wild.look(x, tier, x.land_eye(), x.land_axes(), tan, to, &self.shown);
+        }
         // Everything is in place; from here on nothing changes, so layers may borrow.
         let s = &*self;
         if let Some((p, tie)) = shell {
@@ -207,7 +225,7 @@ impl Canvas {
             let to = turn.conj().rot((sys.place(Where::Star(sys.sun() as u8), x.years, &place.rules) - sys.place(b, x.years, &place.rules)).norm());
             let fade = if s.solid { down(land_from(place) - 0.45, land_from(place) - 0.05) } else { 0.0 };
             if fade > 0.0 || x.feet.is_some() {
-                out.push(Layer::Land(LandView { planet: l.seed, cam: cam(eye, axes), radius: l.radius, tiles: &s.tiles, fade: if x.feet.is_some() && !show_space { 1.0 } else { fade }, sun: to, sun_color: sunlight(sun.temp), bright: 1.0, air: l.air.blue.map(|v| v * l.air.dense as f32), scale: l.air.scale, cloud: l.air.cloud, cloud_tint: l.air.cloud_tint, cloud_height: 4200.0, seed: (l.seed % 997) as f32 / 997.0, sea: if l.climate == Climate::Lava { 2 } else { l.has_sea() as u8 }, plant: f3(l.plant), living: false, sky: 1.0, sky_turn: turn }));
+                out.push(Layer::Land(LandView { planet: l.seed, cam: cam(eye, axes), radius: l.radius, tiles: &s.shown, fade: if x.feet.is_some() && !show_space { 1.0 } else { fade }, sun: to, sun_color: sunlight(sun.temp), bright: 1.0, air: l.air.blue.map(|v| v * l.air.dense as f32), scale: l.air.scale, cloud: l.air.cloud, cloud_tint: l.air.cloud_tint, cloud_height: 4200.0, seed: (l.seed % 997) as f32 / 997.0, sea: if l.climate == Climate::Lava { 2 } else { l.has_sea() as u8 }, plant: f3(l.plant), living: false, sky: 1.0, sky_turn: turn, wild: if x.feet.is_some() && lg < 3.4 { s.wild.view(l, tier) } else { None } }));
             }
             look.ao = 0.0;
         }

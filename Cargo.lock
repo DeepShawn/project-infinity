@@ -678,6 +678,7 @@ dependencies = [
 name = "inf-core"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "libm",
 ]
 
@@ -696,6 +697,7 @@ dependencies = [
  "inf-audio",
  "inf-core",
  "inf-dimension",
+ "inf-life",
  "inf-physics",
  "inf-renderer",
  "inf-script",
@@ -704,6 +706,15 @@ dependencies = [
  "log",
  "png",
  "pollster",
+]
+
+[[package]]
+name = "inf-life"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "inf-core",
+ "inf-universe",
 ]
 
 [[package]]

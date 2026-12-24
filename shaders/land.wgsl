@@ -1,16 +1,4 @@
-// The ground of a planet, its seas, its air and its clouds, in metres and in the planet's own frame.
-struct U {
-    c: Cam,
-    air: Air,
-    up: vec4<f32>,     // direction of the eye from the centre; w: height of the eye
-    cloud: vec4<f32>,  // colour and amount
-    look: vec4<f32>,   // seed, kind of sea (0 none, 1 water, 2 lava), height of clouds, opacity of the ground
-    sky: vec4<f32>,    // orientation of the painted sky
-    plant: vec4<f32>,  // colour of plants; w: whether the life map is loaded
-    more: vec4<f32>,   // brightness of the painted sky, steps for the sky, flat ground radius, unused
-};
-@group(0) @binding(0) var<uniform> u: U;
-
+// The ground of a planet, its seas and its clouds.
 struct In { @location(0) pos: vec3<f32>, @location(1) deep: f32, @location(2) nrm: vec4<f32>, @location(3) col: vec4<f32>, @location(4) off: vec4<f32>, @location(5) base: vec4<f32> };
 struct V {
     @builtin(position) pos: vec4<f32>, @location(0) q: vec3<f32>, @location(1) p: vec3<f32>, @location(2) n: vec3<f32>, @location(3) col: vec4<f32>, @location(4) deep: f32, @location(5) z: f32, @location(6) @interpolate(flat) fade: f32,
@@ -28,13 +16,6 @@ struct V {
     return o;
 }
 struct Out { @location(0) color: vec4<f32> };
-fn daylight(c: f32) -> vec3<f32> {
-    // Light of the open sky: bluish by day, faint and warm at dusk.
-    let k = smoothstep(-0.22, 0.35, c);
-    return (u.air.beta.rgb * 0.55 + u.air.beta.w * 0.6) * u.air.color.rgb * u.air.size.w * 0.20 * k + vec3(0.0060, 0.0085, 0.0140);
-}
-fn heaven(d: vec3<f32>) -> vec3<f32> { return textureSampleLevel(t_sky, s_clamp, turn(u.sky, d), 0.0).rgb * u.more.x; }
-
 @fragment fn fs_land(i: V) -> Out {
     let j = ign(i.pos.xy);
     let far = length(i.q);
@@ -48,7 +29,7 @@ fn heaven(d: vec3<f32>) -> vec3<f32> { return textureSampleLevel(t_sky, s_clamp,
     var light: vec3<f32>;
     var out_: vec3<f32>;
     let shade = 1.0 - 0.72 * select(0.0, clouds(normalize(dir + u.air.sun.xyz * 0.002), u.look.x, u.cloud.w, u.c.back.w, 4), u.cloud.w > 0.02);
-    let sun = sun_through(u.air, 0.0, mu) * u.air.color.rgb * u.air.size.w * 0.30 * shade;
+    let sun = sun_through(u.air, 0.0, mu) * u.air.color.rgb * u.air.size.w * 0.30 * shade * sunlit(i.q, n, j);
     let sky = daylight(mu);
     let wet = smoothstep(0.0, max(0.6, px * 1.5), i.deep);
     // ---- dry ground ----

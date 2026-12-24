@@ -88,7 +88,7 @@ fn main() {
                 look.exposure = 1.0;
                 let blue = land.air.blue.map(|v| v * land.air.dense as f32);
                 println!("{:?} {:?}", land.climate, land.air);
-                let lv = LandView { planet: 1, cam, radius: land.radius, tiles: &tiles, fade: 1.0, sun, sun_color: [1.0, 0.95, 0.88], bright: 1.0, air: blue, scale: land.air.scale, cloud: land.air.cloud, cloud_tint: [0.95, 0.96, 1.0], cloud_height: 4200.0, seed: me.seed, sea: land.has_sea() as u8 + (land.climate == Climate::Lava) as u8, plant: land.plant.map(|v| v as f32), living: false, sky: 1.0, sky_turn: Quat::ID };
+                let lv = LandView { planet: 1, cam, radius: land.radius, tiles: &tiles, fade: 1.0, sun, sun_color: [1.0, 0.95, 0.88], bright: 1.0, air: blue, scale: land.air.scale, cloud: land.air.cloud, cloud_tint: [0.95, 0.96, 1.0], cloud_height: 4200.0, seed: me.seed, sea: land.has_sea() as u8 + (land.climate == Climate::Lava) as u8, plant: land.plant.map(|v| v as f32), living: false, sky: 1.0, sky_turn: Quat::ID, wild: None };
                 shoot(&mut r, &[Layer::Land(lv)], look);
             } else { shoot(&mut r, &[Layer::Space(sv)], look) }
         }

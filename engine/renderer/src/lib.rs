@@ -12,6 +12,7 @@ pub mod post;
 pub mod space;
 pub mod text;
 pub mod ui;
+pub mod wild;
 
 pub use gpu::Gpu;
 pub use wgpu;
@@ -127,6 +128,7 @@ impl Renderer {
         s.flush(g);
         let mut e = g.device.create_command_encoder(&Default::default());
         if ready.iter().any(|r| matches!(r, Ready::Room)) { self.chamber.shadows(s, &mut e) }
+        for r in &ready { if let Ready::Land(l) = r { self.land.shadows(s, &mut e, l) } }
         let mut i = 0;
         let mut first = true;
         // A black hole has to read what lies behind it, which splits the pass in two.

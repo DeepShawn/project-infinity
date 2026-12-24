@@ -14,7 +14,8 @@ xcrun simctl bootstatus "$phone" -b >/dev/null
 xcrun simctl install "$phone" "$app"
 # The log of the app comes through its console.
 xcrun simctl launch --console-pty --terminate-running-process "$phone" "$id" --selftest >"$out/console.txt" 2>&1 &
-for _ in $(seq 150); do grep -qE "SELFTEST|程序中断" "$out/console.txt" && break; sleep 2; done
+game=$!
+for _ in $(seq 240); do grep -qE "SELFTEST|程序中断" "$out/console.txt" && break; kill -0 $game 2>/dev/null || break; sleep 2; done
 sleep 3
 xcrun simctl io "$phone" screenshot "$out/title.png"
 folder=$(xcrun simctl get_app_container "$phone" "$id" data)

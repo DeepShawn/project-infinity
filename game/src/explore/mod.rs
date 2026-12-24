@@ -10,6 +10,7 @@ pub mod path;
 pub mod quest;
 pub mod sight;
 pub mod view;
+pub mod wild;
 
 use ground::Feet;
 use inf_core::{Quat, V3, clamp01, damp, hash, lerp, m, smoothstep, v3};

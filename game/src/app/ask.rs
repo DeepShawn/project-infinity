@@ -26,8 +26,9 @@ impl Ask {
             '\u{8}' => if self.at > 0 { self.at -= 1; self.text.remove(self.at); }
             '\u{11}' => self.at = self.at.saturating_sub(1),
             '\u{12}' => self.at = (self.at + 1).min(self.text.len()),
-            '\u{13}' => self.at = self.line(self.at).0.saturating_sub(1),
-            '\u{14}' => self.at = (self.line(self.at).1 + 1).min(self.text.len()),
+            // Up and down keep the column as far as the other line goes.
+            '\u{13}' => { let (a, _) = self.line(self.at); self.at = if a == 0 { 0 } else { let (b, e) = self.line(a - 1); (b + self.at - a).min(e) } }
+            '\u{14}' => { let (a, e) = self.line(self.at); self.at = if e == self.text.len() { e } else { let (b, f) = self.line(e + 1); (b + self.at - a).min(f) } }
             '\n' if !self.long => {}
             '\t' => for _ in 0..2 { self.put(' ') },
             c if (c == '\n' || !c.is_control()) && self.text.len() < MOST => { self.text.insert(self.at, c); self.at += 1 }

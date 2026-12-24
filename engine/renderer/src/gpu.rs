@@ -68,6 +68,8 @@ impl Gpu {
     }
     /// A device without a window, for tests and screenshots.
     pub async fn headless(w: u32, h: u32) -> Result<Gpu, String> {
+        // Tests and tools have nobody else to tell about mistakes.
+        if log::set_logger(&Loud).is_ok() { log::set_max_level(log::LevelFilter::Warn) }
         let mut d = InstanceDescriptor::new_without_display_handle();
         d.backends = Backends::PRIMARY | Backends::GL;
         Gpu::new(&Instance::new(d), None, w, h).await
@@ -97,7 +99,7 @@ impl Gpu {
     /// The pixels of a picture as RGBA, without waiting: a browser does not let one wait.
     #[cfg(target_arch = "wasm32")]
     pub fn read_soon(&self, t: &Texture, f: impl FnOnce(Vec<u8>) + 'static) {
-        let (w, h, swap) = (t.width() as usize, t.height() as usize, matches!(t.format(), TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb));
+        let (w, h, swap) = (t.width() as usize, t.height() as usize, swapped(t));
         let (b, row) = self.fetch(t);
         let c = b.clone();
         b.slice(..).map_async(MapMode::Read, move |r| {
@@ -115,7 +117,10 @@ impl Gpu {
         s.map_async(MapMode::Read, |r| r.expect("读回失败"));
         self.device.poll(PollType::wait_indefinitely()).expect("读回失败");
         let d = s.get_mapped_range().expect("读回失败");
-        (0..h as usize).flat_map(|y| d[y * row as usize..][..w as usize * 4].to_vec()).collect()
+        let mut v: Vec<u8> = (0..h as usize).flat_map(|y| d[y * row as usize..][..w as usize * 4].to_vec()).collect();
+        // Windows and phones like to store blue first.
+        if swapped(t) { for p in v.chunks_exact_mut(4) { p.swap(0, 2) } }
+        v
     }
     pub fn resize(&mut self, w: u32, h: u32) {
         let (w, h) = (w.clamp(1, self.caps.max_texture), h.clamp(1, self.caps.max_texture));
@@ -149,6 +154,13 @@ impl Gpu {
         b
     }
 }
+struct Loud;
+impl log::Log for Loud {
+    fn enabled(&self, m: &log::Metadata) -> bool { m.level() <= log::Level::Warn }
+    fn log(&self, r: &log::Record) { if self.enabled(r.metadata()) { eprintln!("{}: {}", r.level(), r.args()) } }
+    fn flush(&self) {}
+}
+fn swapped(t: &Texture) -> bool { matches!(t.format(), TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb) }
 /// `v / 65536` as an IEEE half float.
 fn half(v: u32) -> u16 {
     if v == 0 { return 0 }
@@ -195,7 +207,7 @@ pub struct Shared {
     pub layout: BindGroupLayout, pub pipes: PipelineLayout,
     pub uni: Stream, pub stream: Stream,
     pub main: BindGroup, /** The same without textures that are being drawn into. */ pub plain: BindGroup,
-    pub views: Views, blank: Views,
+    pub views: Views, blank: Views, /** Whose shadows are bound: 1 those of rooms, 2 those of the open ground. */ pub caster: u8,
     linear: Sampler, clamp: Sampler, compare: Sampler,
 }
 #[derive(Clone)]
@@ -238,7 +250,7 @@ impl Shared {
         let stream = Stream::new(g, "stream", BufferUsages::VERTEX, 1 << 19, 16, 0);
         let bind = |v: &Views| Self::bind(g, &layout, uni.buf(), v, &linear, &clamp, &compare);
         let (main, plain) = (bind(&views), bind(&views));
-        Shared { quads: None, main, plain, blank: views.clone(), views, layout, pipes, uni, stream, linear, clamp, compare }
+        Shared { quads: None, main, plain, blank: views.clone(), views, caster: 0, layout, pipes, uni, stream, linear, clamp, compare }
     }
     fn bind(g: &Gpu, l: &BindGroupLayout, u: &Buffer, v: &Views, a: &Sampler, b: &Sampler, c: &Sampler) -> BindGroup {
         let t = |b, v| BindGroupEntry { binding: b, resource: BindingResource::TextureView(v) };

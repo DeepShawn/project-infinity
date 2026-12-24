@@ -10,6 +10,7 @@ pub mod codec;
 pub mod hash;
 pub mod jobs;
 pub mod math;
+pub mod mesh;
 pub mod noise;
 pub mod poem;
 pub mod rng;

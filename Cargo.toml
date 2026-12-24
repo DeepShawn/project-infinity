@@ -13,7 +13,7 @@ members = [
   "platforms/web/rust",
   "platforms/web/audio",
   "platforms/native",
-  # "engine/life",
+  "engine/life",
   "engine/scripting",
 ]
 

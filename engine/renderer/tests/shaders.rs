@@ -4,13 +4,15 @@ use wgpu::naga::{back::glsl, front::wgsl, valid};
 
 const COMMON: &str = include_str!("../../../shaders/common.wgsl");
 const AIR: &str = include_str!("../../../shaders/air.wgsl");
-const ALL: [(&str, &[&str]); 7] = [
+const GROUND: &str = include_str!("../../../shaders/ground.wgsl");
+const ALL: [(&str, &[&str]); 8] = [
     ("ui", &[include_str!("../../../shaders/ui.wgsl")]),
     ("post", &[include_str!("../../../shaders/post.wgsl")]),
     ("chamber", &[include_str!("../../../shaders/chamber.wgsl")]),
     ("deep", &[include_str!("../../../shaders/deep.wgsl")]),
     ("space", &[AIR, include_str!("../../../shaders/space.wgsl")]),
-    ("land", &[AIR, include_str!("../../../shaders/land.wgsl")]),
+    ("land", &[AIR, GROUND, include_str!("../../../shaders/land.wgsl")]),
+    ("wild", &[AIR, GROUND, include_str!("../../../shaders/wild.wgsl")]),
     ("micro", &[include_str!("../../../shaders/micro.wgsl")]),
 ];
 

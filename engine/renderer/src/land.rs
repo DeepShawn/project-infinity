@@ -1,6 +1,6 @@
 //! The ground of the planet in focus: streamed tiles, sky, sea and clouds.
 
-use crate::{deep::{Cam, Camera}, gpu::*};
+use crate::{deep::{Cam, Camera}, gpu::*, wild::{self, Place, Wild, WildView}};
 use bytemuck::{Pod, Zeroable};
 use inf_core::{Quat, V3};
 use inf_universe::planet::{self, Tile, TileId, Vert};
@@ -17,20 +17,22 @@ pub struct LandView<'a> {
     pub air: [f32; 3], pub scale: f64, pub cloud: f32, pub cloud_tint: [f32; 3], pub cloud_height: f64,
     pub seed: f32, /** 0 none, 1 water, 2 lava. */ pub sea: u8, pub plant: [f32; 3], /** Whether the life map belongs to this planet. */ pub living: bool,
     pub sky: f32, pub sky_turn: Quat,
+    /// What stands on it.
+    pub wild: Option<WildView<'a>>,
 }
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-struct U { c: Cam, beta: [f32; 4], size: [f32; 4], sun: [f32; 4], color: [f32; 4], up: [f32; 4], cloud: [f32; 4], look: [f32; 4], sky: [f32; 4], plant: [f32; 4], more: [f32; 4] }
+struct U { c: Cam, beta: [f32; 4], size: [f32; 4], sun: [f32; 4], color: [f32; 4], up: [f32; 4], cloud: [f32; 4], look: [f32; 4], sky: [f32; 4], plant: [f32; 4], more: [f32; 4], shift: [f32; 4], base: [f32; 4], wind: [f32; 4], casts: [f32; 4], cast: [[[f32; 4]; 4]; 2] }
 static VERT: [VertexAttribute; 4] = vertex_attr_array![0 => Float32x3, 1 => Float32, 2 => Snorm8x4, 3 => Unorm8x4];
 static TILE: [VertexAttribute; 2] = vertex_attr_array![4 => Float32x4, 5 => Float32x4];
 
 struct Mesh { buf: Buffer, center: V3, used: std::cell::Cell<u64> }
 struct Pipes { land: RenderPipeline, sky: RenderPipeline, cloud: RenderPipeline, clear: RenderPipeline, samples: u32 }
-pub struct Land { module: Option<ShaderModule>, pipes: Option<Pipes>, index: Option<(Buffer, u32)>, tiles: HashMap<(u64, TileId), Mesh>, frame: u64, life: Option<(Texture, (u32, u32))> }
-pub struct Ready { off: u32, tiles: Vec<((u64, TileId), u32)>, cloud: bool, sky: bool }
+pub struct Land { module: Option<ShaderModule>, pipes: Option<Pipes>, index: Option<(Buffer, u32)>, tiles: HashMap<(u64, TileId), Mesh>, frame: u64, life: Option<(Texture, (u32, u32))>, pub wild: Wild }
+pub struct Ready { off: u32, tiles: Vec<((u64, TileId), u32)>, cloud: bool, sky: bool, wild: Option<wild::Ready> }
 
 impl Land {
-    pub fn new() -> Land { Land { module: None, pipes: None, index: None, tiles: HashMap::new(), frame: 0, life: None } }
+    pub fn new() -> Land { Land { module: None, pipes: None, index: None, tiles: HashMap::new(), frame: 0, life: None, wild: Wild::default() } }
     /// Whether a tile is loaded. Asking keeps it: pieces that wait for their neighbours, or that
     /// have been split further, are needed as much as those that are drawn.
     pub fn has(&self, planet: u64, id: TileId) -> bool { self.tiles.get(&(planet, id)).is_some_and(|t| { t.used.set(self.frame); true }) }
@@ -41,7 +43,7 @@ impl Land {
         self.tiles.insert((planet, t.id), Mesh { buf: g.buffer("tile", bytemuck::cast_slice::<Vert, u8>(&t.verts), BufferUsages::VERTEX), center: t.center, used: std::cell::Cell::new(self.frame) });
     }
     /// Forgets everything: the worlds have changed.
-    pub fn clear(&mut self) { self.tiles.clear() }
+    pub fn clear(&mut self) { self.tiles.clear(); self.wild.clear(); self.wild.mow(|_| false) }
     /// Forgets the tiles that were not needed for longest.
     pub fn trim(&mut self, keep: usize) {
         if self.tiles.len() <= keep { return }
@@ -49,6 +51,7 @@ impl Land {
         age.sort_unstable();
         let many = (self.tiles.len() - keep).min(age.len());
         for (_, k) in &age[..many] { self.tiles.remove(k); }
+        self.wild.mow(|k| self.tiles.contains_key(k));
     }
     /// The map of living things: plants, lamps, fields and herds in the four channels.
     pub fn set_life(&mut self, g: &Gpu, s: &mut Shared, w: u32, h: u32, map: &[[u8; 4]]) {
@@ -62,7 +65,7 @@ impl Land {
     }
     fn pipes(&mut self, g: &Gpu, s: &Shared, samples: u32) {
         if self.pipes.as_ref().is_some_and(|p| p.samples == samples) { return }
-        let m = self.module.get_or_insert_with(|| g.modules("land", &[include_str!("../../../shaders/air.wgsl"), include_str!("../../../shaders/land.wgsl")]));
+        let m = self.module.get_or_insert_with(|| g.modules("land", &[include_str!("../../../shaders/air.wgsl"), include_str!("../../../shaders/ground.wgsl"), include_str!("../../../shaders/land.wgsl")]));
         let b = [vertex(&VERT, size_of::<Vert>(), false), vertex(&TILE, 32, true)];
         let le = CompareFunction::LessEqual;
         let f = Some(g.caps.hdr);
@@ -84,10 +87,17 @@ impl Land {
         let c = |c: [f32; 3], w: f32| [c[0], c[1], c[2], w];
         let haze = 0.06 * (v.air[0] * 0.2 + v.air[1] * 0.7 + v.air[2] * 0.1);
         let near = (h.abs() * 0.02).clamp(0.05, 1000.0);
+        // Shadows, seen from wherever the things of a pass are placed.
+        let w = v.wild.filter(|_| v.fade >= 1.0);
+        let maps = w.filter(|w| w.side > 0).map_or(0, |w| w.casts.iter().flatten().count());
+        let cast = |origin: V3| core::array::from_fn(|i| w.and_then(|w| w.casts[i]).map_or([[0.0; 4]; 4], |c| wild::matrix(c.at, c.sun, c.range, origin)));
+        let texel = |i: usize| w.and_then(|w| w.casts[i].map(|c| (2.0 * c.range / w.side.max(1) as f64) as f32)).unwrap_or(1.0);
+        let wrap = |p: V3| f(V3 { x: p.x.rem_euclid(512.0), y: p.y.rem_euclid(512.0), z: p.z.rem_euclid(512.0) }, 0.0);
         let u = U {
             c: v.cam.gpu(size, 1.0, near, 4.0 * v.radius), beta: c(v.air.map(|a| a * 0.27), haze), size: [v.radius as f32, v.scale as f32, (7.0 * v.scale) as f32, 11.0 * v.bright],
             sun: f(v.sun, 1.0), color: c(v.sun_color, steps as f32 * 0.7), up: f(up, h as f32), cloud: c(v.cloud_tint, v.cloud), look: [v.seed, v.sea as f32, v.cloud_height as f32, v.fade],
             sky: [v.sky_turn.x as f32, v.sky_turn.y as f32, v.sky_turn.z as f32, v.sky_turn.w as f32], plant: c(v.plant, v.living as u8 as f32), more: [v.sky, steps as f32, 0.0, 0.0],
+            shift: [0.0, 0.0, 0.0, w.map_or(0.0, |w| w.storm)], base: wrap(v.cam.eye), wind: f(w.map_or(V3::X, |w| w.wind), 1.0), casts: [maps as f32, texel(0), texel(1), w.map_or(1.0, |w| w.side as f32)], cast: cast(v.cam.eye),
         };
         let off = s.uniform(&u);
         let mut tiles = vec![];
@@ -102,8 +112,16 @@ impl Land {
         }
         // Near things first, so that hidden ones cost nothing.
         tiles.sort_by(|a, b| { let d = |k: &(u64, TileId)| (self.tiles[k].center - v.cam.eye).len(); d(&a.0).total_cmp(&d(&b.0)) });
-        Ready { off, tiles, cloud: v.cloud > 0.02 && v.cloud_height > 0.0, sky: v.fade >= 1.0 }
+        let wild = w.map(|w| self.wild.prepare(g, s, v.planet, &w, samples, off, &mut |s, p| s.uniform(&match p {
+            Place::Eye => u,
+            Place::Tile(id) => { let c = id.dir(0.5, 0.5) * v.radius; let c = self.tiles.get(&(v.planet, id)).map_or(c, |t| t.center); U { shift: f(c - v.cam.eye, w.storm), base: wrap(c), more: [v.sky, steps as f32, w.far, 0.0], ..u } }
+            // A map knows only itself, and nothing in it moves.
+            Place::Cast(i) => w.casts[i].map_or(u, |c| { let k = wild::matrix(c.at, c.sun, c.range, c.at); U { shift: [0.0; 4], base: wrap(c.at), cast: [k, k], ..u } }),
+        })));
+        Ready { off, tiles, cloud: v.cloud > 0.02 && v.cloud_height > 0.0, sky: v.fade >= 1.0, wild }
     }
+    /// Renders what has to be there before the picture is begun.
+    pub fn shadows(&self, s: &Shared, e: &mut CommandEncoder, r: &Ready) { if let Some(w) = &r.wild { self.wild.shadows(s, e, w) } }
     pub fn draw(&self, s: &Shared, p: &mut RenderPass, r: &Ready) {
         let (Some(pp), Some((ib, n))) = (&self.pipes, &self.index) else { return };
         p.set_bind_group(0, &s.main, &[r.off]);
@@ -116,6 +134,7 @@ impl Land {
             p.set_vertex_buffer(1, s.stream.at(*o));
             p.draw_indexed(0..*n, 0, 0..1);
         }
+        if let Some(w) = &r.wild { self.wild.draw(s, p, w); p.set_bind_group(0, &s.main, &[r.off]) }
         if r.sky { p.set_pipeline(&pp.sky); p.draw(0..3, 0..1) }
         if r.cloud { p.set_pipeline(&pp.cloud); p.draw(0..3, 0..1) }
     }

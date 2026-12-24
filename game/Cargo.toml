@@ -13,6 +13,7 @@ inf-dimension.workspace = true
 inf-spacetime.workspace = true
 inf-script.workspace = true
 inf-universe.workspace = true
+inf-life.workspace = true
 inf-renderer.workspace = true
 log.workspace = true
 bytemuck.workspace = true

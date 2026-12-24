@@ -6,13 +6,16 @@ apk=$1; out=$2; api=${API:-34}
 app=io.github.deepshawn.infinity.debug
 image="system-images;android-$api;google_apis;x86_64"
 mkdir -p "$out"
+# The tool that makes a device and the one that runs it do not agree on where devices live.
+export ANDROID_AVD_HOME=${ANDROID_AVD_HOME:-$HOME/.android/avd}
+mkdir -p "$ANDROID_AVD_HOME"
 sdk=$ANDROID_HOME/cmdline-tools/latest/bin
 yes 2>/dev/null | "$sdk/sdkmanager" --licenses >/dev/null || true
 "$sdk/sdkmanager" --install platform-tools emulator "$image" >/dev/null
 echo no | "$sdk/avdmanager" --silent create avd --name infinity --package "$image" --device pixel_6 --force
 "$ANDROID_HOME/emulator/emulator" -avd infinity -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores "$(nproc)" >"$out/emulator.txt" 2>&1 &
 adb=$ANDROID_HOME/platform-tools/adb
-timeout 240 "$adb" wait-for-device
+timeout 240 "$adb" wait-for-device || { cat "$out/emulator.txt"; exit 1; }
 for _ in $(seq 180); do [ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
 "$adb" shell settings put global window_animation_scale 0
 "$adb" shell settings put secure immersive_mode_confirmations confirmed

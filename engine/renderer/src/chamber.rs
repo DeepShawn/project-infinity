@@ -151,7 +151,7 @@ struct Node { off: u32, flip: bool, cut: bool, level: u32, fixed: Key, /** Where
 pub struct Limits { /** Levels of gates within gates. */ pub depth: u32, /** Spaces drawn in one frame. */ pub views: usize, /** Side of a shadow map; 0 switches shadows off. */ pub shadow: u32 }
 
 struct Pipes { solid: [[RenderPipeline; 2]; 2], shadow: RenderPipeline, sky: RenderPipeline, mark: RenderPipeline, reset: RenderPipeline, leave: RenderPipeline, far: RenderPipeline, pool: RenderPipeline, veil: RenderPipeline, beam: RenderPipeline, mote: RenderPipeline, body: RenderPipeline, samples: u32 }
-struct Shadows { size: u32, layers: Vec<(TextureView, u64)>, jobs: Vec<Job> }
+struct Shadows { size: u32, layers: Vec<(TextureView, u64)>, all: TextureView, jobs: Vec<Job> }
 struct Job { layer: usize, off: u32, fixed: Key, sent: Option<u32>, moving: (u32, u32) }
 
 pub struct Chamber {
@@ -231,6 +231,7 @@ impl Chamber {
         let f = self.frame;
         self.meshes.retain(|_, m| f - m.used < 240);
         if self.shadows.as_ref().is_none_or(|q| q.size != lim.shadow) { self.make_shadows(g, s, lim.shadow) }
+        else if s.caster != 1 && let Some(q) = &self.shadows { s.views.shadow = q.all.clone(); s.caster = 1; s.rebind(g) }
         if let Some(q) = &mut self.shadows { q.jobs.clear() }
         let (moving, cells, figures) = Self::images(r);
         let r = Room { moving: &moving, cells: &cells, figures: &figures, ..*r };
@@ -423,9 +424,11 @@ impl Chamber {
         let real = size.max(1);
         let t = g.texture_as("shadows", (real, real, LAYERS), TextureDimension::D2, TextureFormat::Depth32Float, TextureUsages::RENDER_ATTACHMENT, Some(TextureViewDimension::D2Array));
         let layers = (0..LAYERS).map(|i| (t.create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::D2), base_array_layer: i, array_layer_count: Some(1), ..Default::default() }), 0)).collect();
-        s.views.shadow = t.create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..Default::default() });
+        let all = t.create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..Default::default() });
+        s.views.shadow = all.clone();
+        s.caster = 1;
         s.rebind(g);
-        self.shadows = Some(Shadows { size, layers, jobs: vec![] });
+        self.shadows = Some(Shadows { size, layers, all, jobs: vec![] });
     }
     fn verts<'a>(&'a self, s: &'a Shared, k: &Key, sent: Option<u32>) -> Option<(BufferSlice<'a>, u32)> {
         let m = &self.meshes[k];

@@ -57,6 +57,7 @@ fn main() {
             for (id, mut d) in done { c.done(&mut x, &mut r, id, &mut d); }
         }
         let t1 = std::time::Instant::now();
+        let sizes: std::collections::BTreeMap<u8, usize> = c.around().iter().fold(Default::default(), |mut m, t| { *m.entry(t.level).or_default() += 1; m });
         r.ui.begin(w as f32, h as f32, 1.0);
         let (layers, look) = c.layers(&x, &r, tier, tan, 40.0);
         let names: Vec<_> = layers.iter().map(|l| match l { Layer::Web(v) => format!("web {:.2}", v.fade), Layer::Galaxy(v) => format!("galaxy {:.2}", v.fade), Layer::Isles(v) => format!("isles {:.2}", v.fade), Layer::Space(v) => format!("space sky {:.2} balls {} lines {} specks {}", v.sky, v.balls.len(), v.lines.len(), v.specks.len()), Layer::Land(v) => format!("land {:.2} tiles {}", v.fade, v.tiles.len()), Layer::Crystal(v) => format!("crystal {:.2}/{:.2}", v.fade, v.solid), Layer::Beads(v) => format!("beads {:.2} n {}", v.fade, v.beads.len()), Layer::Cloud(v) => format!("cloud {:.2}", v.fade), Layer::Room(..) => "room".into() }).collect();
@@ -64,6 +65,8 @@ fn main() {
         let k = std::time::Instant::now();
         r.render_to(&Frame { layers: &layers, look, mirror: false }, &v);
         let px = r.gpu.read(&tex);
+        let wild = c.wild.count();
+        println!("wild {wild:?}, {} triangles, tile sizes {:?}", r.land.wild.drawn.get(), sizes);
         println!("{n:2} lg {:6.2} {} layers {list} {names:?} tiles {} ready {:?} compose {:?} draw {:?}", x.lg, x.stage().name(), r.land.count(), t1 - t0, k - t1, k.elapsed());
         let mut e = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(format!("{}/{n:02}.png", a[1])).unwrap()), w, h);
         e.set_color(png::ColorType::Rgba);

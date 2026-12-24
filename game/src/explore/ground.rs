@@ -61,14 +61,18 @@ impl Feet {
 /// Which tiles to draw, and which to ask for, most urgent first.
 #[derive(Default)]
 pub struct Choice { pub draw: Vec<TileId>, pub want: Vec<(f64, TileId)> }
-pub const DEEPEST: u8 = 19;
-/// `fine` is how large, in radians, a tile may look before it is split.
-pub fn choose(land: &Land, eye: V3, look: V3, fine: f64, has: &dyn Fn(TileId) -> bool) -> Choice {
+/// Edge of the smallest tiles, metres.
+pub const FINEST: f64 = 14.0;
+/// `fine` is how large, in radians, a tile may look before it is split; `under` is the height of the
+/// ground below the eye, for one may stand on a mountain and still look at one's feet.
+pub fn choose(land: &Land, eye: V3, under: f64, look: V3, fine: f64, has: &dyn Fn(TileId) -> bool) -> Choice {
     let mut c = Choice::default();
     let r = land.radius;
     let l = eye.len();
     let up = eye / l;
     let alt = (l - r).max(2.0);
+    let (low, near) = (eye - up * under, (l - r - under).max(1.5));
+    let deepest = inf_life::grove::level(r, FINEST);
     // Beyond the horizon only what rises above it can be seen.
     let rim = r / (r + alt) * r / (r + 1.4 * land.relief);
     let hidden = |t: TileId| {
@@ -86,9 +90,9 @@ pub fn choose(land: &Land, eye: V3, look: V3, fine: f64, has: &dyn Fn(TileId) ->
     while let Some(t) = todo.pop() {
         if hidden(t) { continue }
         let size = t.span() * r;
-        let d = ((t.dir(0.5, 0.5) * r - eye).len() - size * 0.75).max(alt * 0.7);
+        let d = ((t.dir(0.5, 0.5) * r - low).len() - size * 0.75).max(near * 0.7);
         let big = size / d;
-        if big > fine && t.level < DEEPEST {
+        if big > fine && t.level < deepest {
             let kids = t.kids();
             let missing: Vec<_> = kids.iter().filter(|k| !hidden(**k) && !has(**k)).collect();
             if missing.is_empty() { todo.extend(kids); continue }
@@ -100,6 +104,17 @@ pub fn choose(land: &Land, eye: V3, look: V3, fine: f64, has: &dyn Fn(TileId) ->
     let mut seen = HashSet::new();
     c.want.retain(|w| seen.insert(w.1));
     c
+}
+
+/// Whether any part of a tile can be in the picture. Hills reach as high as their tile is wide, or
+/// as high as the highest on this world.
+pub fn in_view(land: &Land, t: TileId, eye: V3, under: f64, axes: &[V3; 3], tan: &[f64; 2]) -> bool {
+    let size = t.span() * land.radius;
+    let q = t.dir(0.5, 0.5) * (land.radius + if size < 3000.0 { under } else { 0.0 }) - eye;
+    let r = 0.78 * size + (1.6 * land.relief).min(1.3 * size) + 2.0;
+    let z = -q.dot(axes[2]);
+    let side = |v: f64, t: f64| v.abs() < z * t + r * (1.0 + t * t).sqrt();
+    z > -r && side(q.dot(axes[0]), tan[0]) && side(q.dot(axes[1]), tan[1])
 }
 
 /// The frame of a building site: east, up, and towards the viewer when facing north.
@@ -127,8 +142,22 @@ mod tests {
             let have = std::cell::RefCell::new(HashSet::new());
             // Ask, receive, ask again: the picture settles and then needs nothing more.
             let mut rounds = 0;
-            let c = loop { let c = choose(&l, eye, V3::Y, 0.8, &|t| have.borrow().contains(&t)); if c.want.is_empty() { break c } rounds += 1; assert!(rounds < 40); for w in &c.want { have.borrow_mut().insert(w.1); } };
+            let c = loop { let c = choose(&l, eye, 0.0, V3::Y, 0.8, &|t| have.borrow().contains(&t)); if c.want.is_empty() { break c } rounds += 1; assert!(rounds < 40); for w in &c.want { have.borrow_mut().insert(w.1); } };
             assert!(c.draw.len() < 420, "{} tiles from {alt} m", c.draw.len());
+            // On top of a mountain the ground is as fine as by the sea, and what is in the picture is drawn.
+            let high = choose(&l, eye + V3::Z * 700.0, 700.0, V3::Y, 0.8, &|_| true);
+            let finest = |c: &Choice| c.draw.iter().map(|t| t.level).max();
+            assert_eq!(finest(&high), finest(&choose(&l, eye, 0.0, V3::Y, 0.8, &|_| true)));
+            let (axes, tan) = ([V3::X, V3::Z, V3::Y * -1.0], [0.4, 0.7]);
+            let seen: Vec<TileId> = c.draw.iter().filter(|t| in_view(&l, **t, eye, 0.0, &axes, &tan)).copied().collect();
+            assert!(seen.len() * 3 < c.draw.len() * 2);
+            for _ in 0..300 {
+                let v = (axes[2] * -1.0 + axes[0] * (r.range(-1.0, 1.0) * tan[0]) + axes[1] * (r.range(-1.0, 0.0) * tan[1])).norm();
+                // Where a ray through the picture meets the globe.
+                let b = eye.dot(v);
+                let h = b * b - eye.len2() + l.radius * l.radius;
+                if h > 0.0 { let d = (eye + v * (-b - h.sqrt())).norm(); assert!(seen.iter().any(|t| holds(*t, d)), "from {alt} m") }
+            }
             // Any spot in view lies in exactly one tile.
             for _ in 0..200 {
                 let d = (V3::Z + V3::Y * (r.f64() * 0.7 * (2.0 * alt / l.radius).sqrt().min(1.0)) + V3::X * ((r.f64() - 0.5) * 0.3 * (2.0 * alt / l.radius).sqrt().min(1.0))).norm();
