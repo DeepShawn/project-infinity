@@ -631,7 +631,7 @@ impl Cosmos {
             }
             // And a spray too fine to count, which weighs nothing.
             let tint = if a.kind == BodyKind::Star { 0x02FF_C080 } else { 0x02FF_9050 };
-            for _ in 0..(self.spray as f64 * (0.25 + 3.0 * lost).min(1.0)) as usize {
+            for _ in 0..(self.spray as f64 * (0.25 + 3.0 * lost).max(if graze { 0.9 } else { 0.0 }).min(1.0)) as usize {
                 if self.dust.len() >= self.most_dust as usize { break }
                 let mut u = self.rng.unit4();
                 if self.laws.dim < 4 { u.w = 0.0 }
@@ -641,6 +641,17 @@ impl Cosmos {
                 let sp = vesc * self.rng.range(0.55, 1.3);
                 let from = com_p + dir * (self.bodies[i].radius * self.rng.range(1.02, 1.5));
                 let t = vary(tint, &mut self.rng);
+                if graze && self.rng.f64() < 0.7 {
+                    // Torn off sideways, it does not fall back but spreads out into a glowing disc.
+                    let ahead = along.norm();
+                    let turn = self.rng.f64() * m::TAU;
+                    let out = n * m::cos(turn) + ahead * m::sin(turn);
+                    let on = ahead * m::cos(turn) - n * m::sin(turn);
+                    let r = self.bodies[i].radius * self.rng.range(1.25, 3.8);
+                    let v = (self.laws.big_g() * keep / r).sqrt() * self.rng.range(0.93, 1.09);
+                    self.dust.push(com_p + (out + u * 0.045).norm() * r, com_v + (on + u * 0.05) * v, t);
+                    continue;
+                }
                 self.dust.push(from, com_v + dir * sp, t);
             }
             self.bodies[i].vel -= kick / keep;

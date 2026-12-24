@@ -112,10 +112,13 @@ fn moon(q: &Recipe, c: &mut Cosmos) {
     e.spin = 2600.0;
     let mut t = Body::new(BodyKind::Rock, 0.45e-6, 1.0);
     // It arrives at a little more than the speed of falling, and off the middle.
-    let far = 3.6e-4;
+    let far = 7.0e-4;
     let meet = (e.radius + t.radius) * r.range(0.62, 0.74);
     let fast = (2.0 * g * (e.mass + t.mass) / far).sqrt() * 1.35;
-    let from = v4(far, 0.0, meet * 2.6, 0.0);
+    // Falling bends its way: this is how far beside it has to aim to pass the middle at `meet`.
+    let deep = g * (e.mass + t.mass);
+    let beside = meet * (fast * fast - 2.0 * deep / far + 2.0 * deep / meet).sqrt() / fast;
+    let from = v4((far * far - beside * beside).sqrt(), 0.0, beside, 0.0);
     t = t.at(p + from, v + v4(-fast, 0.0, 0.0, 0.0));
     (e.look, t.look) = (r.next_u32() | 1, r.next_u32() | 1);
     c.add(e);
@@ -254,15 +257,18 @@ mod tests {
         assert!(torn);
         assert_eq!(c.bodies.iter().filter(|b| b.kind == BodyKind::Hole).count(), 1);
     }
-    #[test] fn an_impact_leaves_something_in_orbit() {
-        let q = Recipe::new(find("moon").unwrap(), 5, 0);
-        let mut c = q.build();
-        let mut hit = false;
-        for _ in 0..60 * 6 { c.tick(&Input { dt: q.scene().rate / 60.0, cmds: vec![] }); hit |= c.events.iter().any(|e| matches!(e, Event::Impact { vapour: true, .. })) }
-        assert!(hit);
-        let e = c.bodies.iter().filter(|b| b.kind != BodyKind::Star).max_by(|a, b| a.mass.total_cmp(&b.mass)).unwrap().clone();
-        let bound = c.bodies.iter().filter(|b| b.id != e.id && b.kind != BodyKind::Star).filter(|b| 0.5 * (b.vel - e.vel).len2() < c.laws.big_g() * e.mass / (b.pos - e.pos).len()).count();
-        assert!(bound > 0 && e.mass > 2.4e-6, "{bound} {}", e.mass);
+    #[test] fn every_seed_makes_a_moon() {
+        for seed in 1..=40 {
+            let q = Recipe::new(find("moon").unwrap(), seed, 0);
+            let mut c = q.build();
+            let mut hit = 0;
+            for k in 0..60 * 30 { c.tick(&Input { dt: q.scene().rate / 60.0, cmds: vec![] }); if hit == 0 && c.events.iter().any(|e| matches!(e, Event::Impact { vapour: true, .. })) { hit = k } }
+            let e = c.bodies.iter().filter(|b| b.kind != BodyKind::Star).max_by(|a, b| a.mass.total_cmp(&b.mass)).unwrap().clone();
+            let mut bound: Vec<(f64, f64)> = c.bodies.iter().filter(|b| b.id != e.id && b.kind != BodyKind::Star).filter(|b| 0.5 * (b.vel - e.vel).len2() < c.laws.big_g() * e.mass / (b.pos - e.pos).len()).map(|b| (b.mass, (b.pos - e.pos).len() / e.radius)).collect();
+            bound.sort_by(|a, b| b.0.total_cmp(&a.0));
+// Ours has 3.7e-8 of the mass of the Sun.
+            assert!(hit > 0 && e.mass > 2.7e-6 && bound.first().is_some_and(|b| b.0 > 1e-8 && b.0 < 1.2e-7), "{seed}: {hit} {} {bound:?}", e.mass);
+        }
     }
     #[test] fn pebbles_become_planets() {
         let (a, b) = run("birth", 60 * 16);
