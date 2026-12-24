@@ -248,6 +248,8 @@ impl Land {
         let bands = 0.5 + 0.35 * m::cos(6.0 * m::asin(d.y));
         (t, clamp01(bands * (0.35 + 0.8 * self.wet) + 0.55 * noise::fbm3(self.seed ^ 92, d * 3.0, 3, 0.5)))
     }
+    /// How well plants bear this temperature: 1 is good, 0 deadly.
+    pub fn mild(t: f64) -> f64 { smoothstep(258.0, 271.0, t) * (1.0 - smoothstep(316.0, 332.0, t)) }
     /// Colour of the ground, linear RGB, with a smoothness in the fourth channel.
     pub fn color(&self, d: V3, h: f64, steep: f64) -> [f64; 4] {
         let (t, wet) = self.weather(d, h);
@@ -257,10 +259,14 @@ impl Land {
         let c = match self.climate {
             Climate::Garden => {
                 let sand = self.soil;
-                let steppe = mix(self.soil, self.plant, 0.45);
-                let forest = self.plant.map(|c| c * 0.62);
+                // Among leaves lie dead ones, moss and earth: the ground is never as colourful as a leaf.
+                let grey = 0.30 * self.plant[0] + 0.55 * self.plant[1] + 0.15 * self.plant[2];
+                let green = mix(self.plant.map(|c| lerp(c, grey, 0.30)), self.soil, 0.10);
+                let steppe = mix(self.soil, green, 0.45);
+                let forest = green.map(|c| c * 0.66);
                 let mut c = mix(sand, mix(steppe, forest, smoothstep(0.42, 0.75, wet + 0.1 * grain)), smoothstep(0.2, 0.42, wet + 0.12 * grain));
                 c = mix(mix(self.soil, self.stone, 0.4), c, smoothstep(262.0, 276.0, t));
+                c = mix(mix(self.soil, self.stone, 0.15), c, 1.0 - smoothstep(316.0, 332.0, t));
                 c = mix(sand.map(|c| c * 1.12), c, smoothstep(4.0, 34.0, h + 9.0 * grain));
                 c = mix(c, self.stone, rock);
                 let snow = smoothstep(270.0, 262.0, t + 7.0 * grain) * (1.0 - 0.75 * rock);
@@ -355,7 +361,7 @@ impl Land {
             let e = d.any_perp() * 0.002;
             let steep = (self.height((d + e).norm(), 4000.0) - h).abs() / (0.002 * self.radius);
             let (t, wet) = self.weather(d, h);
-            let score = if self.climate == Climate::Garden { 1.8 * smoothstep(0.25, 0.6, wet) } else { 0.0 } - d.y.abs() * 1.5 - steep * 30.0 - if h < self.shape(d, 400.0).1 + 25.0 { 9.0 } else { 0.0 } - (t - 290.0).abs() / 90.0 - if h > 0.35 * self.relief { 1.0 } else { 0.0 };
+            let score = if self.climate == Climate::Garden { 1.8 * smoothstep(0.25, 0.6, wet) - 6.0 * (1.0 - Land::mild(t)) } else { 0.0 } - d.y.abs() * 1.5 - steep * 30.0 - if h < self.shape(d, 400.0).1 + 25.0 { 9.0 } else { 0.0 } - (t - 290.0).abs() / 90.0 - if h > 0.35 * self.relief { 1.0 } else { 0.0 };
             if score <= best.0 - 1.6 { continue }
             // Better still with something to look at: heights or a coast not too far away.
             let (e1, e2) = (d.any_perp(), d.any_perp().cross(d));

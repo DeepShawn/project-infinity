@@ -62,13 +62,13 @@ fn sponge(p: vec3<f32>, most: i32) -> vec2<f32> {
     t = max(h.x, 0.0) + ign(i.pos.xy) * 0.002;
     var r = vec2(1.0);
     var hit = false;
-    var used = 0.0;
+    var close = 9.0;
     for (var k = 0; k < 160; k++) {
         if (k >= steps || t > h.y) { break; }
         // Finer levels only where they can be seen.
         let most = clamp(i32(ceil(-log2(px * max(t, 1e-4) * 0.7) / 1.585)), 2, i32(u.a.y));
         r = sponge(e + d * t, most);
-        used += 1.0;
+        close = min(close, r.x);
         if (r.x < px * t * 0.8) { hit = true; break; }
         t += r.x * 0.86;
     }
@@ -97,7 +97,7 @@ fn sponge(p: vec3<f32>, most: i32) -> vec2<f32> {
         // Light seeps out of the deepest corners.
         c += u.y.rgb * u.a.z * (1.0 - ao) * (1.0 - ao) * 0.55 + u.y.rgb * g * u.a.z * 0.10;
         c = mix(c, backdrop(d), 1.0 - exp(-t * 0.22 * u.b.x));
-    } else { c += u.y.rgb * u.a.z * used / f32(steps) * 0.10; }
+    } else { c += u.y.rgb * u.a.z * sq(sat(1.0 - close / 1.3)) * 0.05; }
     // Coverage: around the crystal one sees what lies behind it, until it is all there is.
     o.color = vec4(c, select(u.b.x, 1.0, hit)) * u.c.eye.w;
     return o;

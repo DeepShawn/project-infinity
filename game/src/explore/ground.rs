@@ -81,7 +81,7 @@ pub fn choose(land: &Land, eye: V3, under: f64, look: V3, fine: f64, has: &dyn F
         if t.level == 0 { return false }
         let reach = m::acos(r / (r + alt)) + m::acos(r / (r + 1.4 * land.relief)) + half;
         if d.dot(up) < m::cos(reach.min(m::PI)) { return true }
-        let v = d * r - eye;
+        let v = d * r - low;
         let s = half * r * 1.6;
         v.dot(look) < -s && v.len() > s
     };
@@ -151,6 +151,9 @@ mod tests {
             let (axes, tan) = ([V3::X, V3::Z, V3::Y * -1.0], [0.4, 0.7]);
             let seen: Vec<TileId> = c.draw.iter().filter(|t| in_view(&l, **t, eye, 0.0, &axes, &tan)).copied().collect();
             assert!(seen.len() * 3 < c.draw.len() * 2);
+            // Looking up a little from the top of the mountain does not make the ground below go away.
+            let up = choose(&l, eye + V3::Z * 700.0, 700.0, (V3::Y + V3::Z * 0.1).norm(), 0.8, &|_| true);
+            assert!(up.draw.iter().any(|t| holds(*t, V3::Z)));
             for _ in 0..300 {
                 let v = (axes[2] * -1.0 + axes[0] * (r.range(-1.0, 1.0) * tan[0]) + axes[1] * (r.range(-1.0, 0.0) * tan[1])).norm();
                 // Where a ray through the picture meets the globe.

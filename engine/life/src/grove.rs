@@ -1,6 +1,6 @@
 //! Where things stand: trees, undergrowth, stones and grass, piece by piece.
 
-use crate::flora::Niche;
+use crate::{flora::{Niche, tame}, rock::{MARKS, STONES}};
 use inf_core::{Quat, Rng, V3, clamp01, hash::seed, lerp, m, mesh::Prop, noise, smoothstep, v3};
 use inf_universe::planet::{Climate, GRID, Land, Tile, TileId};
 
@@ -9,8 +9,6 @@ use inf_universe::planet::{Climate, GRID, Land, Tile, TileId};
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Sprout { /** Metres from the middle of its piece of ground. */ pub pos: [f32; 3], pub size: f32, /** Turn around the upright, radians. */ pub turn: f32, /** Index of the species; stones start at [`STONE`]. */ pub kind: u8, /** Those with a low rank are drawn from farther away. */ pub rank: u8, pub tone: u8, pub pad: u8 }
 pub const STONE: u8 = 200;
-/// Kinds of stones.
-pub const STONES: u8 = 3;
 /// Edge of a piece of forest and of a piece of undergrowth, metres.
 pub const WOOD: f64 = 150.0;
 pub const UNDER: f64 = 38.0;
@@ -36,17 +34,39 @@ pub struct Soil { pub height: f64, pub warm: f64, pub wet: f64, pub trees: f64, 
 /// Looks at a place. `None` if it lies under water.
 pub fn soil(l: &Land, d: V3, finest: f64) -> Option<Soil> {
     let (h, w) = l.shape(d, finest);
-    if h < w + 0.35 { return None }
+    (h >= w + 0.35).then(|| at(l, d, h, w, 1.0))
+}
+/// What can live at this height above ground level and water; `near` tells how much single clearings count.
+fn at(l: &Land, d: V3, h: f64, w: f64, near: f64) -> Soil {
     let (t, wet) = l.weather(d, h);
     let q = d * (l.radius / 520.0);
-    let patch = noise::noise3(l.seed ^ 0x9a7c, q) + 0.5 * noise::noise3(l.seed ^ 0x9a7d, q * 3.1);
-    let warm = smoothstep(258.0, 271.0, t) * (1.0 - smoothstep(316.0, 332.0, t));
+    let patch = if near > 0.0 { near * (noise::noise3(l.seed ^ 0x9a7c, q) + 0.5 * noise::noise3(l.seed ^ 0x9a7d, q * 3.1)) } else { 0.0 };
+    let warm = Land::mild(t);
     let shore = smoothstep(0.4, 3.0, h - w.max(-50.0));
     // Forests end in clearings, clearings in forests.
     let wood = smoothstep(0.34, 0.66, wet + 0.16 * patch) * smoothstep(-0.50, 0.10, patch + 0.7 * (wet - 0.3));
     let trees = warm * shore * lerp(0.05, 1.0, wood);
     let green = warm * smoothstep(0.16, 0.42, wet + 0.10 * patch) * shore;
-    Some(Soil { height: h, warm: t, wet, trees, green })
+    Soil { height: h, warm: t, wet, trees, green }
+}
+/// From afar one sees the roof of a forest and not the ground it stands on.
+pub fn roof(l: &Land, t: &mut Tile) {
+    let edge = t.id.span() * l.radius;
+    if l.climate != Climate::Garden || edge < 240.0 { return }
+    let near = 1.0 - smoothstep(2500.0, 9000.0, edge);
+    let leaf = tame(l.plant.map(|v| m::pow(v, 1.0 / 2.2)));
+    for v in &mut t.verts {
+        if v.deep > -0.35 { continue }
+        let p = t.center + v3(v.pos[0] as f64, v.pos[1] as f64, v.pos[2] as f64);
+        let (r, d) = (p.len(), p.norm());
+        let h = r - l.radius;
+        let s = at(l, d, h, h + v.deep as f64, near);
+        let nr = v3(v.nrm[0] as f64, v.nrm[1] as f64, v.nrm[2] as f64).norm();
+        let k = s.trees * smoothstep(0.62, 0.86, nr.dot(d));
+        if k < 0.02 { continue }
+        let tone = 0.66 + 0.16 * noise::noise3(l.seed ^ 0x9a7e, d * (l.radius / 170.0));
+        for (c, g) in leaf.iter().enumerate() { let o = v.col[c] as f64 / 255.0; v.col[c] = (255.0 * clamp01(lerp(o, g * tone, 0.92 * k))) as u8 }
+    }
 }
 /// Steepness of the ground, rise over run.
 fn steep(l: &Land, d: V3, h: f64) -> f64 { let e = d.any_perp(); let s = 2.0 / l.radius; let a = l.height((d + e * s).norm(), 1.5) - h; let b = l.height((d + d.cross(e) * s).norm(), 1.5) - h; 0.5 * a.hypot(b) }
@@ -76,13 +96,32 @@ pub fn trees(l: &Land, id: TileId, room: &[f32]) -> Vec<Sprout> {
     } }
     v
 }
+/// Landmarks of a world without life, on pieces of ground as large as those of a forest.
+pub fn marks(l: &Land, id: TileId) -> Vec<Sprout> {
+    let mut v = vec![];
+    if matches!(l.climate, Climate::Garden | Climate::Gas) { return v }
+    let n = (id.span() * l.radius / 21.0).clamp(2.0, 12.0) as usize;
+    let mut r = Rng::new(seed(l.seed ^ 0x3a2c, (id.face as u64) << 56 | (id.x as u64) << 28 | id.y as u64));
+    for y in 0..n { for x in 0..n {
+        let (a, b, c, k, rank) = (r.f64(), r.f64(), r.f64(), r.f64(), r.next_u32());
+        let d = id.dir((x as f64 + a) / n as f64, (y as f64 + b) / n as f64);
+        // They stand in groups with emptiness between.
+        let field = noise::noise3(l.seed ^ 0x3a2d, d * (l.radius / 420.0)) + 0.5 * noise::noise3(l.seed ^ 0x3a2e, d * (l.radius / 95.0));
+        if c > 0.62 * smoothstep(0.0, 0.62, field) { continue }
+        let (h, w) = l.shape(d, 1.0);
+        if h < w + 0.3 || steep(l, d, h) > 0.75 { continue }
+        let size = (2.6 * m::pow(1.0 - 0.99 * k, -0.58)).min(34.0);
+        v.push(Sprout { pos: upon(l, id, d, h), size: size as f32, turn: r.range(0.0, m::TAU) as f32, kind: STONE + STONES + (rank % MARKS as u32) as u8, rank: (rank >> 8) as u8, tone: (rank >> 16) as u8, pad: 0 });
+    } }
+    v
+}
 /// Shrubs, flowers and stones of a smaller piece of ground.
 pub fn under(l: &Land, id: TileId) -> Vec<Sprout> {
     let mut v = vec![];
     let edge = id.span() * l.radius;
-    let n = (edge / 2.4).clamp(3.0, 24.0) as usize;
+    let n = (edge / 1.9).clamp(3.0, 24.0) as usize;
     let mut r = Rng::new(seed(l.seed ^ 0x5b0b, (id.face as u64) << 56 | (id.x as u64) << 28 | id.y as u64));
-    let stony = match l.climate { Climate::Garden => 0.05, Climate::Ice => 0.05, Climate::Desert => 0.07, _ => 0.16 };
+    let stony = match l.climate { Climate::Garden => 0.03, Climate::Ice => 0.06, Climate::Desert => 0.09, _ => 0.17 };
     for y in 0..n { for x in 0..n {
         let (a, b, c, k, rank) = (r.f64(), r.f64(), r.f64(), r.f64(), r.next_u32());
         let d = id.dir((x as f64 + a) / n as f64, (y as f64 + b) / n as f64);

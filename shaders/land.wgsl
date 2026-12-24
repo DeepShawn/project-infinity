@@ -35,15 +35,15 @@ struct Out { @location(0) color: vec4<f32> };
     // ---- dry ground ----
     var bump = vec3(0.0);
     var speck = 0.0;
-    var per = array<f32, 6>(12288.0, 2432.0, 448.0, 96.0, 0.0, 0.0);
-    var l = 0.33;
-    for (var k = 0; k < 6; k++) {
+    var per = array<f32, 8>(316672.0, 62080.0, 12288.0, 2432.0, 448.0, 96.0, 0.0, 0.0);
+    var l = 0.0127;
+    for (var k = 0; k < 8; k++) {
         let w = smoothstep(l * 0.5, l * 0.16, px);
         if (w > 0.0) {
             // Short waves use coordinates that repeat every 8192 m, long ones the direction itself:
             // either way a 32-bit float has digits to spare and neighbouring tiles agree.
             var at = i.p * per[k] / 4096.0;
-            if (k > 3) { at = dir * (u.air.size.x / l); }
+            if (k > 5) { at = dir * (u.air.size.x / l); }
             // Two grids that do not line up hide each other. Whole numbers keep the repeat intact.
             let g = (noise(at + f32(k) * 9.7) + noise(vec3(at.x + at.y, at.y - at.x + at.z, 2.0 * at.z - at.y) + f32(k) * 5.3)) * 0.5;
             bump += (g.xyz - 0.5) * w * 0.46;

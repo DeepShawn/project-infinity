@@ -6,7 +6,7 @@
 //! and snow. Selection does the rest, so a light world grows tall trees and a heavy one squat ones,
 //! and nobody had to say so.
 
-use inf_core::{Rng, V3, clamp01, hash::seed, lerp, m, mesh::{Mesh, Paint}, noise, smoothstep, v3};
+use inf_core::{Rng, V3, clamp01, hash::seed, lerp, m, mesh::{Mesh, Paint, look}, smoothstep, v3};
 use inf_universe::planet::Land;
 use std::collections::VecDeque;
 
@@ -305,7 +305,7 @@ fn shape(f: &Form, sd: u64, h: &Habitat, crowd: &Crowd, lod: usize, green: [f64;
         if hop > 1 && i < trunk {
             if i % hop != 0 { continue }
             let k = (i + hop - 1).min(trunk - 1);
-            let c = |p: V3| Paint { col: stem, sway: sway(p), glow: 0.0, open: 0.7 };
+            let c = |p: V3| Paint { col: stem, sway: sway(p), glow: 0.0, open: 0.7, mark: [0; 4] };
             o.tube(t.a, b.twigs[k].b, ra * 1.1, w.thick[k] * 0.8, sides, c(t.a), c(b.twigs[k].b));
             continue;
         }
@@ -314,18 +314,24 @@ fn shape(f: &Form, sd: u64, h: &Habitat, crowd: &Crowd, lod: usize, green: [f64;
         // What is thinner than a hair at the distance of this detail is left out.
         if lod > 0 && ra < 0.0016 * high * lod as f64 && t.level > 0 { continue }
         let sd = if t.level == 0 { sides } else if lod == 0 && t.level == 1 { 4 } else { 3 };
-        let c = |p: V3, r: f64| Paint { col: mix(stem, green, smoothstep(0.02, 0.002, r / high.sqrt()) * 0.55), sway: sway(p), glow: 0.0, open: lerp(0.55, 0.95, clamp01(p.x.hypot(p.z) / b.wide)) };
+        // Close up, thick wood shows its bark, with more ridges the thicker it is.
+        let rind = if lod == 0 && ra > 0.035 && f.fat < 0.6 { [0, 0, look::with(look::BARK, (3.0 + 9.0 * m::sqrt(ra)) as usize), (i % 97) as i8] } else { [0; 4] };
+        let c = |p: V3, r: f64| Paint { col: mix(stem, green, smoothstep(0.02, 0.002, r / high.sqrt()) * 0.55), sway: sway(p), glow: 0.0, open: lerp(0.55, 0.95, clamp01(p.x.hypot(p.z) / b.wide)), mark: rind };
         // The foot of a trunk widens and goes into the ground.
         let (a, ra) = if t.parent == u32::MAX { (t.a - V3::Y * (0.05 * high).min(0.8), ra * 1.35) } else { (t.a, ra) };
         o.tube(a, t.b, ra, rb, sd, c(t.a, ra), c(t.b, rb));
     }
     // ---- leaves: as many as this distance needs, as large as makes up for the rest ----
-    let shoot = f.many * f.leaf * f.leaf * f.round * 0.6;
     let total: f64 = b.tufts.iter().map(|t| t.share * f.many).sum();
     let thin = (leaves as f64 / total.max(1.0)).min(1.0);
     // Fewer leaves hide each other less, so a little less than the whole area will do.
     let grown = m::pow(1.0 / thin, 0.46).min(0.62 * high / f.leaf);
-    let len = f.leaf * grown;
+    // Where one piece stands for many leaves it is drawn as a twig that carries them.
+    let twig = grown > 1.45;
+    let kind = if !twig { look::with(look::LEAF, (4.0 + 5.0 * (1.0 - f.round)) as usize) } else if f.round < 0.2 { look::with(look::NEEDLES, 15) } else { look::with(look::FROND, ((2.6 * grown / (0.4 + f.round)) as usize).clamp(4, 12)) };
+    // Air between the leaflets has to be made up for as well.
+    let len = f.leaf * grown * if twig { 1.25 } else { 1.0 };
+    let slim = if twig { f.round.clamp(0.42, 0.95) } else { f.round.max(0.05) };
     let mut owed = 0.5;
     for (i, t) in b.tufts.iter().enumerate() {
         owed += t.share * f.many * thin;
@@ -353,17 +359,18 @@ fn shape(f: &Form, sd: u64, h: &Habitat, crowd: &Crowd, lod: usize, green: [f64;
             let face = if face.dot(foot - heart) + face.y * 0.4 * high < 0.0 { -face } else { face };
             // Light falls on a crown as on one body, with a hint of every leaf's own lie.
             let soft = ((foot - heart).norm() * 0.9 + V3::Y * 0.45 + face * 0.55).norm();
-            let half = across * (0.5 * size * f.round.max(0.05));
+            let half = across * (0.5 * size * slim);
             let mid = foot + along * (0.46 * size) + face * (0.05 * size);
             let tip = foot + along * size - V3::Y * (0.16 * size * (1.0 - f.fat));
             let tone = r.range(0.86, 1.12);
             let flower = bloom.filter(|_| f.tall < 1.2 && t.at.y > 0.62 * high && (k as u32).is_multiple_of(2));
             let col = flower.unwrap_or_else(|| mix(green, [green[0] * 1.25 + 0.05, green[1] * 1.12 + 0.03, green[2] * 0.8], 0.5 * lit).map(|c| c * tone));
-            let paint = Paint { col, sway: sway(foot) + 0.10 * size.min(0.6), glow: if flower.is_some() { 0.5 } else { lerp(0.85, 0.3, f.fat) }, open: lerp(0.34, 1.0, m::pow(lit, 0.6)) };
-            o.quad([foot, mid - half, tip, mid + half], soft, paint);
+            let paint = Paint { col, sway: sway(foot) + 0.10 * size.min(0.6), glow: if flower.is_some() { 0.5 } else { lerp(0.85, 0.3, f.fat) }, open: lerp(0.34, 1.0, m::pow(lit, 0.6)), mark: [0, 0, if flower.is_some() { look::with(look::PETAL, 6) } else { kind }, r.below(127) as i8] };
+            o.leaf([foot, mid - half, tip, mid + half], soft, paint);
+            // It hangs on something, even where that is only a hint of a branch.
+            if lod == 0 && spread.len2() > 0.0 { let w = across * (0.007 * high.sqrt()); o.tri([t.at - w, t.at + w, foot], soft, Paint { col: stem, mark: [0; 4], glow: 0.0, ..paint }) }
         }
     }
-    let _ = shoot;
     o
 }
 
@@ -400,7 +407,7 @@ impl Flora {
             Niche::Shrub => Habitat { shade: 0.9, crowd: 0.4, years: 14.0, span: (0.2, 3.4), ..base },
             Niche::Herb | Niche::Flower => Habitat { shade: 0.2, crowd: 0.35, years: 1.0, span: (0.05, 0.62), ..base },
         };
-        let p = l.plant.map(|v| m::pow(v, 1.0 / 2.2));
+        let p = tame(l.plant.map(|v| m::pow(v, 1.0 / 2.2)));
         let k = r.range(-0.10, 0.10);
         let green = [p[0] * (1.0 + 1.4 * k), p[1] * (1.0 - 0.4 * k), p[2] * (1.0 - 1.6 * k)].map(|v| (v * r.range(0.92, 1.06)).clamp(0.02, 0.98));
         let green = if n == Niche::Steppe { mix(green, l.soil.map(|v| m::pow(v, 1.0 / 2.2)), 0.3) } else if n == Niche::Cold { green.map(|v| v * 0.8) } else { green };
@@ -408,14 +415,17 @@ impl Flora {
         Species::new(sd, home, &first, AGES, green, bark, bloom)
     }
 }
+/// Leaves are never as pure in colour as a planet looks from afar.
+pub(crate) fn tame(c: [f64; 3]) -> [f64; 3] { let g = 0.30 * c[0] + 0.59 * c[1] + 0.11 * c[2]; let w = [1.06, 1.0, 0.72]; [0, 1, 2].map(|i| lerp(c[i], g * w[i], 0.42)) }
 fn hsv(h: f64, s: f64, v: f64) -> [f64; 3] { let f = |n: f64| { let k = (n + h * 6.0).rem_euclid(6.0); v - v * s * k.min(4.0 - k).clamp(0.0, 1.0) }; [f(5.0), f(3.0), f(1.0)] }
 
-/// One bunch of grass. Its blades are as long and as stiff as wind and weight allow.
-pub fn turf(l: &Land, g: f64, blades: usize) -> Mesh {
+/// One bunch of grass. Its blades are as long and as stiff as wind and weight allow. From afar,
+/// fewer and wider ones do.
+pub fn turf(l: &Land, g: f64, blades: usize, far: bool) -> Mesh {
     let mut r = Rng::new(l.seed ^ 0x7a2f);
     let high = 0.30 * m::pow(g.clamp(0.1, 6.0), -0.4) * r.range(0.7, 1.5);
-    let (wide, lean) = (r.range(0.012, 0.045), r.range(0.25, 0.75));
-    let p = l.plant.map(|v| m::pow(v, 1.0 / 2.2));
+    let (wide, lean) = (r.range(0.007, 0.020) * if far { 2.6 } else { 1.0 }, r.range(0.25, 0.75));
+    let p = tame(l.plant.map(|v| m::pow(v, 1.0 / 2.2)));
     let tip = mix(p, l.soil.map(|v| m::pow(v, 1.0 / 2.2)), r.range(0.15, 0.6)).map(|v| (v * 1.12).min(1.0));
     let mut o = Mesh::default();
     for i in 0..blades {
@@ -424,14 +434,15 @@ pub fn turf(l: &Land, g: f64, blades: usize) -> Mesh {
         let (out, side) = (v3(c, 0.0, s), v3(-s, 0.0, c));
         let h = high * r.range(0.6, 1.25);
         let k = lean * r.range(0.4, 1.5);
-        let foot = out * (0.10 * r.f64());
+        let foot = out * (0.24 * m::sqrt(r.f64()));
         let at = |t: f64| foot + out * (k * h * t * t) + V3::Y * (h * t * (1.0 - 0.25 * k * t));
         // The light on grass is that on the ground it covers.
         let n = (V3::Y + out * 0.25).norm();
-        let c = |t: f64| Paint { col: mix(p.map(|v| v * 0.62), tip, t), sway: 0.5 * h * t * t, glow: 0.8, open: 0.45 + 0.55 * t };
+        let c = |t: f64| Paint { col: mix(p.map(|v| v * 0.62), tip, t), sway: 0.5 * h * t * t, glow: 0.8, open: 0.45 + 0.55 * t, mark: [0; 4] };
         let (b, m1) = (at(0.0) - V3::Y * 0.05, at(0.55));
         let w = wide * r.range(0.7, 1.3);
         if !o.room(5) { break }
+        if far { let k = [(b - side * (0.5 * w), 0.1), (b + side * (0.5 * w), 0.1), (at(1.0), 1.0)].map(|q| o.push(q.0, n, c(q.1))); o.index.extend(k); continue }
         let k0 = o.push(b - side * (0.5 * w), n, c(0.0));
         let k1 = o.push(b + side * (0.5 * w), n, c(0.0));
         let k2 = o.push(m1 - side * (0.42 * w), n, c(0.6));
@@ -441,26 +452,6 @@ pub fn turf(l: &Land, g: f64, blades: usize) -> Mesh {
     }
     o
 }
-/// A boulder about one metre across; `fine` is how often its faces are split.
-pub fn stone(l: &Land, which: u64, fine: usize) -> Mesh {
-    let mut r = Rng::new(seed(l.seed ^ 0x570e, which));
-    let sd = r.next_u64();
-    let flat = v3(r.range(0.8, 1.2), r.range(0.45, 0.85), r.range(0.7, 1.1));
-    let c = l.stone.map(|v| m::pow(v, 1.0 / 2.2));
-    let cuts: Vec<(V3, f64)> = (0..7).map(|_| (r.unit3(), r.range(0.55, 0.9))).collect();
-    let mut o = Mesh::default();
-    o.ball(fine, |d| {
-        // Broken along planes, then worn.
-        let mut k = 1.0f64;
-        for (n, h) in &cuts { let q = d.dot(*n); if q > 0.05 { k = k.min(h / q) } }
-        let e = noise::noise3(sd, d * 2.3) * 0.16 + noise::noise3(sd ^ 1, d * 6.1) * 0.06;
-        let p = d.mul_v(flat) * (0.5 * k * (1.0 + e));
-        let tone = 0.95 + 0.5 * e + 0.10 * d.y;
-        (p, Paint { open: 0.55 + 0.45 * smoothstep(-0.5, 0.4, d.y), ..Paint::of(c.map(|v| (v * tone).clamp(0.0, 1.0))) })
-    });
-    o
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

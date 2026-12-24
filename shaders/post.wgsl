@@ -5,6 +5,7 @@ struct U {
     c: vec4<f32>,   // tint, occlusion
     d: vec4<f32>,   // veil
     e: vec4<f32>,   // tangents of the half field of view, time, aspect
+    f: vec4<f32>,   // how far the eye gets used to the light
 };
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(10) var t0: texture_2d<f32>;
@@ -12,13 +13,14 @@ struct U {
 @group(0) @binding(12) var t2: texture_2d<f32>;
 
 struct V { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
-@vertex fn vs(@builtin(vertex_index) i: u32) -> V {
+fn quad(i: u32) -> V {
     var o: V;
     let c = cover(i);
     o.pos = vec4(c, 0.0, 1.0);
     o.uv = vec2(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
     return o;
 }
+@vertex fn vs(@builtin(vertex_index) i: u32) -> V { return quad(i); }
 /// Reads the used part of a target without bleeding in from outside it.
 fn tap(t: texture_2d<f32>, uv: vec2<f32>) -> vec4<f32> { return textureSampleLevel(t, s_clamp, min(uv * u.uv.xy, u.uv.xy - u.uv.zw * 0.5), 0.0); }
 
@@ -98,7 +100,26 @@ fn film(x: vec3<f32>) -> vec3<f32> {
     let b = (a * (a + 0.0245786) - 0.000090537) / (a * (0.983729 * a + 0.4329510) + 0.238081);
     return clamp(mat3x3<f32>(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602)) * b, vec3(0.0), vec3(1.0));
 }
-@fragment fn grade(i: V) -> @location(0) vec4<f32> {
+struct G { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) @interpolate(flat) gain: f32 };
+/// The eye gets used to the light: the whole picture is measured, the middle counting more.
+@vertex fn vs_grade(@builtin(vertex_index) i: u32) -> G {
+    let v = quad(i);
+    var gain = 1.0;
+    if (u.f.x > 0.0) {
+        var s = 0.0;
+        var w = 0.0;
+        for (var y = 0; y < 6; y++) { for (var x = 0; x < 6; x++) {
+            let p = (vec2(f32(x), f32(y)) + 0.5) / 6.0;
+            let k = 1.3 - length(p - 0.5);
+            // What was blurred five times over and added up is five times as bright.
+            s += k * log2(max(lum(tap(t1, p).rgb) * u.a.x * 0.2, 1e-5));
+            w += k;
+        } }
+        gain = exp2(clamp((-2.9 - s / w) * u.f.x, -0.9, 5.2));
+    }
+    return G(v.pos, v.uv, gain);
+}
+@fragment fn grade(i: G) -> @location(0) vec4<f32> {
     let c = i.uv - 0.5;
     let r2 = dot(c * vec2(u.e.w, 1.0), c * vec2(u.e.w, 1.0));
     let uv = 0.5 + c * (1.0 + u.b.y * (r2 - 0.25));
@@ -110,7 +131,7 @@ fn film(x: vec3<f32>) -> vec3<f32> {
     }
     if (u.c.w > 0.0) { h *= mix(1.0, tap(t2, uv).r, u.c.w); }
     h += tap(t1, uv).rgb * u.a.y;
-    h *= u.a.x * u.c.rgb;
+    h *= u.a.x * i.gain * u.c.rgb;
     var o = film(h);
     let g = lum(o);
     o = mix(vec3(g), o, u.b.z);

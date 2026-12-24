@@ -4,7 +4,7 @@ use crate::{bot::{Bot, Deed}, levels};
 use crate::explore::wild::{TURF, conditions};
 use inf_core::{Codec, DecodeError, Reader, V3, Writer, codec_struct, mesh::{Mesh, Prop}};
 use inf_life::{flora::{Flora, LODS, NICHES}, grove::{self, Sprout}};
-use inf_universe::{planet::{Site, Tile, TileId, Vert}, rules::Rules, system::System, web::{self, Parcel, Web}};
+use inf_universe::{planet::{Climate, Site, Tile, TileId, Vert}, rules::Rules, system::System, web::{self, Parcel, Web}};
 use std::cell::RefCell;
 
 /// Which piece of ground: a planet of a system, with the places that were levelled for buildings.
@@ -105,11 +105,11 @@ fn on_world<T>(g: &Ground, f: impl FnOnce(&inf_universe::planet::Land, f64, f64)
 pub fn run(t: &Task) -> Done {
     match t {
         Task::Web { seed, grid, count } => Done::Web(web::grow(*seed, if *grid >= 64 { 64 } else { 32 }, (*count).clamp(1000, 400_000) as usize)),
-        Task::Tiles { at, ids } => on_land(at, |l| ids.iter().map(|(face, level, x, y)| { let t = l.tile(TileId { face: (*face).min(5), level: (*level).min(24), x: *x, y: *y }); let g = grove::turf(l, &t, TURF); (t, g) }).collect()).map_or(Done::Nothing, Done::Tiles),
+        Task::Tiles { at, ids } => on_land(at, |l| ids.iter().map(|(face, level, x, y)| { let mut t = l.tile(TileId { face: (*face).min(5), level: (*level).min(24), x: *x, y: *y }); let g = grove::turf(l, &t, TURF); grove::roof(l, &mut t); (t, g) }).collect()).map_or(Done::Nothing, Done::Tiles),
         Task::Chart { at, width } => on_land(at, |l| l.chart((*width).clamp(16, 2048) as usize)).map_or(Done::Nothing, Done::Chart),
         Task::Globe { look, kind, width } => { use inf_physics::cosmos::BodyKind::*; let k = [Rock, Ocean, Ice, Gas].into_iter().find(|k| *k as u8 == *kind).unwrap_or(Rock); if k == Gas { Done::Nothing } else { Done::Chart(crate::sandbox::view::face(k, *look).chart((*width).clamp(16, 2048) as usize)) } }
         Task::Flora { at, kind } => { let Some(n) = NICHES.get(*kind as usize) else { return Done::Nothing }; on_world(at, |l, g, light| { let s = Flora::kind(l, *n, g, light); Grown { title: s.title(), high: s.high, wide: s.wide, leaf: s.leaf, wood: s.wood, fit: s.line.fit.iter().map(|f| *f as f32).collect(), lods: (0..LODS).map(|k| s.mesh(k)).collect() } }).map_or(Done::Nothing, Done::Flora) }
-        Task::Grove { at, id, room } => { let id = TileId { face: id.0.min(5), level: id.1.min(24), x: id.2, y: id.3 }; on_land(at, |l| if room.is_empty() { grove::under(l, id) } else { grove::trees(l, id, room) }).map_or(Done::Nothing, Done::Grove) }
+        Task::Grove { at, id, room } => { let id = TileId { face: id.0.min(5), level: id.1.min(24), x: id.2, y: id.3 }; on_land(at, |l| if room.is_empty() { grove::under(l, id) } else if l.climate == Climate::Garden { grove::trees(l, id, room) } else { grove::marks(l, id) }).map_or(Done::Nothing, Done::Grove) }
         Task::Solve { stage } => { let Some(s) = levels::STAGES.get(*stage as usize) else { return Done::Nothing }; let mut b = Bot::new(levels::build(s)); match (s.solve)(&mut b) { Ok(()) => Done::Solve(b.log), Err(_) => Done::Nothing } }
     }
 }

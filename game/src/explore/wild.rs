@@ -4,7 +4,7 @@
 use super::{Explorer, Seed};
 use crate::app::work::{Ground, Grown, Task};
 use inf_core::{Quat, V3, hash, m, mesh::{Prop, f16}, smoothstep, v3};
-use inf_life::{flora::{self, LODS, NICHES}, grove::{self, STONE, STONES, Sprout}};
+use inf_life::{flora::{self, LODS, NICHES}, grove::{self, STONE, Sprout}, rock::{self, MARKS, STONES}};
 use inf_renderer::{Renderer, wild::{Cast, Set, WildView}};
 use inf_universe::{planet::{Climate, Land, TileId}, rules::Rules, system::{EARTH, Planet, System}};
 use std::collections::{HashMap, HashSet};
@@ -19,7 +19,7 @@ const SCOPES: [Scope; 4] = [
 ];
 /// Bunches of grass that are prepared for a tile.
 pub const TURF: usize = 1500;
-const KINDS: usize = NICHES.len() + STONES as usize;
+const KINDS: usize = NICHES.len() + (STONES + MARKS) as usize;
 
 /// Weight of things at the ground and strength of the sun, ours being 1.
 pub fn conditions(s: &System, p: &Planet, a: f64, rules: &Rules) -> (f64, f64) {
@@ -31,7 +31,7 @@ pub fn conditions(s: &System, p: &Planet, a: f64, rules: &Rules) -> (f64, f64) {
 struct Stem { pos: [f32; 3], turn: [i16; 4], scale: f32, tone: [u8; 3], kind: u8, rank: u8 }
 struct Patch { center: V3, reach: f64, stems: Vec<Stem> }
 #[derive(Default)]
-struct Shade { rev: u64, data: u64, at: V3, sun: V3, range: f64, items: Vec<Prop>, sets: Vec<Set> }
+struct Shade { rev: u64, data: u64, at: V3, foot: V3, sun: V3, range: f64, items: Vec<Prop>, sets: Vec<Set> }
 /// A kind of plant one can read about.
 #[derive(Clone, Debug, Default)]
 pub struct Card { pub title: String, pub high: f64, pub wide: f64, pub leaf: f64, pub wood: f64, pub fit: Vec<f32> }
@@ -53,8 +53,9 @@ impl Wild {
         *self = Wild { world: l.seed, rev: self.rev, buckets: vec![vec![]; KINDS * LODS], casts: vec![Shade::default(), Shade::default()], ..Wild::default() };
         r.land.wild.clear();
         // Stones and grass are quickly made; plants have to evolve first.
-        for k in 0..STONES as usize { for (lod, fine) in [3, 2, 1, 0].into_iter().enumerate() { r.land.wild.add(&r.gpu, key(l.seed, NICHES.len() + k, lod), &flora::stone(l, k as u64, fine)) } }
-        if l.climate == Climate::Garden { r.land.wild.add(&r.gpu, key(l.seed, KINDS, 0), &flora::turf(l, g, 5)) }
+        for k in 0..STONES as usize { for (lod, fine) in [3, 2, 1, 0].into_iter().enumerate() { r.land.wild.add(&r.gpu, key(l.seed, NICHES.len() + k, lod), &rock::stone(l, k as u64, fine)) } }
+        if l.climate != Climate::Garden { for k in 0..MARKS as usize { for (lod, fine) in [3, 2, 1, 0].into_iter().enumerate() { r.land.wild.add(&r.gpu, key(l.seed, NICHES.len() + STONES as usize + k, lod), &rock::mark(l, k as u64, fine)) } } self.room = vec![1.0] }
+        if l.climate == Climate::Garden { for (i, (n, far)) in [(9, false), (6, true)].into_iter().enumerate() { r.land.wild.add(&r.gpu, key(l.seed, KINDS, i), &flora::turf(l, g, n, far)) } }
     }
     /// Asks for what is missing around the traveller, nearest first. Returns the next errand.
     pub fn tend(&mut self, x: &Explorer, r: &mut Renderer, tier: usize, at: &Ground) -> Option<Task> {
@@ -72,7 +73,7 @@ impl Wild {
             self.want.clear();
             let near = |v: Vec<TileId>| { let mut v: Vec<(f64, TileId)> = v.into_iter().map(|t| ((t.dir(0.5, 0.5) - f.dir).len2(), t)).collect(); v.sort_by(|a, b| b.0.total_cmp(&a.0)); v };
             let (kw, ku) = (grove::level(l.radius, grove::WOOD), grove::level(l.radius, grove::UNDER));
-            if alive && ready { self.want.extend(near(grove::around(l.radius, kw, f.dir, q.wood)).into_iter().map(|t| Errand::Wood(t.1))) } else if alive { self.looked = None }
+            if !alive || ready { self.want.extend(near(grove::around(l.radius, kw, f.dir, q.wood)).into_iter().map(|t| Errand::Wood(t.1))) } else { self.looked = None }
             self.want.extend(near(grove::around(l.radius, ku, f.dir, q.under)).into_iter().map(|t| Errand::Under(t.1)));
             self.want.retain(|e| match e { Errand::Wood(t) => !self.wood.contains_key(t), Errand::Under(t) => !self.under.contains_key(t), _ => false } && !self.asked.contains(e));
             // What was left behind is forgotten.
@@ -134,18 +135,21 @@ impl Wild {
         self.turf.clear();
         if l.climate == Climate::Garden && above < 30.0 { self.turf.extend(tiles.iter().filter(|t| grove::grassy(t.span() * l.radius) && (t.dir(0.5, 0.5) * eye.len() - eye).len() < q.turf as f64 + t.span() * l.radius * 0.75)) }
         // ---- shadows, only when something has moved ----
+        // They lie on the ground: from high up they would not be seen at all.
+        let foot = eye.norm() * (eye.len() - above);
         for i in 0..q.casts.len() {
             let range = q.casts[i];
             let c = &self.casts[i];
-            if c.data == self.data && c.range == range && (c.at - eye).len() < 0.16 * range && c.sun.dot(sun) > 0.999_98 && c.rev != 0 { continue }
+            if above > 1.2 * range { self.casts[i].rev = 0; continue }
+            if c.data == self.data && c.range == range && (c.foot - foot).len() < 0.16 * range && c.sun.dot(sun) > 0.999_98 && c.rev != 0 { continue }
             // Long shadows come from far behind.
             let toward = (sun - eye.norm() * sun.dot(eye.norm())).norm() * (0.12 * range);
             for v in &mut b { v.clear() }
-            self.gather(&mut b, eye + toward, eye, [range * 1.45, (range * 1.2).min(q.under)], q.fine * 0.6, 1 + i, None, x.seed.as_ref(), &high);
+            self.gather(&mut b, foot + toward, foot, [range * 1.45, (range * 1.2).min(q.under)], q.fine * 0.6, 1 + i, None, x.seed.as_ref(), &high);
             self.rev += 1;
             let mut c = std::mem::take(&mut self.casts[i]);
             Self::flatten(self.world, &mut b, &mut c.items, &mut c.sets);
-            (c.rev, c.data, c.at, c.sun, c.range) = (self.rev, self.data, eye + toward, sun, range);
+            (c.rev, c.data, c.at, c.foot, c.sun, c.range) = (self.rev, self.data, foot + toward, foot, sun, range);
             self.casts[i] = c;
         }
         self.buckets = b;
@@ -192,8 +196,9 @@ impl Wild {
         if l.seed != self.world { return None }
         let q = &SCOPES[tier.min(3)];
         let e = v3(0.6, 0.2, -0.77);
-        let casts = core::array::from_fn(|i| self.casts.get(i).filter(|c| i < q.casts.len() && c.rev != 0).map(|c| Cast { rev: c.rev, at: c.at, sun: c.sun, range: c.range, items: &c.items, sets: &c.sets }));
-        Some(WildView { items: &self.items, sets: &self.sets, casts, side: if casts[0].is_none() { 0 } else { q.side }, turf: &self.turf, blade: key(l.seed, KINDS, 0), far: q.turf, lush: q.lush, wind: e.norm(), storm: (0.55 + 0.7 * l.air.dense.min(2.0)) as f32 * if l.air.dense < 0.02 { 0.0 } else { 1.0 } })
+        let mut on = self.casts.iter().take(q.casts.len()).filter(|c| c.rev != 0);
+        let casts = core::array::from_fn(|_| on.next().map(|c| Cast { rev: c.rev, at: c.at, sun: c.sun, range: c.range, items: &c.items, sets: &c.sets }));
+        Some(WildView { items: &self.items, sets: &self.sets, casts, side: if casts[0].is_none() { 0 } else { q.side }, turf: &self.turf, blade: [0, 1].map(|i| key(l.seed, KINDS, i)), far: q.turf, lush: q.lush, wind: e.norm(), storm: (0.55 + 0.7 * l.air.dense.min(2.0)) as f32 * if l.air.dense < 0.02 { 0.0 } else { 1.0 } })
     }
 }
 /// Whether a ball can be in the picture.

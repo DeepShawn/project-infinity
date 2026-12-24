@@ -22,12 +22,14 @@ pub struct Look {
     /// Tangents of half the field of view.
     pub tan: [f32; 2],
     pub time: f32,
+    /// How far the eye gets used to the dark or to glare: 0 not at all, 1 completely.
+    pub adapt: f32,
 }
-impl Default for Look { fn default() -> Self { Look { exposure: 1.0, bloom: 0.06, vignette: 0.25, grain: 0.012, fringe: 0.0, warp: 0.0, color: 1.0, contrast: 1.0, tint: [1.0; 3], veil: [0.0; 4], ao: 0.0, tan: [1.0; 2], time: 0.0 } } }
+impl Default for Look { fn default() -> Self { Look { adapt: 0.0, exposure: 1.0, bloom: 0.06, vignette: 0.25, grain: 0.012, fringe: 0.0, warp: 0.0, color: 1.0, contrast: 1.0, tint: [1.0; 3], veil: [0.0; 4], ao: 0.0, tan: [1.0; 2], time: 0.0 } } }
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-struct U { uv: [f32; 4], a: [f32; 4], b: [f32; 4], c: [f32; 4], d: [f32; 4], e: [f32; 4] }
+struct U { uv: [f32; 4], a: [f32; 4], b: [f32; 4], c: [f32; 4], d: [f32; 4], e: [f32; 4], f: [f32; 4] }
 
 const LEVELS: usize = 5;
 pub struct Targets {
@@ -82,17 +84,17 @@ pub struct Steps { pub bloom: bool, pub ao: bool, pub smooth: bool, pub shot: bo
 impl Post {
     pub fn new(g: &Gpu) -> Post {
         let d = &g.device;
-        let tex = |b| BindGroupLayoutEntry { binding: b, visibility: ShaderStages::FRAGMENT, ty: BindingType::Texture { sample_type: TextureSampleType::Float { filterable: true }, view_dimension: TextureViewDimension::D2, multisampled: false }, count: None };
+        let tex = |b| BindGroupLayoutEntry { binding: b, visibility: ShaderStages::VERTEX_FRAGMENT, ty: BindingType::Texture { sample_type: TextureSampleType::Float { filterable: true }, view_dimension: TextureViewDimension::D2, multisampled: false }, count: None };
         let layout = d.create_bind_group_layout(&BindGroupLayoutDescriptor { label: Some("post"), entries: &[
-            BindGroupLayoutEntry { binding: 0, visibility: ShaderStages::FRAGMENT, ty: BindingType::Buffer { ty: BufferBindingType::Uniform, has_dynamic_offset: true, min_binding_size: None }, count: None },
-            BindGroupLayoutEntry { binding: 2, visibility: ShaderStages::FRAGMENT, ty: BindingType::Sampler(SamplerBindingType::Filtering), count: None },
+            BindGroupLayoutEntry { binding: 0, visibility: ShaderStages::VERTEX_FRAGMENT, ty: BindingType::Buffer { ty: BufferBindingType::Uniform, has_dynamic_offset: true, min_binding_size: None }, count: None },
+            BindGroupLayoutEntry { binding: 2, visibility: ShaderStages::VERTEX_FRAGMENT, ty: BindingType::Sampler(SamplerBindingType::Filtering), count: None },
             tex(10), tex(11), tex(12),
         ] });
         let pl = d.create_pipeline_layout(&PipelineLayoutDescriptor { label: Some("post"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
         let m = g.module("post", include_str!("../../../shaders/post.wgsl"));
         let mk = |fs: &str, format, add: bool| d.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some(fs), layout: Some(&pl),
-            vertex: VertexState { module: &m, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+            vertex: VertexState { module: &m, entry_point: Some(if fs == "grade" { "vs_grade" } else { "vs" }), compilation_options: Default::default(), buffers: &[] },
             fragment: Some(FragmentState { module: &m, entry_point: Some(fs), compilation_options: Default::default(), targets: &[Some(ColorTargetState { format, blend: add.then_some(BlendState { color: BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One, operation: BlendOperation::Add }, alpha: BlendComponent::REPLACE }), write_mask: ColorWrites::ALL })] }),
             primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview_mask: None, cache: None,
         });
@@ -127,6 +129,7 @@ impl Post {
             c: [look.tint[0], look.tint[1], look.tint[2], if steps.ao { look.ao } else { 0.0 }],
             d: look.veil,
             e: [look.tan[0], look.tan[1], look.time.rem_euclid(64.0), used.0 as f32 / used.1.max(1) as f32],
+            f: [if steps.bloom { look.adapt } else { 0.0 }, 0.0, 0.0, 0.0],
         };
         let mut v = vec![s.uniform(&u)];
         // Each bloom level reads the one above it.

@@ -228,6 +228,8 @@ impl Canvas {
                 out.push(Layer::Land(LandView { planet: l.seed, cam: cam(eye, axes), radius: l.radius, tiles: &s.shown, fade: if x.feet.is_some() && !show_space { 1.0 } else { fade }, sun: to, sun_color: sunlight(sun.temp), bright: 1.0, air: l.air.blue.map(|v| v * l.air.dense as f32), scale: l.air.scale, cloud: l.air.cloud, cloud_tint: l.air.cloud_tint, cloud_height: 4200.0, seed: (l.seed % 997) as f32 / 997.0, sea: if l.climate == Climate::Lava { 2 } else { l.has_sea() as u8 }, plant: f3(l.plant), living: false, sky: 1.0, sky_turn: turn, wild: if x.feet.is_some() && lg < 3.4 { s.wild.view(l, tier) } else { None } }));
             }
             look.ao = 0.0;
+            // Under the trees it is dark, on ice it is glaring: the eye gets used to both.
+            look.adapt = 0.68 * down(2.2, 4.4) * up(-1.6, -0.9);
         }
         // ---- the crystal, and matter ----
         if (x.seed.is_some() && lg < 1.3 || lg < -0.3) && lg > -9.0 {

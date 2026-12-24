@@ -6,3 +6,4 @@
 
 pub mod flora;
 pub mod grove;
+pub mod rock;

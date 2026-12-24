@@ -20,7 +20,7 @@ struct U {
 fn daylight(c: f32) -> vec3<f32> {
     // Light of the open sky: bluish by day, faint and warm at dusk.
     let k = smoothstep(-0.22, 0.35, c);
-    return (u.air.beta.rgb * 0.55 + u.air.beta.w * 0.6) * u.air.color.rgb * u.air.size.w * 0.20 * k + vec3(0.0060, 0.0085, 0.0140);
+    return (u.air.beta.rgb * 0.55 + u.air.beta.w * 0.6) * u.air.color.rgb * u.air.size.w * 0.25 * k + vec3(0.0060, 0.0085, 0.0140);
 }
 fn heaven(d: vec3<f32>) -> vec3<f32> { return textureSampleLevel(t_sky, s_clamp, turn(u.sky, d), 0.0).rgb * u.more.x; }
 
@@ -31,7 +31,7 @@ fn sunlit(q: vec3<f32>, n: vec3<f32>, j: f32) -> f32 {
         let texel = select(u.casts.y, u.casts.z, k > 0);
         let c = u.shade[k] * vec4(q + n * texel * 1.6, 1.0);
         let e = max(abs(c.x), abs(c.y));
-        if (e > 0.985) { continue; }
+        if (e > 0.985 || c.z <= 0.0 || c.z >= 1.0) { continue; }
         let uv = vec2(0.5 + 0.5 * c.x, 0.5 - 0.5 * c.y);
         let r = 1.5 / u.casts.w;
         let a = j * TAU;

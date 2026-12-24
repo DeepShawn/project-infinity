@@ -159,6 +159,8 @@ impl Shell {
         let Some(a) = &mut self.app else { return };
         a.frame(dt.min(0.3));
         self.frames += 1;
+        // A few words for the log, so that one can see from outside that pictures come and how fast.
+        if self.frames <= 3000 && self.frames.is_power_of_two() { log::info!("第 {} 帧，{:.1} 秒", self.frames, self.from.elapsed().as_secs_f32()) }
         self.slow = self.slow.max(if self.frames > 30 { dt } else { 0.0 });
         if self.frames == 120 && self.trust.failures(self.kind) > 0 { self.trust.note(self.kind, 0); self.files.borrow_mut().save("graphics", Some(&self.trust.write())) }
         let writes = a.writing() && !cfg!(any(target_os = "android", target_os = "ios"));

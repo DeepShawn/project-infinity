@@ -304,11 +304,11 @@ pub struct Pipe<'a> {
     pub buffers: &'a [Option<VertexBufferLayout<'a>>],
     pub format: Option<TextureFormat>, pub blend: Blend, pub samples: u32,
     pub depth: Option<(bool, CompareFunction)>, pub mask: Mask,
-    pub cull: Option<(Face, FrontFace)>, pub strip: bool,
+    pub cull: Option<(Face, FrontFace)>, pub strip: bool, /** Alpha says how many samples of a pixel are covered. */ pub cover: bool,
 }
 impl<'a> Pipe<'a> {
     pub fn new(name: &'a str, module: &'a ShaderModule, vs: &'a str, fs: &'a str) -> Pipe<'a> {
-        Pipe { name, module, vs, fs, buffers: &[], format: None, blend: Blend::Off, samples: 1, depth: None, mask: Mask::Ignore, cull: None, strip: false }
+        Pipe { name, module, vs, fs, buffers: &[], format: None, blend: Blend::Off, samples: 1, depth: None, mask: Mask::Ignore, cull: None, strip: false, cover: false }
     }
     pub fn build(&self, g: &Gpu, s: &Shared) -> RenderPipeline {
         let keep = StencilOperation::Keep;
@@ -331,14 +331,15 @@ impl<'a> Pipe<'a> {
         g.device.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some(self.name), layout: Some(&s.pipes),
             vertex: VertexState { module: self.module, entry_point: Some(self.vs), compilation_options: Default::default(), buffers: self.buffers },
-            fragment: self.format.map(|format| FragmentState { module: self.module, entry_point: Some(self.fs), compilation_options: Default::default(), targets: Box::leak(Box::new([Some(ColorTargetState { format, blend, write_mask: if self.blend == Blend::Hidden { ColorWrites::empty() } else { ColorWrites::ALL } })])) }),
+            // Without colours a fragment shader is only needed to cut holes.
+            fragment: if self.format.is_none() && !self.fs.is_empty() { Some(FragmentState { module: self.module, entry_point: Some(self.fs), compilation_options: Default::default(), targets: &[] }) } else { self.format.map(|format| FragmentState { module: self.module, entry_point: Some(self.fs), compilation_options: Default::default(), targets: Box::leak(Box::new([Some(ColorTargetState { format, blend, write_mask: if self.blend == Blend::Hidden { ColorWrites::empty() } else { ColorWrites::ALL } })])) }) },
             primitive: PrimitiveState { topology: if self.strip { PrimitiveTopology::TriangleStrip } else { PrimitiveTopology::TriangleList }, cull_mode: self.cull.map(|c| c.0), front_face: self.cull.map_or(FrontFace::Ccw, |c| c.1), ..Default::default() },
             depth_stencil: self.depth.map(|(write, cmp)| if self.format.is_none() {
                 DepthStencilState { format: TextureFormat::Depth32Float, depth_write_enabled: Some(write), depth_compare: Some(cmp), stencil: Default::default(), bias: DepthBiasState { constant: 2, slope_scale: 2.5, clamp: 0.0 } }
             } else {
                 DepthStencilState { format: DEPTH, depth_write_enabled: Some(write), depth_compare: Some(cmp), stencil: StencilState { front: st, back: st, read_mask: 255, write_mask: if matches!(self.mask, Mask::Enter | Mask::Leave) { 255 } else { 0 } }, bias: Default::default() }
             }),
-            multisample: MultisampleState { count: self.samples, mask: !0, alpha_to_coverage_enabled: false },
+            multisample: MultisampleState { count: self.samples, mask: !0, alpha_to_coverage_enabled: self.cover && self.samples > 1 },
             multiview_mask: None, cache: None,
         })
     }

@@ -24,14 +24,16 @@ for _ in $(seq 180); do [ "$("$adb" shell getprop sys.boot_completed 2>/dev/null
 "$adb" logcat -v brief RustStdoutStderr:V AndroidRuntime:E DEBUG:F ActivityManager:W '*:S' >"$out/logcat.txt" &
 "$adb" shell am start -W -n "$app/io.github.deepshawn.infinity.Game" --ez selftest true
 for _ in $(seq 150); do grep -qE "SELFTEST|FATAL|Fatal signal" "$out/logcat.txt" && break; sleep 2; done
+# Waits until so many pictures have been drawn. Without a graphics chip that takes a while.
+frames() { for _ in $(seq "$2"); do grep -q "第 $1 帧" "$out/logcat.txt" && return; sleep 1; done; echo "fewer than $1 pictures"; }
 shot() { "$adb" exec-out screencap -p >"$out/$1.png"; }
-shot title
+frames 128 150; shot title
 size=$("$adb" shell wm size | tr -d '\r' | awk -F'[ x]' '{ print $(NF-1), $NF }'); read -r w h <<<"$size"
 # The first word of the title screen leads to the universe.
-"$adb" shell input tap $((w / 2)) $((h * 74 / 100)); sleep 6; shot touched
-"$adb" shell settings put system accelerometer_rotation 0; "$adb" shell settings put system user_rotation 1; sleep 5; shot sideways
+"$adb" shell input tap $((w / 2)) $((h * 74 / 100)); sleep 20; shot touched
+"$adb" shell settings put system accelerometer_rotation 0; "$adb" shell settings put system user_rotation 1; sleep 20; shot sideways
 "$adb" shell input keyevent KEYCODE_HOME; sleep 3
-"$adb" shell am start -W -n "$app/io.github.deepshawn.infinity.Game" >/dev/null; sleep 5; shot back
+"$adb" shell am start -W -n "$app/io.github.deepshawn.infinity.Game" >/dev/null; sleep 20; shot back
 "$adb" exec-out run-as "$app" tar c -C files selftest >"$out/selftest.tar" && tar x -C "$out" -f "$out/selftest.tar" && rm "$out/selftest.tar"
 "$adb" shell pidof "$app" >/dev/null || { echo "the game is gone"; cut -c1-300 "$out/logcat.txt" | tail -40; exit 1; }
 "$adb" emu kill >/dev/null 2>&1 || true

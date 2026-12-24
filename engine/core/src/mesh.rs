@@ -2,13 +2,20 @@
 
 use crate::{V3, m, v3};
 
-/// A corner of a surface, 16 bytes.
+/// A corner of a surface, 20 bytes.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Point {
     /** Half floats, metres; the fourth: how far a wind moves it. */ pub pos: [u16; 4],
     /** The fourth: how much light shines through from behind. */ pub nrm: [i8; 4],
     /** Colour as the eye sees it; the fourth: how open it lies to the sky. */ pub col: [u8; 4],
+    /** Where on its pattern: across, along, which pattern, and a number that makes this piece different. */ pub mark: [i8; 4],
+}
+/// Patterns that surfaces are drawn with. A leaf's number also tells how many leaflets a side has.
+pub mod look {
+    pub const PLAIN: i8 = 0; pub const LEAF: i8 = 1; pub const FROND: i8 = 2; pub const NEEDLES: i8 = 3; pub const PETAL: i8 = 4; pub const WALL: i8 = 5; pub const BARK: i8 = 6;
+    /// Kind and count in one number.
+    pub fn with(kind: i8, many: usize) -> i8 { kind + 8 * many.min(15) as i8 }
 }
 /// One thing in the landscape: a mesh, turned, stretched and tinted. 32 bytes.
 #[repr(C)]
@@ -40,7 +47,7 @@ fn i8n(v: f64) -> i8 { (v.clamp(-1.0, 1.0) * 127.0).round() as i8 }
 impl Point {
     /// `open` and `glow` run from 0 to 1.
     pub fn new(p: V3, n: V3, col: [f64; 3], sway: f64, glow: f64, open: f64) -> Point {
-        Point { pos: [f16(p.x), f16(p.y), f16(p.z), f16(sway)], nrm: [i8n(n.x), i8n(n.y), i8n(n.z), i8n(glow)], col: [byte(col[0]), byte(col[1]), byte(col[2]), byte(open)] }
+        Point { pos: [f16(p.x), f16(p.y), f16(p.z), f16(sway)], nrm: [i8n(n.x), i8n(n.y), i8n(n.z), i8n(glow)], col: [byte(col[0]), byte(col[1]), byte(col[2]), byte(open)], mark: [0; 4] }
     }
     pub fn at(&self) -> V3 { v3(from_f16(self.pos[0]), from_f16(self.pos[1]), from_f16(self.pos[2])) }
     pub fn normal(&self) -> V3 { v3(self.nrm[0] as f64, self.nrm[1] as f64, self.nrm[2] as f64) / 127.0 }
@@ -50,30 +57,46 @@ pub fn byte(v: f64) -> u8 { (v.clamp(0.0, 1.0) * 255.0).round() as u8 }
 
 /// Marks on a surface that all its corners share.
 #[derive(Clone, Copy, Debug)]
-pub struct Paint { pub col: [f64; 3], pub sway: f64, pub glow: f64, pub open: f64 }
-impl Paint { pub fn of(col: [f64; 3]) -> Paint { Paint { col, sway: 0.0, glow: 0.0, open: 1.0 } } }
+pub struct Paint { pub col: [f64; 3], pub sway: f64, pub glow: f64, pub open: f64, pub mark: [i8; 4] }
+impl Paint { pub fn of(col: [f64; 3]) -> Paint { Paint { col, sway: 0.0, glow: 0.0, open: 1.0, mark: [0; 4] } } }
 
 impl Mesh {
-    pub fn push(&mut self, p: V3, n: V3, c: Paint) -> u16 { self.verts.push(Point::new(p, n, c.col, c.sway, c.glow, c.open)); (self.verts.len() - 1) as u16 }
+    pub fn push(&mut self, p: V3, n: V3, c: Paint) -> u16 { self.verts.push(Point { mark: c.mark, ..Point::new(p, n, c.col, c.sway, c.glow, c.open) }); (self.verts.len() - 1) as u16 }
     /// Whether so many more corners can still be named by 16 bits.
     pub fn room(&self, n: usize) -> bool { self.verts.len() + n < 65_000 }
     pub fn tris(&self) -> usize { self.index.len() / 3 }
     /// Farthest corner from the origin.
     pub fn reach(&self) -> f64 { self.verts.iter().map(|v| v.at().len2()).fold(0.0, f64::max).sqrt() }
-    /// A cone or cylinder without ends. Corners are shared, so it looks round.
+    /// A cone or cylinder without ends. Corners are shared, so it looks round. If it has a pattern,
+    /// that runs once around it and once along it.
     pub fn tube(&mut self, a: V3, b: V3, ra: f64, rb: f64, sides: usize, pa: Paint, pb: Paint) {
         if !self.room(2 * sides + 2) { return }
+        let seam = (pa.mark[2] != 0) as usize;
         let d = (b - a).norm();
         let (u, w) = { let u = d.any_perp(); (u, d.cross(u)) };
         let base = self.verts.len() as u16;
-        for i in 0..sides { let (s, c) = m::sincos(m::TAU * i as f64 / sides as f64); let n = u * c + w * s; self.push(a + n * ra, n, pa); self.push(b + n * rb, n, pb); }
+        for i in 0..sides + seam {
+            let (s, c) = m::sincos(m::TAU * i as f64 / sides as f64);
+            let n = u * c + w * s;
+            let x = (127 * i / sides) as i8;
+            let on = |p: Paint, y: i8| if seam > 0 { Paint { mark: [x, y, p.mark[2], p.mark[3]], ..p } } else { p };
+            self.push(a + n * ra, n, on(pa, 0));
+            self.push(b + n * rb, n, on(pb, 127));
+        }
         let k = sides as u16;
-        for i in 0..k { let j = (i + 1) % k; let (p, q, r, s) = (base + 2 * i, base + 2 * j, base + 2 * i + 1, base + 2 * j + 1); self.index.extend([p, q, r, q, s, r]) }
+        for i in 0..k { let j = if seam > 0 { i + 1 } else { (i + 1) % k }; let (p, q, r, s) = (base + 2 * i, base + 2 * j, base + 2 * i + 1, base + 2 * j + 1); self.index.extend([p, q, r, q, s, r]) }
     }
     /// A flat four-cornered piece, its corners in order around it.
     pub fn quad(&mut self, p: [V3; 4], n: V3, c: Paint) {
         if !self.room(4) { return }
         let k = p.map(|q| self.push(q, n, c));
+        self.index.extend([k[0], k[1], k[2], k[0], k[2], k[3]]);
+    }
+    /// A leaf: foot, one side, tip, other side.
+    pub fn leaf(&mut self, p: [V3; 4], n: V3, c: Paint) {
+        if !self.room(4) { return }
+        let at = [[0, 0], [-127, 58], [0, 127], [127, 58]];
+        let k: [u16; 4] = core::array::from_fn(|i| self.push(p[i], n, Paint { mark: [at[i][0], at[i][1], c.mark[2], c.mark[3]], ..c }));
         self.index.extend([k[0], k[1], k[2], k[0], k[2], k[3]]);
     }
     pub fn tri(&mut self, p: [V3; 3], n: V3, c: Paint) {

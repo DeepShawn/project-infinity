@@ -195,7 +195,7 @@ impl Chamber {
         let any = CompareFunction::Always;
         self.pipes = Some(Pipes {
             solid: [[solid(false, false), solid(false, true)], [solid(true, false), solid(true, true)]],
-            shadow: Pipe { buffers: &mesh, depth: Some((true, CompareFunction::Less)), ..Pipe::new("shadow", m, "vs_shadow", "fs") }.build(g, s),
+            shadow: Pipe { buffers: &mesh, depth: Some((true, CompareFunction::Less)), ..Pipe::new("shadow", m, "vs_shadow", "") }.build(g, s),
             sky: on("sky", "vs_full", "fs_sky", &[], Blend::Off, (false, le), Mask::Inside, false),
             mark: on("mark", "vs", "fs_none", &mesh, Blend::Hidden, (false, le), Mask::Enter, false),
             reset: on("reset", "vs_full", "fs_none", &[], Blend::Hidden, (true, any), Mask::Inside, false),

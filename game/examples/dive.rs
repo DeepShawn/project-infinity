@@ -19,7 +19,9 @@ fn main() {
     let mut c = Canvas::new();
     let ring: u32 = std::env::var("RING").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     let (sd, rules) = explore::path::universe(seed, ring, None);
-    let home = explore::cradle(sd, &rules);
+    let mut home = explore::cradle(sd, &rules);
+    // Another planet of the same star.
+    if let Some(i) = std::env::var("BODY").ok().and_then(|v| v.parse::<u8>().ok()) { home.body = Some(inf_universe::system::Where::Planet(i)); home.spot = None; let p = explore::Place::new(seed, None, Path { ring, ..home.clone() }); if let Some(l) = &p.land { println!("{:?} radius {:.0} temp {:.0}", l.climate, l.radius, l.temp); home.spot = Some(l.spot(1)) } }
     println!("{home:?}");
     let mut next = 0;
     for (n, s) in a[5..].iter().enumerate() {

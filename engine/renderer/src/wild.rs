@@ -19,11 +19,11 @@ pub struct WildView<'a> {
     pub items: &'a [Prop], pub sets: &'a [Set],
     pub casts: [Option<Cast<'a>>; CASTS], /** Side of a shadow map; 0 for none. */ pub side: u32,
     /// Tiles whose grass is drawn, the mesh of one bunch, and how far it is seen.
-    pub turf: &'a [TileId], pub blade: u64, pub far: f32, /** Share of the bunches that is drawn. */ pub lush: f32,
+    pub turf: &'a [TileId], /** Near and far. */ pub blade: [u64; 2], pub far: f32, /** Share of the bunches that is drawn. */ pub lush: f32,
     /** Direction and strength. */ pub wind: V3, pub storm: f32,
 }
 pub const CASTS: usize = 2;
-static POINT: [VertexAttribute; 3] = vertex_attr_array![0 => Float16x4, 1 => Snorm8x4, 2 => Unorm8x4];
+static POINT: [VertexAttribute; 4] = vertex_attr_array![0 => Float16x4, 1 => Snorm8x4, 2 => Unorm8x4, 7 => Snorm8x4];
 static PROP: [VertexAttribute; 4] = vertex_attr_array![3 => Float32x3, 4 => Unorm8x4, 5 => Snorm16x4, 6 => Float16x4];
 
 struct Body { verts: Buffer, index: Buffer, n: u32 }
@@ -33,7 +33,7 @@ struct Maps { side: u32, layers: Vec<(TextureView, u64)>, all: TextureView }
 pub struct Wild { module: Option<ShaderModule>, pipes: Option<Pipes>, bodies: HashMap<u64, Body>, turf: HashMap<(u64, TileId), (Buffer, u32)>, maps: Option<Maps>, /** Triangles of the last picture. */ pub drawn: Cell<u32> }
 struct Job { layer: usize, off: u32, items: u32, sets: Vec<Set> }
 #[derive(Default)]
-pub struct Ready { off: u32, items: u32, sets: Vec<Set>, jobs: Vec<Job>, turf: Vec<((u64, TileId), u32, u32)>, blade: u64 }
+pub struct Ready { off: u32, items: u32, sets: Vec<Set>, jobs: Vec<Job>, turf: Vec<((u64, TileId), u32, u32, usize)>, blade: [u64; 2] }
 
 /// From places relative to `origin` to a shadow map.
 pub fn matrix(at: V3, sun: V3, range: f64, origin: V3) -> [[f32; 4]; 4] {
@@ -64,8 +64,8 @@ impl Wild {
         let m = self.module.get_or_insert_with(|| g.modules("wild", &[include_str!("../../../shaders/air.wgsl"), include_str!("../../../shaders/ground.wgsl"), include_str!("../../../shaders/wild.wgsl")]));
         let b = [vertex(&POINT, size_of::<Point>(), false), vertex(&PROP, size_of::<Prop>(), true)];
         self.pipes = Some(Pipes {
-            main: Pipe { buffers: &b, format: Some(g.caps.hdr), samples, blend: Blend::Over, depth: Some((true, CompareFunction::Less)), ..Pipe::new("wild", m, "vs", "fs") }.build(g, s),
-            shadow: Pipe { buffers: &b, depth: Some((true, CompareFunction::Less)), ..Pipe::new("wild shadow", m, "vs_shadow", "fs_none") }.build(g, s),
+            main: Pipe { buffers: &b, format: Some(g.caps.hdr), samples, cover: true, depth: Some((true, CompareFunction::Less)), ..Pipe::new("wild", m, "vs", "fs") }.build(g, s),
+            shadow: Pipe { buffers: &b, depth: Some((true, CompareFunction::Less)), ..Pipe::new("wild shadow", m, "vs_shadow", "fs_shadow") }.build(g, s),
             samples,
         });
     }
@@ -81,7 +81,7 @@ impl Wild {
         if fresh || s.caster != 2 { s.views.shadow = self.maps.as_ref().unwrap().all.clone(); s.caster = 2; s.rebind(g) }
     }
     /// `uniform` hands out the numbers for a pass whose items have their origin at a place.
-    pub fn prepare(&mut self, g: &Gpu, s: &mut Shared, planet: u64, v: &WildView, samples: u32, main: u32, uniform: &mut dyn FnMut(&mut Shared, Place) -> u32) -> Ready {
+    pub fn prepare(&mut self, g: &Gpu, s: &mut Shared, planet: u64, v: &WildView, samples: u32, main: u32, near: &dyn Fn(&TileId) -> bool, uniform: &mut dyn FnMut(&mut Shared, Place) -> u32) -> Ready {
         self.pipes(g, s, samples);
         self.maps(g, s, v.side);
         let mut r = Ready { off: main, blade: v.blade, sets: v.sets.iter().filter(|q| q.many > 0 && self.has(q.mesh)).copied().collect(), ..Ready::default() };
@@ -95,10 +95,10 @@ impl Wild {
                 r.jobs.push(Job { layer: i, off, items: if c.items.is_empty() { 0 } else { s.stream.push(c.items) }, sets });
             }
         }
-        for id in v.turf {
+        for (id, near) in v.turf.iter().map(|t| (t, near(t))) {
             let Some(t) = self.turf.get(&(planet, *id)) else { continue };
             let n = (t.1 as f32 * v.lush) as u32;
-            if n > 0 { let off = uniform(s, Place::Tile(*id)); r.turf.push(((planet, *id), off, n)) }
+            if n > 0 { let off = uniform(s, Place::Tile(*id)); r.turf.push(((planet, *id), off, n, !near as usize)) }
         }
         r
     }
@@ -128,14 +128,16 @@ impl Wild {
         p.set_pipeline(&pp.main);
         p.set_bind_group(0, &s.main, &[r.off]);
         self.sets(s, p, r.items, &r.sets);
-        let Some(b) = self.bodies.get(&r.blade) else { return };
-        p.set_vertex_buffer(0, b.verts.slice(..));
-        p.set_index_buffer(b.index.slice(..), IndexFormat::Uint16);
-        for (k, off, n) in &r.turf {
-            p.set_bind_group(0, &s.main, &[*off]);
-            p.set_vertex_buffer(1, self.turf[k].0.slice(..));
-            p.draw_indexed(0..b.n, 0, 0..*n);
-            self.drawn.set(self.drawn.get() + b.n / 3 * n);
+        for (i, key) in r.blade.iter().enumerate() {
+            let Some(b) = self.bodies.get(key) else { return };
+            p.set_vertex_buffer(0, b.verts.slice(..));
+            p.set_index_buffer(b.index.slice(..), IndexFormat::Uint16);
+            for (k, off, n, _) in r.turf.iter().filter(|t| t.3 == i) {
+                p.set_bind_group(0, &s.main, &[*off]);
+                p.set_vertex_buffer(1, self.turf[k].0.slice(..));
+                p.draw_indexed(0..b.n, 0, 0..*n);
+                self.drawn.set(self.drawn.get() + b.n / 3 * n);
+            }
         }
     }
 }

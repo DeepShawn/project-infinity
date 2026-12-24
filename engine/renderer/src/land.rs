@@ -97,7 +97,7 @@ impl Land {
             c: v.cam.gpu(size, 1.0, near, 4.0 * v.radius), beta: c(v.air.map(|a| a * 0.27), haze), size: [v.radius as f32, v.scale as f32, (7.0 * v.scale) as f32, 11.0 * v.bright],
             sun: f(v.sun, 1.0), color: c(v.sun_color, steps as f32 * 0.7), up: f(up, h as f32), cloud: c(v.cloud_tint, v.cloud), look: [v.seed, v.sea as f32, v.cloud_height as f32, v.fade],
             sky: [v.sky_turn.x as f32, v.sky_turn.y as f32, v.sky_turn.z as f32, v.sky_turn.w as f32], plant: c(v.plant, v.living as u8 as f32), more: [v.sky, steps as f32, 0.0, 0.0],
-            shift: [0.0, 0.0, 0.0, w.map_or(0.0, |w| w.storm)], base: wrap(v.cam.eye), wind: f(w.map_or(V3::X, |w| w.wind), 1.0), casts: [maps as f32, texel(0), texel(1), w.map_or(1.0, |w| w.side as f32)], cast: cast(v.cam.eye),
+            shift: [0.0, 0.0, 0.0, w.map_or(0.0, |w| w.storm)], base: { let mut b = wrap(v.cam.eye); b[3] = (samples > 1) as u8 as f32; b }, wind: f(w.map_or(V3::X, |w| w.wind), 1.0), casts: [maps as f32, texel(0), texel(1), w.map_or(1.0, |w| w.side as f32)], cast: cast(v.cam.eye),
         };
         let off = s.uniform(&u);
         let mut tiles = vec![];
@@ -112,9 +112,9 @@ impl Land {
         }
         // Near things first, so that hidden ones cost nothing.
         tiles.sort_by(|a, b| { let d = |k: &(u64, TileId)| (self.tiles[k].center - v.cam.eye).len(); d(&a.0).total_cmp(&d(&b.0)) });
-        let wild = w.map(|w| self.wild.prepare(g, s, v.planet, &w, samples, off, &mut |s, p| s.uniform(&match p {
+        let wild = w.map(|w| self.wild.prepare(g, s, v.planet, &w, samples, off, &|t| t.dir(0.5, 0.5).dot(v.cam.eye.norm()) > 1.0 - 0.5 * (7.0 / v.radius + 0.62 * t.span()).powi(2), &mut |s, p| s.uniform(&match p {
             Place::Eye => u,
-            Place::Tile(id) => { let c = id.dir(0.5, 0.5) * v.radius; let c = self.tiles.get(&(v.planet, id)).map_or(c, |t| t.center); U { shift: f(c - v.cam.eye, w.storm), base: wrap(c), more: [v.sky, steps as f32, w.far, 0.0], ..u } }
+            Place::Tile(id) => { let c = id.dir(0.5, 0.5) * v.radius; let c = self.tiles.get(&(v.planet, id)).map_or(c, |t| t.center); U { shift: f(c - v.cam.eye, w.storm), base: { let mut b = wrap(c); b[3] = u.base[3]; b }, more: [v.sky, steps as f32, w.far, 0.0], ..u } }
             // A map knows only itself, and nothing in it moves.
             Place::Cast(i) => w.casts[i].map_or(u, |c| { let k = wild::matrix(c.at, c.sun, c.range, c.at); U { shift: [0.0; 4], base: wrap(c.at), cast: [k, k], ..u } }),
         })));
