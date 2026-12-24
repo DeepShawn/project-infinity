@@ -136,8 +136,9 @@ impl Post {
         v.push(s.uniform(&u));
         v
     }
+    #[allow(clippy::too_many_arguments)]
     /// Runs every step and leaves the last pass open on `out`, ready for the interface.
-    pub fn run<'e>(&mut self, g: &Gpu, s: &Shared, t: &Targets, used: (u32, u32), steps: Steps, off: &[u32], epoch: u64, e: &'e mut CommandEncoder, out: &TextureView) -> RenderPass<'e> {
+    pub fn run<'e>(&mut self, g: &Gpu, s: &Shared, t: &Targets, used: (u32, u32), steps: Steps, off: &[u32], epoch: u64, e: &'e mut CommandEncoder, out: &TextureView, window: [f32; 4]) -> RenderPass<'e> {
         let key = (&raw const *t as usize ^ (t.w as usize) << 20 ^ t.h as usize, epoch);
         if self.binds.as_ref().is_none_or(|b| b.key != key) {
             let mut down = vec![self.bind(g, s, &t.scene, &t.scene, &t.scene)];
@@ -159,10 +160,12 @@ impl Post {
             { let mut p = pass(e, "grade", &t.ldr, LoadOp::Clear(Color::BLACK)); go(&mut p, &self.grade, &b.grade, off[0], Some((used.0 as f32, used.1 as f32))) }
             if steps.shot { let mut p = pass(e, "shot", &t.shot, LoadOp::Clear(Color::BLACK)); go(&mut p, &self.shot, &b.last, off[0], None) }
             let mut p = pass(e, "last", out, LoadOp::Clear(Color::BLACK));
+            p.set_viewport(window[0], window[1], window[2], window[3], 0.0, 1.0);
             go(&mut p, &self.last, &b.last, off[0], None);
             p
         } else {
             let mut p = pass(e, "grade", out, LoadOp::Clear(Color::BLACK));
+            p.set_viewport(window[0], window[1], window[2], window[3], 0.0, 1.0);
             go(&mut p, &self.direct, &b.grade, off[0], None);
             p
         }

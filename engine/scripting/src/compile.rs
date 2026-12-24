@@ -16,10 +16,39 @@ pub enum Op {
     /** `slot` holds what is walked through, then the position, then the thing itself. */ Each { slot: u32, out: u32 },
 }
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Function { pub name: String, pub args: u8, pub start: u32, /** The names of the arguments. */ pub takes: Vec<String> }
+pub struct Function { pub name: String, pub args: u8, pub start: u32, /** The step after its last one. */ pub end: u32, /** The names of the arguments. */ pub takes: Vec<String> }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Program { pub source: String, pub code: Vec<Op>, pub lines: Vec<u32>, pub texts: Vec<Arc<str>>, pub functions: Vec<Function>, pub globals: Vec<String> }
-impl Program { pub fn find(&self, name: &str) -> Option<u32> { self.functions.iter().position(|f| f.name == name).map(|i| i as u32) } }
+impl Program {
+    pub fn find(&self, name: &str) -> Option<u32> { self.functions.iter().position(|f| f.name == name).map(|i| i as u32) }
+    /// What happens before the first moment: the lines outside of all laws, and the laws they call.
+    /// Programs that begin alike have left the same world behind, however they go on.
+    pub fn beginning(&self) -> Vec<String> {
+        let mut out = self.globals.clone();
+        let mut calls = vec![0usize];
+        let mut at = 0;
+        while at < calls.len() {
+            let f = &self.functions[calls[at]];
+            out.push(format!("{}/{}", f.name, f.args));
+            // The top level is everything that lies in no law.
+            let mine: Vec<usize> = if calls[at] == 0 { (0..self.code.len()).filter(|k| !self.functions.iter().skip(1).any(|g| (g.start as usize..g.end as usize).contains(k))).collect() } else { (f.start as usize..f.end as usize).collect() };
+            let to = |k: u32| mine.partition_point(|m| *m < k as usize);
+            for &k in &mine {
+                let word = |k: u32| self.texts[k as usize].to_string();
+                out.push(match self.code[k] {
+                    Op::Str(k) => format!("\"{}", word(k)), Op::Prop(k) => format!(".{}", word(k)), Op::SetProp(k) => format!("={}", word(k)),
+                    Op::Jump(k) => format!("j{}", to(k)), Op::Unless(k) => format!("u{}", to(k)), Op::And(k) => format!("a{}", to(k)), Op::Or(k) => format!("o{}", to(k)),
+                    Op::ForTest { slot, out } => format!("t{slot} {}", to(out)), Op::ForNext { slot, back } => format!("n{slot} {}", to(back)), Op::Each { slot, out } => format!("e{slot} {}", to(out)),
+                    Op::Call { f, n } => { if !calls.contains(&(f as usize)) { calls.push(f as usize) } format!("c{} {n}", self.functions[f as usize].name) }
+                    // The names of the top level lie in the order in which they were first written.
+                    o => format!("{o:?}"),
+                });
+            }
+            at += 1;
+        }
+        out
+    }
+}
 
 struct Loop { depth: usize, breaks: Vec<usize>, nexts: Vec<usize> }
 struct Comp<'a> { t: Vec<Token>, i: usize, p: Program, locals: Vec<String>, loops: Vec<Loop>, api: &'a [Api], inside: bool, deep: u32 }
@@ -42,7 +71,7 @@ pub fn compile(source: &str, api: &[Api]) -> R<Program> {
                 let mut takes = vec![];
                 let mut j = k + 3;
                 while let Some(Tok::Name(a)) = c.t.get(j).map(|t| &t.tok) { takes.push(a.clone()); j += 1; if c.t.get(j).map(|t| &t.tok) == Some(&Tok::Op(",")) { j += 1 } }
-                let f = Function { name: n.clone(), args: takes.len().min(255) as u8, start: 0, takes };
+                let f = Function { name: n.clone(), args: takes.len().min(255) as u8, start: 0, end: 0, takes };
                 c.p.functions.push(f);
             }
             _ => {}
@@ -126,6 +155,7 @@ impl Comp<'_> {
                 self.inside = false;
                 self.emit(Op::Nil);
                 self.emit(Op::Return);
+                self.p.functions[f].end = self.here();
                 self.land(over);
             }
             Tok::Key(Key::Return) => {

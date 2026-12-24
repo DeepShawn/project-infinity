@@ -20,8 +20,16 @@ export class Game {
   async peek(): Promise<Record<string, number | string | boolean>> { return JSON.parse(await this.page.evaluate(() => (window as Hooks).infinity!.game.peek())) }
   async stats(): Promise<{ backend: string; width: number; height: number }> { return JSON.parse(await this.page.evaluate(() => (window as Hooks).infinity!.game.stats())) }
   frames(): Promise<number> { return this.page.evaluate(() => (window as Hooks).infinity!.frames) }
+  /** Where a control is, once it has come to rest: many of them glide into place. */
   async spot(name: string): Promise<{ x: number; y: number; w: number; h: number }> {
-    const h = await this.page.waitForFunction((n) => { const s = (window as Hooks).infinity!.game.spot(n); return s ? [...s] : null }, name)
+    const h = await this.page.waitForFunction((n) => {
+      const w = window as Hooks & { rest?: [string, number] }
+      const s = w.infinity!.game.spot(n)
+      const now = `${n} ${s ? [...s].map(Math.round).join(' ') : ''}`
+      if (s && w.rest?.[0] === now && w.infinity!.frames > w.rest[1]) return [...s]
+      if (w.rest?.[0] !== now) w.rest = [now, w.infinity!.frames]
+      return null
+    }, name)
     const [x, y, w, k] = (await h.jsonValue()) as number[]
     return { x: x!, y: y!, w: w!, h: k! }
   }

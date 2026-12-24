@@ -5,6 +5,7 @@
 //! is why it can be undone by turning time back, and why a whole history fits into a link.
 //! Whoever acts in the past does not overwrite the future but grows a new one beside it.
 
+pub mod book;
 pub mod realm;
 pub mod scenes;
 pub mod view;
@@ -96,12 +97,60 @@ impl World {
     pub fn teach(&mut self, text: &str, go_on: bool) -> Result<Acted, Fault> {
         if !text.trim().is_empty() { Law::read(text)?; }
         self.fingers.clear();
-        Ok(self.turn(Turn { law: Some(Scroll { text: text.into(), go_on }), ..Turn::default() }))
+        // In the past the old program may be another one than now, but it is the one that counts.
+        let s = Scroll::new(self.text(), text, go_on);
+        Ok(self.turn(Turn { law: Some(s), ..Turn::default() }))
+    }
+    /// Whether the moment before the program began is still known.
+    fn begun(&self) -> bool {
+        self.mind().is_some_and(|m| self.holder(m.since).input_at(m.since).is_some_and(|i| i.law.is_some()))
+    }
+    /// The program that rules now, as it was written.
+    pub fn text(&self) -> &str { self.mind().map_or("", |m| &m.law.program.source) }
+    /// Changes the program from its very beginning: all that was done since is lived through again
+    /// under the new law, in the same history.
+    pub fn revise(&mut self, text: &str) -> Result<Acted, Fault> {
+        Law::read(text)?;
+        let Some(t) = self.mind().map(|m| m.since) else { return self.teach(text, false) };
+        if !self.begun() { return self.teach(text, true) }
+        let (a, now) = (self.many.active, self.goal.unwrap_or(self.tick()));
+        self.fingers.clear();
+        if self.many.cur().start() > t || self.many.lines.iter().any(|l| l.parent == Some(a) && l.born > t) {
+            if !self.many.restart(t) { return Ok(Acted::Full) }
+            return self.teach(text, false);
+        }
+        let line = self.many.cur_mut();
+        line.seek(t);
+        let s = Scroll::new(line.now.mind.as_ref().map_or("", |m| &m.law.program.source), text, false);
+        // Later changes of the old text mean nothing in the new one, which contains them.
+        line.rewrite(t, |k, i| Turn { law: (k == t).then(|| s.clone()), ..i.clone() });
+        self.shadow = None;
+        if self.lever < 0.0 { self.lever = DETENT }
+        self.look_at(now.max(t + 1));
+        Ok(Acted::Done)
+    }
+    /// About how long that would take, in milliseconds.
+    pub fn toil(&self) -> f64 { self.mind().map_or(0.0, |m| self.tick().saturating_sub(m.since) as f64 * (price(self.now()) * self.now().substeps.max(1) as f64 + self.thought())) }
+    /// What a program needs in a tick, about 25 nanoseconds a step on a telephone.
+    fn thought(&self) -> f64 { self.mind().map_or(0.0, |m| (inf_script::RATION - m.machine.gas) as f64 * 25e-6) }
+    #[cfg(test)]
+    fn seek_for_tests(&mut self, t: u64) { self.many.cur_mut().seek(t) }
+    /// Begins with a program at the moment at which the one before it began, or now if there was none.
+    pub fn start(&mut self, text: &str) -> Result<Acted, Fault> {
+        Law::read(text)?;
+        if let Some(t) = self.mind().map(|m| m.since) {
+            if !self.many.restart(t) { return Ok(Acted::Full) }
+            self.twin = self.twin.filter(|t| *t != self.many.active);
+            (self.goal, self.shadow) = (None, None);
+            self.inside = self.within();
+        }
+        self.lever = DETENT;
+        self.teach(text, false)
     }
     /// Back to the moment at which the program began, as if nothing had been done since.
     pub fn again(&mut self) -> bool {
-        // The tick that began it stays.
-        let Some(t) = self.mind().map(|m| m.since + 1) else { return false };
+        // The tick that began it stays. A universe that was sent in the middle of it begins there.
+        let Some(t) = self.mind().map(|m| m.since + self.begun() as u64) else { return false };
         if !self.many.restart(t) { return false }
         self.twin = self.twin.filter(|t| *t != self.many.active);
         (self.goal, self.lever, self.shadow) = (None, DETENT, None);
@@ -247,9 +296,8 @@ impl World {
         let c = self.now();
         let beat = (dt * 240.0).round().clamp(1.0, 24.0) / 240.0;
         let want = self.rate * v * beat;
-        // What a program needs comes on top, about 25 nanoseconds a step on a telephone.
-        let thought = self.mind().map_or(0.0, |m| (inf_script::RATION - m.machine.gas) as f64 * 25e-6);
-        let n = ((COST[self.tier] - thought).max(1.0) / price(c)).clamp(4.0, c.max_sub as f64) as u32;
+        // What a program needs comes on top.
+        let n = ((COST[self.tier] - self.thought()).max(1.0) / price(c)).clamp(4.0, c.max_sub as f64) as u32;
         let can = if c.bodies.is_empty() { want } else { c.reach(n) };
         let step = if can < want { self.limited = true; m::pow(2.0, (m::log2(can) * 4.0).floor() / 4.0) } else { want };
         let line = self.many.cur_mut();
@@ -269,7 +317,7 @@ impl World {
     }
     /// A few ticks towards a moment that is far away.
     fn travel(&mut self, to: u64) {
-        let most = (14.0 / (price(self.now()) * self.now().substeps.max(1) as f64)).clamp(4.0, 600.0) as u64;
+        let most = (14.0 / (price(self.now()) * self.now().substeps.max(1) as f64 + self.thought())).clamp(4.0, 600.0) as u64;
         let line = self.many.cur_mut();
         let to = to.clamp(line.start(), line.end());
         if to <= line.tick { line.seek(to); line.look_back(8) } else { for _ in 0..most { if line.tick >= to || !line.relive() { break } } }
@@ -324,24 +372,40 @@ impl World {
     }
     /// The universe as a short text. Up to `most` characters its history is told from the
     /// beginning; longer ones keep only their present, without the particles.
-    pub fn code(&self, eye: &Eye, most: usize) -> (String, bool) {
+    pub fn code(&self, eye: &Eye, most: usize) -> (String, bool) { self.code_at(self.tick(), None, eye, most) }
+    /// The same at the moment at which its program begins: a game that someone else can play.
+    pub fn game(&self, eye: &Eye, most: usize) -> (String, bool) { match self.mind().filter(|_| self.begun()) { Some(m) => self.code_at(m.since, Some(&m.law.program.source), eye, most), None => self.code(eye, most) } }
+    fn code_at(&self, t: u64, text: Option<&str>, eye: &Eye, most: usize) -> (String, bool) {
         if self.pure {
             let mut s = Save::new(Kind::World);
-            s.put(b"TALE", &Tale { recipe: self.recipe, rate: self.rate, log: self.many.whole(), eye: *eye });
+            let mut log = self.many.whole();
+            log.truncate(t);
+            // The newest text, not the one it began with.
+            if let Some(x) = text { let mut at = None; self.holder(t).follow(&mut at, t); log.push(Turn { law: Some(Scroll::new(at.as_ref().and_then(|a| a.1.mind.as_ref()).map_or("", |m| &m.law.program.source), x, false)), ..Turn::default() }) }
+            s.put(b"TALE", &Tale { recipe: self.recipe, rate: self.rate, log, eye: *eye });
             let c = s.to_code();
             if c.len() <= most { return (c, true) }
         }
-        let mut c = self.many.cur().now.clone();
+        let mut at = None;
+        if t != self.tick() { self.holder(t).follow(&mut at, t) }
+        let mut c = at.map_or_else(|| self.many.cur().now.clone(), |a| a.1);
         c.cosmos.dust.clear();
         // Its beginning is now.
         c.age = 0;
-        if let Some(m) = &mut c.mind { m.since = 0 }
+        if text.is_some() { c.mind = None } else if let Some(m) = &mut c.mind { m.since = 0 }
         let mut w = Writer::new();
         inf_spacetime::World::save(&c, &mut w);
         let mut s = Save::new(Kind::World);
         s.put(b"STIL", &(Recipe { grains: self.recipe.grains.min(20_000), ..self.recipe }, w.buf));
         s.put(b"SEEN", &(self.unit, self.rate, *eye));
+        if let Some(x) = text { s.put(b"LAWS", &x.to_string()) }
         (s.to_code(), false)
+    }
+    /// The history that holds a moment of ours: the active one, or one that it grew from.
+    fn holder(&self, t: u64) -> &Timeline<Realm> {
+        let mut i = self.many.active;
+        while self.many.lines[i].time.start() > t { match self.many.lines[i].parent { Some(p) => i = p, None => break } }
+        &self.many.lines[i].time
     }
     pub fn from_save(s: &Save, tier: usize) -> Option<(World, Eye)> {
         if let Ok(Some(t)) = s.get::<Tale>(b"TALE") {
@@ -359,6 +423,7 @@ impl World {
         let mut w = World::new(Recipe { grains: 0, ..recipe }, tier);
         (w.recipe, w.unit, w.rate, w.pure) = (recipe, unit, rate, false);
         w.many = Multiverse::new(Timeline::new(c, EVERY, BUDGET[tier.min(3)]));
+        if let Ok(Some(x)) = s.get::<String>(b"LAWS") { w.teach(&x, false).ok()?; }
         Some((w, eye))
     }
 }

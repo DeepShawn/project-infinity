@@ -9,6 +9,7 @@ pub mod home;
 pub mod pen;
 pub mod play;
 pub mod sandbox;
+pub mod scribe;
 pub mod profile;
 pub mod settings;
 pub mod touch;
@@ -94,6 +95,15 @@ impl Cx<'_> {
     }
 }
 
+/// A letter of the little screen, enlarged to `px`.
+fn dotted(c: char, px: f32) -> inf_renderer::text::Raster {
+    let (wide, rows) = inf_script::font::glyph(c);
+    let n = px.round().max(6.0) as u32;
+    let side = 0.5 * (16.0 - wide as f32);
+    let on = |x: f32, y: f32| { let (x, y) = ((x - side).floor() as i32, y.floor() as i32); (0..wide).contains(&x) && (0..16).contains(&y) && rows[y as usize] >> (15 - x) & 1 == 1 };
+    let data = (0..n * n).map(|i| { let mut s = 0; for k in 0..16 { let (x, y) = ((i % n) as f32 + (k % 4) as f32 * 0.25 + 0.125, (i / n) as f32 + (k / 4) as f32 * 0.25 + 0.125); s += on(x * 16.0 / n as f32, y * 16.0 / n as f32) as u32 } (s * 255 / 16) as u8 }).collect();
+    inf_renderer::text::Raster { w: n, h: n, left: 0.0, top: (px * 0.86).round(), adv: px, data }
+}
 /// Keeps the picture smooth by drawing fewer pixels, and on weak devices fewer things.
 pub struct Governor { stats: FrameStats, wait: f32, pub tier: usize, pub auto: bool, scale: f32, good: f32, patience: f32, /** Milliseconds a frame may take. */ pub budget: f32, pub ms: f32 }
 pub const TIERS: [Quality; 4] = [Quality::LOW, Quality::NORMAL, Quality::ULTRA, Quality::EXTREME];
@@ -142,7 +152,9 @@ impl App {
     pub fn new(gpu: Gpu, font: &[u8], host: Box<dyn Host>) -> Result<App, String> {
         let profile = host.load("profile").and_then(|b| Profile::load(&b)).unwrap_or_default();
         let gov = Governor::new(profile.quality, host.caps(), &gpu);
-        let r = Renderer::new(gpu, font, gov.quality())?;
+        let mut r = Renderer::new(gpu, font, gov.quality())?;
+        // The font holds what the game itself says. Whatever players write beyond that is set in dots.
+        r.text.fallback = Some(Box::new(|c, px| Some(dotted(c, px))));
         let (w, h) = (r.gpu.config.width as f32, r.gpu.config.height as f32);
         let home = home::Home::new(profile.seed);
         Ok(App { r, host, touch: Touch::default(), profile, sound: vec![], stack: vec![Box::new(home)], next: None, veil: 1.0, time: 0.0, size: [w, h, 1.0], safe: [0.0; 4], gov, task: 0, dirty: false, kept: 0.0, answers: vec![], started: false, hidden: false, out: None })
@@ -195,6 +207,8 @@ impl App {
     /// Reacts to touches right away, without drawing: some things a browser allows only while it
     /// is handling a touch.
     pub fn react(&mut self) { self.run(0.0, false) }
+    /// Goes on for a while without drawing, for tests and pictures.
+    pub fn live(&mut self, dt: f32) { self.run(dt, false) }
     /// One picture. `dt` is the time since the last one, in seconds.
     pub fn frame(&mut self, dt: f32) {
         if self.hidden { return }
@@ -221,6 +235,7 @@ impl App {
         self.veil += (to - self.veil).clamp(-dt / 0.55, dt / 0.28);
         let [w, h, dpr] = self.size;
         self.r.ui.begin(w, h, dpr);
+        self.r.window = [0.0, 0.0, 1.0, 1.0];
         if self.next.is_some() && self.veil >= 1.0 {
             self.touch.list.iter_mut().for_each(|p| { p.owner = touch::id("nobody") });
             match self.next.take() {

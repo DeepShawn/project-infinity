@@ -96,6 +96,8 @@ impl Game {
     pub fn wheel(&mut self, x: f32, y: f32, dx: f32, dy: f32, pinch: bool) { self.app.event(Event::Wheel { x, y, by: [dx, dy], pinch }) }
     /// Returns whether the game uses this key.
     pub fn key(&mut self, code: &str, down: bool) -> bool { match Key::named(code) { Some(key) => { self.app.event(Event::Key { key, down }); true } None => false } }
+    /// A letter written with a real keyboard.
+    pub fn letter(&mut self, t: &str) { for c in t.chars() { self.app.event(Event::Char(c)) } }
     pub fn tilt(&mut self, x: f32, y: f32, z: f32) { self.app.event(Event::Tilt([x, y, z])) }
     pub fn spin(&mut self, x: f32, y: f32, z: f32) { self.app.event(Event::Spin([x, y, z])) }
     pub fn text(&mut self, t: Option<String>) { self.app.event(Event::Text(t)) }

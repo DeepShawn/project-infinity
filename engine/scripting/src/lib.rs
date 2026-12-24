@@ -14,10 +14,12 @@
 pub mod compile;
 pub mod font;
 pub mod lex;
+pub mod tidy;
 pub mod vm;
 
 pub use compile::{Program, compile};
 pub use lex::{Key, Tok, Token, scan};
+pub use tidy::{HOLE, Look, Piece, pieces, tidy};
 pub use vm::{Api, COLOURS, Heap, Host, Machine, NAMES, NATIVES, Quiet, RATION, SCREEN, Value};
 
 #[cfg(test)]

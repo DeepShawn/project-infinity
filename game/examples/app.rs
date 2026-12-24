@@ -24,6 +24,13 @@ fn main() {
         let run = |app: &mut App, s: f32| { for _ in 0..(s / step).ceil() as u32 { app.gov.reset(); app.frame(step) } };
         match v[0] {
             "wait" => run(&mut app, f(1)),
+            // The same without drawing, which is much faster.
+            "pass" => for _ in 0..(f(1) / step).ceil() as u32 { app.live(step) },
+            // A control by its name.
+            "touch" => { app.live(0.0); let q = app.spot(v[1]).unwrap_or_else(|| panic!("no {}", v[1])); let (x, y) = (q[0] + 0.5 * q[2], q[1] + 0.5 * q[3]); app.event(Event::Down { id: 1, x, y, mouse: false, button: 0 }); app.live(step); app.event(Event::Up { id: 1, x, y }); app.live(step) }
+            "type" => { for c in c[5..].chars() { app.event(Event::Char(c)); app.live(0.0) } }
+            "say" => { app.event(Event::Text(Some(c[4..].replace("\\n", "\n")))); app.live(0.0) }
+            "peek" => println!("{}", app.peek()),
             "tap" => { app.event(Event::Down { id: 1, x: f(1), y: f(2), mouse: false, button: 0 }); app.frame(step); app.event(Event::Up { id: 1, x: f(1), y: f(2) }); app.react(); app.frame(step) }
             "hold" => { app.event(Event::Down { id: 1, x: f(1), y: f(2), mouse: false, button: 0 }); run(&mut app, f(3)); app.event(Event::Up { id: 1, x: f(1), y: f(2) }); app.react() }
             "drag" => {

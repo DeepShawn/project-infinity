@@ -50,13 +50,16 @@ pub struct Renderer {
     post: Post, ui_pass: ui::UiPass, chamber: chamber::Chamber,
     pub deep: deep::Deep, pub space: space::Space, pub land: land::Land, micro: micro::Micro,
     targets: Targets, quality: Quality, epoch: u64,
+    /// The part of the screen through which the world is seen: left, top, width and height, from 0 to 1.
+    /// What lies outside is not drawn, for something else covers it.
+    pub window: [f32; 4],
 }
 impl Renderer {
     pub fn new(gpu: Gpu, font: &[u8], quality: Quality) -> Result<Renderer, String> {
         let shared = gpu::Shared::new(&gpu);
         let text = text::Text::new(&gpu, font)?;
         let targets = Self::targets(&gpu, &quality);
-        Ok(Renderer { post: Post::new(&gpu), ui_pass: ui::UiPass::new(&gpu, &shared), chamber: chamber::Chamber::new(&gpu), deep: Default::default(), space: Default::default(), land: Default::default(), micro: Default::default(), text, ui: Ui::new(), targets, quality, epoch: 1, shared, gpu })
+        Ok(Renderer { post: Post::new(&gpu), ui_pass: ui::UiPass::new(&gpu, &shared), chamber: chamber::Chamber::new(&gpu), deep: Default::default(), space: Default::default(), land: Default::default(), micro: Default::default(), text, ui: Ui::new(), targets, quality, epoch: 1, window: [0.0, 0.0, 1.0, 1.0], shared, gpu })
     }
     fn targets(g: &Gpu, q: &Quality) -> Targets {
         let (w, h) = (g.config.width, g.config.height);
@@ -76,7 +79,7 @@ impl Renderer {
         self.epoch += 1;
     }
     /// Pixels of the scene that will be drawn.
-    pub fn scene_size(&self) -> (u32, u32) { let k = self.quality.scale.clamp(0.3, 1.0); (((self.targets.w as f32 * k) as u32).max(8), ((self.targets.h as f32 * k) as u32).max(8)) }
+    pub fn scene_size(&self) -> (u32, u32) { let k = self.quality.scale.clamp(0.3, 1.0); let [_, _, w, h] = self.window; (((self.targets.w as f32 * k * w) as u32).max(8), ((self.targets.h as f32 * k * h) as u32).max(8)) }
     /// Spaces and triangles of the last room that was drawn.
     pub fn room_stats(&self) -> (usize, u32) { self.chamber.stats }
 
@@ -158,7 +161,10 @@ impl Renderer {
             }
         }
         {
-            let mut p = self.post.run(g, s, &self.targets, used, steps, &off, self.epoch, &mut e, out);
+            let (w, h) = (g.config.width as f32, g.config.height as f32);
+            let [x, y, a, b] = self.window;
+            let mut p = self.post.run(g, s, &self.targets, used, steps, &off, self.epoch, &mut e, out, [x * w, y * h, a * w, b * h]);
+            p.set_viewport(0.0, 0.0, w, h, 0.0, 1.0);
             self.ui_pass.draw(g, s, &self.text.view, &self.targets.shot, self.epoch, &mut p);
         }
         g.queue.submit([e.finish()]);

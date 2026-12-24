@@ -112,7 +112,12 @@ function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, grap
   // Safari's own gestures, menus and double-tap zoom stay out of the way.
   for (const n of ['gesturestart', 'gesturechange', 'contextmenu', 'dblclick', 'selectstart']) document.addEventListener(n, (e) => { if (!(e.target as Element).closest?.('dialog')) e.preventDefault() }, { passive: false })
   view.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false })
-  addEventListener('keydown', (e) => { if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog')) return; voice.wake(); safely(() => { if (game.key(e.code, true)) e.preventDefault() }) })
+  addEventListener('keydown', (e) => { if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog')) return; voice.wake(); safely(() => {
+    let used = game.key(e.code, true)
+    // Letters too, for whoever writes a program with a real keyboard.
+    if (!e.isComposing && [...e.key].length === 1) { game.letter(e.key); used ||= e.key === ' ' || e.key === '/' || e.key === "'" }
+    if (used) e.preventDefault()
+  }) })
   addEventListener('keyup', (e) => safely(() => { game.key(e.code, false) }))
   addEventListener('blur', () => safely(() => { for (const k of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) game.key(k, false) }))
 

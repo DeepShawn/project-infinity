@@ -79,6 +79,87 @@ test('沙盒：一条链接装下一整段历史，在别处逐位重演', async
 })
 })
 
+type Ruled = { law: { name: string; seconds: number; broken: boolean } | null; desk: { words: number; gaps: boolean; fault: number | null; lines: number } | null; over: boolean | null }
+
+test.describe('律文', () => {
+test.use({ viewport: { width: 300, height: 540 } })
+test('律文：范例能玩也能分享 @gpu', async ({ page }, info) => {
+  await page.addInitScript(() => { Object.defineProperty(navigator, 'share', { value: async (d: { url: string }) => { (window as Shared).shared = d.url } }) })
+  const g = await new Game(page, info).open()
+  const now = async () => (await g.peek()) as unknown as Ruled
+  await g.tap('table')
+  await g.reaches('sandbox')
+  await page.waitForTimeout(400)
+  await g.tap('tab:3')
+  await g.tap('page:0')
+  await expect.poll(async () => (await now()).law?.name).toBe('引力高尔夫')
+  await expect.poll(async () => (await now()).law?.seconds ?? 0).toBeGreaterThan(0.3)
+  expect((await now()).law!.broken).toBe(false)
+  // The desk opens on the text of what is running.
+  await g.tap('write')
+  await expect.poll(async () => (await now()).desk?.lines ?? 0).toBeGreaterThan(40)
+  expect((await now()).desk).toMatchObject({ gaps: false, fault: null })
+  await g.tap('desk-share')
+  await expect.poll(() => page.evaluate(() => (window as Shared).shared ?? '')).toContain('#w=')
+  expect((await page.evaluate(() => (window as Shared).shared!)).length).toBeLessThan(4500)
+  g.clean()
+})
+
+test('律文：改一个数，整段历史重活一遍；撤回，逐位回到原样 @gpu', async ({ page }, info) => {
+  const g = await new Game(page, info).open()
+  const now = async () => (await g.peek()) as unknown as Ruled & { bodies: number; hash: string; tick: number; lever: number }
+  await g.tap('table')
+  await g.reaches('sandbox')
+  await g.tap('tab:3')
+  await g.tap('page:3')
+  await expect.poll(async () => (await now()).law?.name).toBe('弹簧宇宙')
+  await expect.poll(async () => (await now()).law?.seconds ?? 0).toBeGreaterThan(2)
+  await g.tap('write')
+  const l = await g.spot('lever')
+  await page.touchscreen.tap(l.x + l.w * 0.45, l.y + l.h * 0.5)
+  await expect.poll(async () => (await now()).lever).toBe(0)
+  const a = await now()
+  // The cursor walks behind the 100 in `法则.光速 = 100` and makes it 10.
+  for (let i = 0; i < 28; i++) await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Backspace')
+  await expect.poll(async () => (await now()).hash).not.toBe(a.hash)
+  await expect.poll(async () => (await now()).desk!.fault).toBeNull()
+  expect(await now()).toMatchObject({ tick: a.tick, bodies: a.bodies })
+  await g.tap('desk-undo')
+  await expect.poll(async () => (await now()).hash).toBe(a.hash)
+  expect((await now()).tick).toBe(a.tick)
+  g.clean()
+})
+
+test('律文：用真的键盘写一个新机制，它立刻成为物理 @gpu', async ({ page }, info) => {
+  const g = await new Game(page, info).open()
+  const now = async () => (await g.peek()) as unknown as Ruled & { bodies: number; scene: string }
+  await g.tap('table')
+  await g.reaches('sandbox')
+  await page.waitForTimeout(400)
+  await g.tap('tab:3')
+  await g.tap('blank')
+  await expect.poll(async () => (await now()).desk?.lines ?? 0).toBe(4)
+  const { width, height } = page.viewportSize()!
+  // What stands there already works: a touch gives birth to a stone.
+  const before = (await now()).bodies
+  await page.touchscreen.tap(width * 0.3, height * 0.25)
+  await expect.poll(async () => (await now()).bodies).toBe(before + 1)
+  // One more rule at the end of the page, letter by letter.
+  await page.keyboard.type('\nlet done = false\nfn tick(s) {\nif not done {')
+  await expect.poll(async () => (await now()).desk!.fault).not.toBeNull()
+  // Half a sentence changes nothing: what ran before runs on.
+  expect((await now()).law).toMatchObject({ broken: false })
+  await page.keyboard.type('\ndone = truu')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.type('e\nmake(ice, vec(5, 0, 6))\n}\n}')
+  await expect.poll(async () => (await now()).desk!.fault).toBeNull()
+  await expect.poll(async () => (await now()).bodies).toBe(before + 2)
+  expect((await now()).law).toMatchObject({ broken: false })
+  g.clean()
+})
+})
+
 test('沙盒的控件都在屏幕里 @layout', async ({ page }, info) => {
   const g = await new Game(page, info).open()
   await g.tap('table')

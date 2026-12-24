@@ -15,6 +15,8 @@ impl Key {
             _ => return code.strip_prefix("Digit").or(code.strip_prefix("Numpad")).and_then(|d| d.parse().ok()).filter(|d| *d < 10).map(Key::Digit),
         })
     }
+    /// The sign by which this key stands among typed letters, so that both stay in order.
+    pub const fn sign(self) -> Option<char> { Some(match self { Key::Backspace => '\u{8}', Key::Enter => '\n', Key::Tab => '\t', Key::Left => '\u{11}', Key::Right => '\u{12}', Key::Up => '\u{13}', Key::Down => '\u{14}', _ => return None }) }
 }
 
 /// What the platform reports. Positions are in points, from the top left.
@@ -27,6 +29,8 @@ pub enum Event {
     Tilt([f32; 3]),
     /// How fast the device turns about its right, up and outward axes, radians per second.
     Spin([f32; 3]),
+    /// A character from a keyboard, for those who write programs.
+    Char(char),
     /// The answer to a question put with [`super::Host::ask`].
     Text(Option<String>),
     File { name: String, data: Vec<u8> },
@@ -63,7 +67,7 @@ pub struct Gesture { pub n: usize, pub pan: [f32; 2], /** Logarithm of how far t
 pub struct Touch {
     pub list: Vec<Pointer>, areas: Vec<Area>, last: Vec<Area>,
     pub wheel: [f32; 2], pub pinch: f32, pub mouse: Option<[f32; 2]>,
-    pub keys: HashSet<Key>, pub struck: Vec<Key>, pub back: bool,
+    pub keys: HashSet<Key>, pub struck: Vec<Key>, pub typed: Vec<char>, pub back: bool,
     pub tilt: Option<[f32; 3]>, pub spin: Option<[f32; 3]>,
     /// Slowly moving values of widgets.
     ease: HashMap<u64, (f32, f32)>,
@@ -88,7 +92,8 @@ impl Touch {
             Event::Up { id, x, y } => if let Some(p) = self.list.iter_mut().find(|p| p.id == id) { p.pos = [x, y]; p.up = true },
             Event::Cancel { id } => if let Some(p) = self.list.iter_mut().find(|p| p.id == id) { p.up = true; p.lost = true },
             Event::Wheel { by, pinch, .. } => { if pinch { self.pinch -= by[1] * 0.01 } else { self.wheel[0] += by[0]; self.wheel[1] += by[1] } self.idle = 0.0 }
-            Event::Key { key, down } => { self.idle = 0.0; if down { if self.keys.insert(key) { self.struck.push(key) } } else { self.keys.remove(&key); } }
+            Event::Key { key, down } => { self.idle = 0.0; if down { self.typed.extend(key.sign()); if self.keys.insert(key) { self.struck.push(key) } } else { self.keys.remove(&key); } }
+            Event::Char(c) => { self.idle = 0.0; self.typed.push(c) }
             Event::Tilt(g) => self.tilt = Some(g),
             Event::Spin(w) => { let s = self.spin.get_or_insert([0.0; 3]); *s = w }
             Event::Back => self.back = true,
@@ -106,6 +111,7 @@ impl Touch {
         self.wheel = [0.0; 2];
         self.pinch = 0.0;
         self.struck.clear();
+        self.typed.clear();
         self.back = false;
         if self.ease.len() > 400 { self.ease.clear() }
     }

@@ -5,19 +5,36 @@
 //! everything else.
 
 use super::{Tool, scenes::Unit};
-use inf_core::{Codec, DecodeError, Reader, V3, V4, Writer, codec_struct, hash, m, v3};
+use inf_core::{Codec, DecodeError, Reader, V3, V4, Writer, codec_struct, hash, m, v4};
 use inf_physics::{cosmos::*, force::{Force, ForceTable}};
 use inf_script::{Api, Fault, Heap, Host, Machine, Program, Value, compile, vm::{num, vector}};
 use std::{cell::RefCell, ops::Deref, sync::Arc};
 
-/// What a finger does to a universe that listens: 0 taps, 1 holds, 2 lets go.
+/// What a finger does to a universe that listens: 0 taps, 1 holds, 2 lets go. 3 lies on the little
+/// screen and 4 has just come down on it; there `at` counts in dots.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Finger { pub what: u8, pub at: V3, /** Where it came down. */ pub from: V3, /** The body under it, or 0. */ pub on: u32 }
+pub struct Finger { pub what: u8, pub at: V4, /** Where it came down. */ pub from: V4, /** The body under it, or 0. */ pub on: u32 }
 codec_struct!(Finger { what, at, from, on });
-/// A program, and whether it goes on with the memory of the one before.
+/// A new program, told as what has changed in the old one: so many bytes of its beginning and its
+/// end stay as they are. Turning a number while the world runs then costs a few bytes each time.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Scroll { pub text: String, pub go_on: bool }
-codec_struct!(Scroll { text, go_on });
+pub struct Scroll { pub head: u32, pub tail: u32, pub text: String, /** It goes on with the memory of the one before. */ pub go_on: bool }
+codec_struct!(Scroll { head, tail, text, go_on });
+impl Scroll {
+    pub fn new(old: &str, new: &str, go_on: bool) -> Scroll {
+        let mut a = old.bytes().zip(new.bytes()).take_while(|(a, b)| a == b).count();
+        while !old.is_char_boundary(a) || !new.is_char_boundary(a) { a -= 1 }
+        let mut z = old[a..].bytes().rev().zip(new[a..].bytes().rev()).take_while(|(a, b)| a == b).count();
+        while !old.is_char_boundary(old.len() - z) || !new.is_char_boundary(new.len() - z) { z -= 1 }
+        Scroll { head: a as u32, tail: z as u32, text: new[a..new.len() - z].into(), go_on }
+    }
+    /// The new program, unless this belongs to another old one.
+    pub fn read(&self, old: &str) -> Option<String> {
+        let (a, z) = (self.head as usize, old.len().checked_sub(self.tail as usize)?);
+        if a > z || a + self.text.len() + self.tail as usize > 64 << 10 { return None }
+        Some([old.get(..a)?, &self.text, old.get(z..)?].concat())
+    }
+}
 
 /// Everything that comes from outside in one tick.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -46,26 +63,32 @@ impl Codec for Mark {
 }
 /// What a program wants to be seen. `notes` and `buzz` last for one tick only.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Show { pub title: Option<String>, pub marks: Vec<Mark>, /** Won or lost, and what it says. */ pub over: Option<(bool, String)>, pub look: Option<(V4, f64)>, pub notes: Vec<(f64, f64)>, pub buzz: u32 }
+pub struct Show { pub title: Option<String>, pub marks: Vec<Mark>, /** Won or lost, and what it says. */ pub over: Option<(bool, String)>, /** What to look at, how far around it, and from how many degrees above. */ pub look: Option<(V4, Option<f64>, Option<f64>)>, pub notes: Vec<(f64, f64)>, pub buzz: u32 }
 
 /// The laws of a program that the universe calls by itself.
 #[derive(Clone, Copy, Debug, Default)]
-struct Calls { tick: Option<u32>, tap: Option<u32>, hold: Option<u32>, lift: Option<u32>, hit: Option<u32>, force: Option<u32> }
+struct Calls { tick: Option<u32>, tap: Option<u32>, hold: Option<u32>, lift: Option<u32>, dots: Option<u32>, hit: Option<u32>, force: Option<u32> }
 /// A program ready to run.
 #[derive(Debug)]
-pub struct Law { pub program: Program, calls: Calls, /** Whether it asks how the device is held. */ pub leans: bool }
+pub struct Law { pub program: Program, calls: Calls, begins: Vec<String>, /** Whether it asks how the device is held. */ pub leans: bool }
 impl Law {
     pub fn read(text: &str) -> Result<Law, Fault> {
         let program = compile(text, API)?;
         let f = |n: [&str; 2]| n.iter().find_map(|n| program.find(n));
-        let calls = Calls { tick: f(["每刻", "tick"]), tap: f(["触碰", "tap"]), hold: f(["按住", "hold"]), lift: f(["松开", "lift"]), hit: f(["相撞", "hit"]), force: f(["引力", "gravity"]) };
+        let calls = Calls { tick: f(["每刻", "tick"]), tap: f(["触碰", "tap"]), hold: f(["按住", "hold"]), lift: f(["松开", "lift"]), dots: f(["触屏", "press"]), hit: f(["相撞", "hit"]), force: f(["引力", "gravity"]) };
         let lean = API.iter().position(|a| a.word == "lean").unwrap() as u16;
         let leans = program.code.iter().any(|o| matches!(o, inf_script::compile::Op::Host { f, .. } if *f == lean));
-        Ok(Law { program, calls, leans })
+        Ok(Law { begins: program.beginning(), program, calls, leans })
     }
     /// Whether a single finger belongs to the program and not to the camera.
     pub fn takes_finger(&self) -> bool { self.calls.hold.is_some() || self.calls.lift.is_some() }
+    pub fn takes_tap(&self) -> bool { self.calls.tap.is_some() }
+    pub fn takes_dots(&self) -> bool { self.calls.dots.is_some() }
+    /// Whether both leave the same world behind before their first moment.
+    pub fn starts_like(&self, other: &Law) -> bool { self.calls.force.is_some() == other.calls.force.is_some() && self.begins == other.begins }
 }
+/// The name and the sentence that a program gives itself in its first line: `// 名字：一句话`.
+pub fn title(text: &str) -> (&str, &str) { let l = text.trim_start().lines().next().and_then(|l| l.strip_prefix("//")).map_or("", |l| l.trim()); l.split_once(['：', ':']).map_or((l, ""), |(a, b)| (a.trim(), b.trim())) }
 /// A program at work.
 #[derive(Clone, Debug)]
 pub struct Mind { pub law: Arc<Law>, pub machine: Machine, /** Seconds since it began, at the pace of the scene. */ pub time: f64, pub ticks: u64, /** The tick of the universe at which it began. */ pub since: u64, pub show: Show, lean: V3 }
@@ -75,17 +98,18 @@ pub struct Realm {
     pub cosmos: Cosmos, pub mind: Option<Mind>,
     /// Ticks since the beginning.
     pub age: u64,
-    /// What a program calls one: a tenth of the way from the middle to the edge of the first view.
+    /// What a program calls one: a tenth of the way from the middle to the nearest edge of the first view.
     pub step: f64, /** Units of time in a second. */ pub rate: f64, pub unit: Unit,
 }
 impl Deref for Realm { type Target = Cosmos; fn deref(&self) -> &Cosmos { &self.cosmos } }
 
 impl Realm {
-    pub fn new(cosmos: Cosmos, far: f64, rate: f64, unit: Unit) -> Realm { Realm { cosmos, mind: None, age: 0, step: far * 0.1, rate, unit } }
+    pub fn new(cosmos: Cosmos, far: f64, rate: f64, unit: Unit) -> Realm { Realm { cosmos, mind: None, age: 0, step: far * 0.04, rate, unit } }
     fn begin(&mut self, s: &Scroll) {
         let old = self.mind.take();
-        if s.text.trim().is_empty() { self.mend(); return }
-        let law = match old.as_ref().filter(|m| m.law.program.source == s.text) { Some(m) => m.law.clone(), None => match Law::read(&s.text) { Ok(l) => Arc::new(l), Err(_) => { self.mind = old; return } } };
+        let Some(text) = s.read(old.as_ref().map_or("", |m| &m.law.program.source)) else { self.mind = old; return };
+        if text.trim().is_empty() { self.mend(); return }
+        let law = match old.as_ref().filter(|m| m.law.program.source == text) { Some(m) => m.law.clone(), None => match Law::read(&text) { Ok(l) => Arc::new(l), Err(_) => { self.mind = old; return } } };
         let keep = old.filter(|m| s.go_on && m.machine.broken.is_none() && m.law.program.globals == law.program.globals);
         let fresh = keep.is_none();
         let mut m = match keep { Some(m) => Mind { law, ..m }, None => Mind { machine: Machine::new(&law.program, hash::seed(self.age, self.cosmos.rng.state)), law, time: 0.0, ticks: 0, since: self.age, show: Show::default(), lean: V3::ZERO } };
@@ -110,8 +134,6 @@ impl Realm {
             else { self.cosmos.laws.force = Force::Power(self.cosmos.laws.dim as f64 - 1.0) }
         }
     }
-    /// The matter a program would like to be told about: whom a finger may touch.
-    pub fn listens(&self) -> bool { self.mind.as_ref().is_some_and(|m| m.machine.broken.is_none() && m.show.over.is_none() && (m.law.calls.tap.is_some() || m.law.takes_finger())) }
 }
 
 impl Mind {
@@ -148,13 +170,18 @@ impl inf_spacetime::World for Realm {
         if let Some(d) = &mut mind {
             d.show.notes.clear();
             d.show.buzz = 0;
+            // When all is over the last picture stays.
+            if t.matter.dt > 0.0 && d.show.over.is_none() { d.show.marks.clear() }
             d.machine.refresh();
             if let Some(l) = t.lean { d.lean = l }
             if d.show.over.is_none() {
                 for f in &t.fingers {
-                    let at = |p: V3| Value::Vec((p * (1.0 / self.step)).ext(0.0));
+                    let at = |p: V4| Value::Vec(p * (1.0 / self.step));
                     let on = if f.on > 0 { Value::Thing(f.on) } else { Value::Nil };
-                    match f.what { 0 => d.call(self, d.law.calls.tap, &[at(f.at), on]), 1 => d.call(self, d.law.calls.hold, &[at(f.at), at(f.from)]), _ => d.call(self, d.law.calls.lift, &[at(f.at), at(f.from), on]) }
+                    match f.what {
+                        0 => d.call(self, d.law.calls.tap, &[at(f.at), on]), 1 => d.call(self, d.law.calls.hold, &[at(f.at), at(f.from), on]), 2 => d.call(self, d.law.calls.lift, &[at(f.at), at(f.from), on]),
+                        k => d.call(self, d.law.calls.dots, &[Value::Num(f.at.x), Value::Num(f.at.y), Value::Bool(k == 4)]),
+                    }
                 }
             }
         }
@@ -165,7 +192,6 @@ impl inf_spacetime::World for Realm {
             let sec = t.matter.dt / self.rate;
             d.time += sec;
             d.ticks += 1;
-            d.show.marks.clear();
             if d.show.over.is_none() {
                 if d.law.calls.hit.is_some() {
                     let k = 1.0 / self.step;
@@ -224,13 +250,14 @@ macro_rules! api { ($($id:ident $zh:literal $en:literal ($lo:literal $hi:literal
 api! {
     Time "时" "time" (0 0) "从开始到现在，过了多少秒", Tick "刻" "ticks" (0 0) "从开始到现在，过了多少刻", Lean "倾斜" "lean" (0 0) "手机朝哪边斜，一个向量", Laws "法则" "laws" (0 0) "法则.引力，法则.次方，法则.光速，法则.阻力，法则.膨胀，法则.向下，法则.维度，法则.碰撞，法则.环",
     Star "恒星" "star" (0 0) "一种天体", Gas "巨星" "giant" (0 0) "一种天体：气态巨行星", Ocean "海洋" "ocean" (0 0) "一种天体：海洋行星", Rock "岩石" "rock" (0 0) "一种天体：岩石行星", Ice "冰" "ice" (0 0) "一种天体：冰冻行星", Hole "黑洞" "hole" (0 0) "一种天体", Neutron "中子星" "neutron" (0 0) "一种天体", Shard "碎块" "shard" (0 0) "一种天体",
-    Make "造" "make" (2 5) "造(种类, 处, 速, 质量, 半径) 从这里到画面边上是十", Drop "删" "remove" (1 1) "删(星) 它消失了", Burst "炸" "burst" (1 1) "炸(星) 碎成许多块",
+    Natural "自然" "natural" (0 0) "法则.碰撞 = 自然：该碎就碎，该散就散", Merge "相融" "merge" (0 0) "法则.碰撞 = 相融：碰到一起就成为一颗", Bounce "弹开" "bounce" (0 0) "法则.碰撞 = 弹开", Pass "穿过" "pass" (0 0) "法则.碰撞 = 穿过：谁也碰不到谁",
+    Make "造" "make" (2 5) "造(种类, 处, 速, 质量, 半径) 从中间到画面边上是十", Drop "删" "remove" (1 1) "删(星) 它消失了", Burst "炸" "burst" (1 1) "炸(星) 碎成许多块",
     Dust "尘" "dust" (3 5) "尘(处, 半径, 几粒, 速, 色)", Ring "尘环" "rings" (4 5) "尘环(星, 内, 外, 几粒, 色)",
     Around "环绕" "orbit" (1 2) "环绕(处, 星) 在那里绕着它走，要多快", Field "引力场" "field" (1 1) "引力场(处) 那里往哪边落，有多快",
     All "众星" "bodies" (0 1) "众星(种类) 所有的星，或某一种", Near "最近" "nearest" (1 2) "最近(处, 除了) 离那里最近的星", Path "预见" "foresee" (3 3) "预见(处, 速, 秒) 从那里抛出去会走过哪些地方",
     Stretch "拉伸" "stretch" (2 2) "拉伸(处, 几倍) 空间本身变大或变小",
     Title "题" "title" (1 1) "题(文) 写在最上面", Word "标" "label" (2 3) "标(处, 文, 色) 写在那个地方", Link "连" "link" (3 3) "连(甲处, 乙处, 色) 画一条线", Round "绕圈" "circle" (3 3) "绕圈(处, 半径, 色) 画一个圈",
-    Note "响" "note" (1 2) "响(第几个音, 多响) 怎么弹都好听", Buzz "震" "buzz" (1 1) "震(毫秒)", Eye "看向" "watch" (1 2) "看向(处, 多远) 移动视线", Win "胜" "win" (0 1) "胜(文) 赢了", Lose "败" "lose" (0 1) "败(文) 输了",
+    Note "响" "note" (1 2) "响(第几个音, 多响) 怎么弹都好听", Buzz "震" "buzz" (1 1) "震(毫秒)", Eye "看向" "watch" (1 3) "看向(处, 多远, 俯角) 九十度就是从正上方看", Win "胜" "win" (0 1) "胜(文) 赢了", Lose "败" "lose" (0 1) "败(文) 输了",
 }
 /// The name of a number that stands for a kind of body.
 const KINDS: [BodyKind; 8] = [BodyKind::Star, BodyKind::Gas, BodyKind::Ocean, BodyKind::Rock, BodyKind::Ice, BodyKind::Hole, BodyKind::Neutron, BodyKind::Fragment];
@@ -256,6 +283,7 @@ impl Host for Sky<'_> {
             F::Lean => Ok(Value::Vec(self.lean.ext(0.0))),
             F::Laws => Ok(Value::Thing(LAWS)),
             F::Star | F::Gas | F::Ocean | F::Rock | F::Ice | F::Hole | F::Neutron | F::Shard => Ok(Value::Num((f as usize - F::Star as usize) as f64 + 1.0)),
+            F::Natural | F::Merge | F::Bounce | F::Pass => Ok(Value::Num((f as usize - F::Natural as usize) as f64)),
             F::Make => {
                 let k = *KINDS.get((num(a, 0)? - 1.0).max(-1.0) as i64 as usize).ok_or("没有这种天体。")?;
                 let pos = self.place(a, 1)?;
@@ -295,7 +323,9 @@ impl Host for Sky<'_> {
             F::Path => {
                 let (p, v, s) = (self.place(a, 0)?, vector(a, 1)? * self.speed(), num(a, 2)?.clamp(0.0, 60.0));
                 let n = 48;
-                let l = self.c.predict(p, v, n, s * self.rate / n as f64).into_iter().map(|p| Value::Vec(p * (1.0 / self.step))).collect();
+                // What is thrown from where a body is, is that body.
+                let own = self.c.bodies.iter().filter(|b| (b.pos - p).len() < b.radius).min_by(|a, b| a.radius.total_cmp(&b.radius)).map(|b| b.id);
+                let l = self.c.predict_beside(p, v, n, s * self.rate / n as f64, own, None).into_iter().map(|p| Value::Vec(p * (1.0 / self.step))).collect();
                 Ok(heap.list(l))
             }
             F::Stretch => { let (about, by) = (self.place(a, 0)?, num(a, 1)?); if !(0.2..=5.0).contains(&by) { return Err("一次只能拉伸到五倍，或缩到五分之一。".into()) } self.c.obey(&Cmd::Stretch { about, by }); nil }
@@ -305,7 +335,7 @@ impl Host for Sky<'_> {
             F::Round => { if self.show.marks.len() < 200 { let at = self.place(a, 0)?; self.show.marks.push(Mark::Ring { at, radius: num(a, 1)?.abs() * self.step, tint: Self::tint(a, 2)? }) } nil }
             F::Note => { if self.show.notes.len() < 6 { self.show.notes.push((num(a, 0)?.clamp(-20.0, 30.0), if a.len() > 1 { num(a, 1)?.clamp(0.0, 1.0) } else { 0.6 })) } nil }
             F::Buzz => { self.show.buzz = self.show.buzz.max(num(a, 0)?.clamp(0.0, 200.0) as u32); nil }
-            F::Eye => { self.show.look = Some((self.place(a, 0)?, if a.len() > 1 { num(a, 1)?.clamp(1e-3, 1e4) * self.step } else { 0.0 })); nil }
+            F::Eye => { self.show.look = Some((self.place(a, 0)?, if a.len() > 1 { Some(num(a, 1)?.clamp(1e-3, 1e4) * self.step) } else { None }, if a.len() > 2 { Some(num(a, 2)?.clamp(-90.0, 90.0)) } else { None })); nil }
             F::Win | F::Lose => { if self.show.over.is_none() { self.show.over = Some((f == F::Win, if a.is_empty() { if f == F::Win { "你赢了" } else { "再试一次" }.into() } else { text(a, 0, 80) })) } nil }
         }
     }
@@ -378,18 +408,30 @@ impl Host for Sky<'_> {
 /// A value as words, no longer than `most` characters.
 fn text(a: &[Value], i: usize, most: usize) -> String { let s = match a.get(i) { Some(Value::Text(t)) => t.to_string(), Some(Value::Num(v)) => inf_script::vm::number(*v), Some(Value::Bool(b)) => if *b { "真" } else { "假" }.into(), Some(Value::Vec(v)) => { let a = v.arr(); format!("({}, {}, {})", inf_script::vm::number(a[0]), inf_script::vm::number(a[1]), inf_script::vm::number(a[2])) } _ => "空".into() }; s.chars().take(most).collect() }
 /// Rounded, so that a finger at rest writes the same line again and again.
-pub fn round(p: V3, step: f64) -> V3 { let k = 64.0 / step; let q = p.arr().map(|x| (x * k).round() / k); v3(q[0], q[1], q[2]) }
+pub fn round(p: V4, step: f64) -> V4 { let k = 64.0 / step; let q = p.arr().map(|x| (x * k).round() / k); v4(q[0], q[1], q[2], q[3]) }
 
 #[cfg(test)]
 mod tests {
-    use super::super::{*, scenes::*};
-    use inf_core::v4;
+    use super::{super::{*, scenes::*}, title};
     use inf_spacetime::World as _;
 
     fn world(id: &str) -> super::super::World { super::super::World::new(Recipe::new(find(id).unwrap(), 3, 300), 0) }
     fn go(w: &mut super::super::World, n: usize) { for _ in 0..n { w.live(1.0 / 60.0) } }
     fn sane(w: &super::super::World) { if let Some(f) = w.mind().and_then(|m| m.machine.broken.clone()) { panic!("第 {} 行：{}", f.line, f.text) } }
 
+    #[test] fn what_is_foreseen_happens() {
+        let mut w = World::new(Recipe::new(find("void").unwrap(), 3, 0), 0);
+        w.live(1.0 / 60.0);
+        w.teach("法则.碰撞 = 相融\n造(恒星, 向量(0, 0, 0))\n令 球 = 造(冰, 向量(6, 0, 0), 向量(0, 0, 9), 0.0000001, 0.4)\n令 路 = 预见(向量(6, 0, 0), 向量(0, 0, 9), 2)\n令 末 = 路[长(路) - 1]", false).unwrap();
+        for _ in 0..120 { w.live(1.0 / 60.0) }
+        let m = w.mind().unwrap();
+        assert!(m.machine.broken.is_none(), "{:?}", m.machine.broken);
+        let get = |n: &str| m.machine.globals[m.law.program.globals.iter().position(|g| g == n).unwrap()].clone();
+        use inf_script::Value;
+        let (Value::Vec(a), Value::Thing(b)) = (get("末"), get("球")) else { panic!() };
+        let b = w.now().get(b).unwrap().pos * (1.0 / w.many.cur().now.step);
+        assert!((a - b).len() < 0.05 && (a - inf_core::math::v4(6.0, 0.0, 0.0, 0.0)).len() > 1.0, "{a:?} {b:?}");
+    }
     #[test] fn a_program_is_turned_back_with_the_stars() {
         let mut w = world("void");
         w.teach("令 日 = 造(恒星, 向量(0, 0, 0))\n令 数 = 0\n令 地 = 造(岩石, 向量(5, 0, 0), 环绕(向量(5, 0, 0), 日))\n律 每刻(秒) { 数 += 1 若 数 % 20 == 0 { 造(冰, 向量(随机(-8, 8), 0, 随机(-8, 8))) } 题(数) }", false).unwrap();
@@ -441,9 +483,9 @@ mod tests {
     #[test] fn a_finger_in_the_past_grows_another_future() {
         let mut w = world("void");
         w.teach("令 分 = 0\n律 触碰(处, 星) { 分 += 1 造(岩石, 处) }\n律 松开(处, 起) { 分 += 10 造(冰, 起, (起 - 处) * 0.5) }\n律 每刻() { 若 分 >= 21 { 胜(\"好\") } }", false).unwrap();
-        assert!(w.many.cur().now.listens() && w.mind().unwrap().law.takes_finger());
+        assert!(w.mind().unwrap().law.takes_tap() && w.mind().unwrap().law.takes_finger());
         let s = w.many.cur().now.step;
-        let f = |what, x: f64| Finger { what, at: v3(x * s, 0.0, 0.0), from: v3(0.0, 0.0, 0.0), on: 0 };
+        let f = |what, x: f64| Finger { what, at: V4::X * x * s, from: V4::ZERO, on: 0 };
         go(&mut w, 10);
         w.touch(f(0, 3.0)); go(&mut w, 30);
         w.touch(f(2, -2.0)); go(&mut w, 30);
@@ -481,6 +523,70 @@ mod tests {
         w.teach("", false).unwrap();
         assert!(w.mind().is_none());
     }
+    #[test] fn another_law_from_the_beginning_is_another_history_of_the_same_touches() {
+        let text = |v: &str, n: &str| format!("令 日 = 造(恒星, 向量(0, 0, 0))\n令 地 = 空\n律 摆() {{ 地 = 造(岩石, 向量(5, 0, 0), 环绕(向量(5, 0, 0), 日) * {v}) }}\n摆()\n律 触碰(处) {{ 造(冰, 处, 环绕(处, 日)) }}\n律 每刻() {{ 地.温度 = {n} }}");
+        let play = |w: &mut super::super::World| { let s = w.many.cur().now.step; go(w, 60); w.touch(Finger { what: 0, at: V4::Z * 7.0 * s, from: V4::ZERO, on: 0 }); go(w, 90) };
+        let (mut a, mut b) = (world("void"), world("void"));
+        go(&mut a, 20); go(&mut b, 20);
+        a.teach(&text("0.8", "1"), false).unwrap();
+        b.teach(&text("1.1", "2"), false).unwrap();
+        play(&mut a); play(&mut b);
+        sane(&a); sane(&b);
+        assert!(a.now().bodies.len() == 3 && a.many.cur().now.hash() != b.many.cur().now.hash());
+        // While it ran, a line was changed that says nothing about the beginning.
+        assert!(a.mind().unwrap().law.starts_like(&Law::read(&text("0.8", "2")).unwrap()));
+        assert!(!a.mind().unwrap().law.starts_like(&Law::read(&text("1.1", "1")).unwrap()));
+        a.seek_for_tests(100);
+        a.revise(&text("1.1", "2")).unwrap();
+        while a.goal.is_some() { a.live(0.0) }
+        a.look_at(b.tick());
+        while a.goal.is_some() { a.live(0.0) }
+        assert_eq!((a.many.lines.len(), a.tick(), a.many.cur().now.hash()), (1, b.tick(), b.many.cur().now.hash()));
+        // What had been written in between does not come back.
+        a.teach(&text("1.1", "3"), true).unwrap();
+        go(&mut a, 20);
+        assert_eq!(a.now().bodies[1].temp, 3.0);
+        a.revise(&text("1.1", "2")).unwrap();
+        while a.goal.is_some() { a.live(0.0) }
+        go(&mut b, 20);
+        assert_eq!((a.now().bodies[1].temp, a.now().bodies.len()), (2.0, 3));
+        assert!((a.now().bodies[2].pos - b.now().bodies[2].pos).len() < 1e-9);
+    }
+    #[test] fn a_game_is_sent_as_it_begins() {
+        // By hand first, then a program that puts more into the same universe.
+        for full in [true, false] {
+            let mut w = world("void");
+            go(&mut w, 5);
+            w.act(Cmd::Add(Body::new(BodyKind::Star, 1.0, 1.0)));
+            w.teach("令 分 = 0\n令 日 = 最近(向量(0, 0, 0))\n造(岩石, 向量(3, 0, 0), 环绕(向量(3, 0, 0), 日))\n律 触碰() { 分 += 1 }", false).unwrap();
+            go(&mut w, 30);
+            w.touch(Finger { what: 0, at: V4::ZERO, from: V4::ZERO, on: 0 });
+            go(&mut w, 30);
+            let eye = Eye::new(&w.recipe, w.now());
+            let (code, told) = w.game(&eye, if full { 9000 } else { 0 });
+            assert_eq!(told, full);
+            let (mut q, _) = super::super::World::from_save(&inf_core::save::Save::from_code(&code, &[]).unwrap(), 0).unwrap();
+            while q.past() { q.live(1.0 / 60.0) }
+            assert_eq!((q.now().bodies.len(), q.mind().map(|m| (m.ticks, m.machine.globals[0].clone()))), (2, Some((0, inf_script::Value::Num(0.0)))));
+            // The same beginning again, and another one with something else in it.
+            go(&mut q, 20);
+            assert!(q.again() && q.mind().unwrap().ticks == 0 && q.now().bodies.len() == 2);
+            go(&mut q, 20);
+            q.revise("令 分 = 0\n令 日 = 最近(向量(0, 0, 0))\n遍历 x 于 [3, -3] { 造(冰, 向量(x, 0, 0), 环绕(向量(x, 0, 0), 日)) }").unwrap();
+            while q.goal.is_some() { q.live(0.0) }
+            assert_eq!((q.now().bodies.len(), q.now().bodies[1].kind), (3, BodyKind::Ice));
+        }
+    }
+    #[test] fn a_change_is_told_in_a_few_bytes() {
+        let (a, b) = ("令 数 = 0.25 // 好\n题(数)", "令 数 = 0.75 // 好\n题(数)");
+        let s = Scroll::new(a, b, true);
+        assert_eq!((s.text.as_str(), s.read(a).as_deref(), s.read("短")), ("7", Some(b), None));
+        for (a, b) in [("", "新的"), ("旧的", ""), ("日月", "日日月"), ("日", "旦"), ("一二三", "一三"), ("a", "a")] { assert_eq!(Scroll::new(a, b, false).read(a).as_deref(), Some(b)) }
+        // Letters that share their first bytes are not cut in half.
+        assert_eq!(Scroll::new("旦", "日", false).text, "日");
+        assert_eq!(title("// 名字：一句话\n令"), ("名字", "一句话"));
+        assert_eq!((title("//只有名字"), title("令 a = 1")), (("只有名字", ""), ("", "")));
+    }
     #[test] fn laws_and_collisions_can_be_read_and_changed() {
         let mut w = world("void");
         w.teach("令 碰 = 0\n法则.碰撞 = 2\n法则.引力 = 0\n令 甲 = 造(岩石, 向量(-3, 0, 0), 向量(4, 0, 0), 0.001, 0.5)\n令 乙 = 造(岩石, 向量(3, 0, 0), 向量(-4, 0, 0), 0.001, 0.5)\n律 相撞(a, b, 处) { 若 a == 甲 或 b == 甲 { 碰 += 1 响(碰) 标(处, \"碰\", 红) } }\n律 每刻() { 甲.半径 = 0.5 + 时 / 10 若 非 乙.在 { 题(\"没了\") } }", false).unwrap();
@@ -491,6 +597,5 @@ mod tests {
         w.act(Cmd::Remove(w.now().bodies[1].id));
         go(&mut w, 2);
         assert_eq!(w.mind().unwrap().show.title.as_deref(), Some("没了"));
-        let _ = v4(0.0, 0.0, 0.0, 0.0);
     }
 }

@@ -48,6 +48,21 @@ impl<I: Clone + PartialEq> Log<I> {
         self.runs.truncate(self.runs.partition_point(|r| r.0 < t));
         self.end = t;
     }
+    /// The same record, with every input from tick `from` on seen through `f`.
+    pub fn change(&mut self, from: u64, mut f: impl FnMut(u64, &I) -> I) {
+        let old = std::mem::take(&mut self.runs);
+        let out = &mut self.runs;
+        let mut put = |t: u64, i: I| if out.last().is_none_or(|r: &(u64, I)| r.1 != i) { out.push((t, i)) };
+        for (k, (t, i)) in old.iter().enumerate() {
+            let to = old.get(k + 1).map_or(self.end, |r| r.0);
+            if *t < from { put(*t, i.clone()) }
+            if to <= from { continue }
+            // The first one stands alone, even if the next ones were the same.
+            let a = (*t).max(from);
+            put(a, f(a, i));
+            if a == from && from + 1 < to { put(from + 1, f(from + 1, i)) }
+        }
+    }
     pub fn range(&self) -> core::ops::Range<u64> { self.start..self.end }
     pub fn runs(&self) -> usize { self.runs.len() }
     /// The runs as (first tick, input).
@@ -160,6 +175,15 @@ impl<W: World> Timeline<W> {
         self.log.push(input);
         self.tick += 1;
         if self.tick % self.every == 0 { self.snapshot() }
+    }
+    /// Changes what was put in from tick `t` on and stands at `t` again. The rest is still recorded
+    /// and can be lived through anew, with other consequences.
+    pub fn rewrite(&mut self, t: u64, f: impl FnMut(u64, &W::Input) -> W::Input) {
+        self.seek(t);
+        let t = self.tick;
+        self.log.change(t, f);
+        self.snaps.retain(|s| s.0 <= t);
+        self.settle();
     }
     /// What was recorded after this moment never happened.
     pub fn forget(&mut self) { if self.tick < self.log.end { self.forget_future() } }
@@ -390,6 +414,52 @@ mod tests {
         for k in (1000..1450).rev() { t.seek(k); t.look_back(2); assert_eq!(t.now.hash(), h[k as usize]) }
         for k in [990u64, 1100, 960, 959, 958, 700] { t.seek(k); t.look_back(1); assert_eq!(t.now.hash(), h[k as usize]) }
         assert!(t.verify());
+    }
+    #[test] fn a_rewritten_past_is_as_if_it_had_always_been_so() {
+        for from in [0u64, 1, 57, 499] {
+            let mut t = Timeline::new(Toy::new(), 30, 1 << 20);
+            let (mut r, mut h) = (Rng::new(8), vec![]);
+            run(&mut t, 500, &mut r, &mut h);
+            let old: Vec<i64> = (0..500).map(|k| *t.input_at(k).unwrap()).collect();
+            // One word is said at the first moment, and from the next on everything is the other way round.
+            let new = |k: u64, i: &i64| if k < from { *i } else if k == from { 7 } else { -i };
+            t.rewrite(from, |k, i| new(k, i));
+            assert_eq!((t.tick, t.end()), (from, 500));
+            let mut other = Timeline::new(Toy::new(), 30, 1 << 20);
+            for (k, i) in old.iter().enumerate() { assert_eq!(t.input_at(k as u64), Some(&new(k as u64, i)), "tick {k}, from {from}"); other.step(new(k as u64, i)) }
+            while t.relive() {}
+            assert_eq!((t.tick, t.now.hash()), (500, other.now.hash()));
+            assert!(t.verify() && t.log_runs() == other.log_runs());
+        }
+    }
+    #[test] fn a_line_can_begin_anew_without_harming_its_children() {
+        let mut t = Timeline::new(Toy::new(), 30, 1 << 20);
+        let (mut r, mut h) = (Rng::new(3), vec![Toy::new().hash()]);
+        run(&mut t, 100, &mut r, &mut h);
+        let mut m = Multiverse::new(t);
+        // Nobody depends on what came after: the same line goes on from there.
+        assert!(m.restart(40));
+        assert_eq!((m.lines.len(), m.cur().tick, m.cur().end(), m.cur().now.hash()), (1, 40, 40, h[40]));
+        for _ in 0..40 { m.cur_mut().step(1) }
+        // A child that grew out of it later keeps it alive.
+        m.cur_mut().seek(60);
+        let there = m.cur().now.hash();
+        let k = m.fork().unwrap();
+        m.switch(k);
+        for _ in 0..20 { m.cur_mut().step(-1) }
+        let child = m.cur().now.hash();
+        m.switch(0);
+        assert!(m.restart(50));
+        assert_eq!((m.lines.len(), m.active, m.cur().tick), (3, 2, 50));
+        let fifty = m.cur().now.hash();
+        assert_eq!((m.lines[0].time.end(), m.lines[1].time.now.hash()), (80, child));
+        // The child itself may go back to before it was born: then it is born earlier.
+        m.switch(1);
+        assert!(m.restart(50));
+        assert_eq!((m.lines.len(), m.active, m.cur().start(), m.cur().now.hash()), (3, 1, 50, fifty));
+        m.switch(0);
+        m.cur_mut().seek(60);
+        assert_eq!(m.cur().now.hash(), there);
     }
     #[test] fn a_recorded_future_can_be_lived_through_again() {
         let mut t = Timeline::new(Toy::new(), 30, 1 << 20);

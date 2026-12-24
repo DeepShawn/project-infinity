@@ -24,14 +24,14 @@ pub struct Token { pub tok: Tok, pub line: u32, pub from: usize, pub to: usize }
 const OPS: [&str; 27] = ["==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "&&", "||", "+", "-", "*", "/", "%", "^", "=", "<", ">", "!", "(", ")", "[", "]", "{", "}", ","];
 
 /// What a character is meant to be.
-fn narrow(c: char) -> char {
+pub(crate) fn narrow(c: char) -> char {
     match c {
         '，' | '、' => ',', '。' | '．' => '.', '；' => ';', '：' => ':', '　' => ' ', '×' => '*', '÷' => '/', '−' | '–' | '—' => '-', '“' | '”' | '「' | '」' => '"', '【' => '[', '】' => ']',
         c if ('\u{FF01}'..='\u{FF5E}').contains(&c) => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
         c => c,
     }
 }
-fn letter(c: char) -> bool { c.is_alphabetic() || c == '_' || matches!(c, '°' | 'π') }
+pub(crate) fn letter(c: char) -> bool { c.is_alphabetic() || c == '_' || matches!(c, '°' | 'π') }
 
 pub fn scan(src: &str) -> Result<Vec<Token>, Fault> {
     if src.len() > 64 << 10 { return Err(Fault { line: 1, text: "太长了，写短一些。".into() }) }
@@ -76,7 +76,7 @@ pub fn scan(src: &str) -> Result<Vec<Token>, Fault> {
         else if c == '.' { i += 1; Tok::Op(".") }
         else {
             let two = |t: &str| t.chars().enumerate().all(|(k, c)| s.get(i + k).is_some_and(|q| q.0 == c));
-            let Some(t) = OPS.iter().find(|t| two(t)) else { return Err(Fault { line, text: format!("看不懂「{c}」。") }) };
+            let Some(t) = OPS.iter().find(|t| two(t)) else { return Err(Fault { line, text: if c == crate::HOLE { "这里还空着，填上它。".into() } else { format!("看不懂「{c}」。") } }) };
             i += t.len();
             match *t { "(" | "[" => deep += 1, ")" | "]" => deep = (deep - 1).max(0), "{" | "}" => deep = 0, _ => {} }
             Tok::Op(t)

@@ -4,20 +4,25 @@
 //! tray of matter at the bottom; and below it the tree of histories, along which any moment can be
 //! touched again.
 
-use super::{Cx, Go, Reply, Screen, pen::*, touch::*, work::Done};
-use crate::{explore::path::{length, span}, sandbox::{*, scenes::{self, Recipe, SCENES, WIDE}, view::{Painter, Plan}}};
+mod ruled;
+
+use super::{Cx, Go, Reply, Screen, pen::*, scribe::{Order, Scribe}, touch::*, work::Done};
+use crate::{explore::path::{length, span}, sandbox::{*, book::Shelf, realm, scenes::{self, Recipe, SCENES, WIDE}, view::{Painter, Plan}}};
 use inf_audio::{Cmd as Sound, Kind, Tone};
 use inf_core::{V3, V4, hash, m, save::Save};
 use inf_physics::{cosmos::{*, Event}, force::Force};
 use inf_renderer::Align;
+use ruled::{Stage, fit};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Sheet { None, Laws, Scenes, Keep }
+enum Sheet { None, Laws, Scenes, Keep, Book }
 /// A finger that is making or throwing something. Places count from the middle of the picture.
 struct Drag { id: i64, from: V3, to: V3, body: Option<u32> }
 
 pub struct Sandbox {
-    pub w: World, eye: Eye, art: Painter, tan: [f64; 2], /** The laws this scene began with. */ first: Laws, /** Whether the view still has to be fitted to the screen. */ fit: bool,
+    pub w: World, eye: Eye, art: Painter, tan: [f64; 2], /** The part of the screen in which the universe is seen, and how far the desk is open. */ win: [f32; 4], open: f32, placed: bool, /** How much of the height is free of names. */ part: f64,
+    desk: Option<Scribe>, stage: Stage, shelf: Option<Shelf>, pages: f32, /** A page was thrown away and the shelf has to be written down. */ lost_page: bool,
+    /** The laws this scene began with. */ first: Laws, /** Whether the view still has to be fitted to the screen. */ fit: bool,
     tool: Option<usize>, size: [f64; TOOLS.len()], pick: Option<u32>, aim: bool, drag: Option<Drag>, plan: Plan,
     sheet: Sheet, said: Vec<(String, f32)>, heard: bool, kept: f32, sing: f32, tray: f32, glide: f32, lean: bool, count: u32, notch: i32, buzz: u32, t: f32, taught: f32, loud: f32, spin: [f64; 2],
 }
@@ -37,7 +42,7 @@ impl Sandbox {
         let far = eye.d();
         let size = std::array::from_fn(|i| m::ln(TOOLS[i].range(far, &w.unit).1));
         let first = Recipe { grains: 0, ..w.recipe }.build().laws;
-        Sandbox { w, eye, first, fit: false, art: Painter::new(), tan: [0.3, 0.62], tool: None, size, pick: None, aim: false, drag: None, plan: Plan::default(), sheet: Sheet::None, said: vec![], heard: false, kept: 0.0, sing: 0.0, tray: 0.0, glide: 0.0, lean: false, count: 0, notch: 1, buzz: 0, t: 0.0, taught: 0.0, loud: 0.0, spin: [0.0; 2] }
+        Sandbox { w, eye, first, fit: false, art: Painter::new(), tan: [0.3, 0.62], win: [0.0, 0.0, 1.0, 1.0], open: 0.0, placed: false, part: 0.86, desk: None, stage: Stage::default(), shelf: None, pages: 0.0, lost_page: false, tool: None, size, pick: None, aim: false, drag: None, plan: Plan::default(), sheet: Sheet::None, said: vec![], heard: false, kept: 0.0, sing: 0.0, tray: 0.0, glide: 0.0, lean: false, count: 0, notch: 1, buzz: 0, t: 0.0, taught: 0.0, loud: 0.0, spin: [0.0; 2] }
     }
     pub fn start(scene: usize, seed: u64, tier: usize) -> Sandbox {
         let w = World::new(Recipe::new(scene, seed, GRAINS[tier.min(3)]), tier);
@@ -68,15 +73,15 @@ impl Sandbox {
     fn act(&mut self, c: Cmd) -> bool {
         match self.w.act(c) { Acted::Done => true, Acted::Forked => { self.say("过去变了。旧的未来还在，它成了另一条时间线。"); true } Acted::Full => { self.say("时间线已经太多。先在「存取」里放下一条。"); false } }
     }
-    fn swap(&mut self, s: Sandbox) { let art = std::mem::take(&mut self.art); let (h, t) = (self.heard, self.taught); *self = s; self.art = art; self.art.clear(); (self.heard, self.taught) = (h, t); self.heard = false }
+    fn swap(&mut self, s: Sandbox) { let art = std::mem::take(&mut self.art); let (t, shelf, pages, open) = (self.taught, self.shelf.take(), self.pages, self.open); *self = s; self.art = art; self.art.clear(); (self.taught, self.pages, self.open, self.heard) = (t, pages, open, false); self.shelf = shelf.or(self.shelf.take()) }
 
     // ---- hands -----------------------------------------------------------------------------------------
     fn hands(&mut self, cx: &mut Cx) {
-        let (w, h, u, dt) = (cx.w, cx.h, cx.u, cx.dt as f64);
-        let tan = self.tan;
+        let (u, dt) = (cx.u, cx.dt as f64);
+        let (tan, [vx, vy, w, h]) = (self.tan, self.win);
         let px = [2.0 * tan[0] / w as f64, 2.0 * tan[1] / h as f64];
-        let at = |p: [f32; 2]| [(p[0] - 0.5 * w) as f64 * px[0], (0.5 * h - p[1]) as f64 * px[1]];
-        let k = (if h > w { 390.0 / w } else { 700.0 / w }).clamp(0.4, 1.6) as f64 * cx.profile.sense as f64;
+        let at = move |p: [f32; 2]| [(p[0] - vx - 0.5 * w) as f64 * px[0], (vy + 0.5 * h - p[1]) as f64 * px[1]];
+        let k = (if cx.h > cx.w { 390.0 / cx.w } else { 700.0 / cx.w }).clamp(0.4, 1.6) as f64 * cx.profile.sense as f64;
         let g = cx.touch.gesture();
         let free: Vec<Pointer> = cx.touch.free().copied().collect();
         let tool = self.tool.map(|i| TOOLS[i]);
@@ -89,6 +94,7 @@ impl Sandbox {
         } else if g.zoom != 0.0 { self.eye.lg -= g.zoom as f64 / std::f64::consts::LN_10; self.eye.to = None }
         if g.n > 1 {
             self.drag = None;
+            (self.stage.hand, self.stage.turn) = (None, None);
             self.eye.turn(0.0, 0.0, g.twist as f64);
             let by = [g.pan[0] as f64 * px[0], g.pan[1] as f64 * px[1]];
             if self.tool.is_some() { self.eye.turn(g.pan[0] as f64 * 0.0068 * k, g.pan[1] as f64 * 0.0068 * k, 0.0) } else { self.eye.at += (axes[1] * by[1] - axes[0] * by[0]) * self.eye.d() }
@@ -97,7 +103,8 @@ impl Sandbox {
         // ---- one finger ----
         let one = free.len() == 1 && g.n <= 1;
         let grab = 30.0 * u as f64 * px[1];
-        if let Some(q) = free.first().filter(|_| one) {
+        let heard = one && tool.is_none() && self.listen(&free[0], &at, grab);
+        if let Some(q) = free.first().filter(|_| one && !heard) {
             let here = at(q.pos);
             let spot = self.eye.point(self.w.now(), here) - mid;
             // A quick touch may begin and end within one picture.
@@ -119,20 +126,21 @@ impl Sandbox {
                 }
                 _ => {
                     if q.tapped() || (q.up && !q.lost && !q.moved && q.mouse) { self.touched(here, grab); cx.play(Kind::Choose, if self.pick.is_some() { 0.8 } else { 0.3 }, 1.0) }
-                    else if q.moved && tool != Some(Tool::Stretch) { let d = q.by().map(|v| v as f64 * 0.0068 * k); self.spin = d.map(|v| v / dt.max(0.004)) }
+                    else if q.moved && tool != Some(Tool::Stretch) { self.stage.turn = None; let d = q.by().map(|v| v as f64 * 0.0068 * k); self.spin = d.map(|v| v / dt.max(0.004)) }
                 }
             }
         } else if free.is_empty() { self.drag = None }
         // ---- keys ----
         let t = &cx.touch;
-        let key = |a: Key, b: Key| t.key(a) as i32 as f64 - t.key(b) as i32 as f64;
+        let mine = self.desk.is_none() && !self.w.mind().is_some_and(|m| m.law.leans);
+        let key = |a: Key, b: Key| if mine { t.key(a) as i32 as f64 - t.key(b) as i32 as f64 } else { 0.0 };
         self.spin[0] += (key(Key::Right, Key::Left) + key(Key::D, Key::A)) * 6.0 * dt;
         self.eye.lg -= (key(Key::W, Key::S) + key(Key::Equal, Key::Minus)) * 0.7 * dt;
         self.spin[1] += key(Key::Down, Key::Up) * 6.0 * dt;
         if self.spin != [0.0; 2] { self.eye.turn(self.spin[0] * dt, self.spin[1] * dt, 0.0) }
         let rest = if free.is_empty() { 3.2 } else { 16.0 };
         self.spin = self.spin.map(|v| if v.abs() < 1e-3 { 0.0 } else { v * m::exp(-rest * dt) });
-        if t.struck(Key::Space) { self.w.lever = if self.w.lever == 0.0 { DETENT } else { 0.0 } }
+        if self.desk.is_none() && t.struck(Key::Space) { self.w.lever = if self.w.lever == 0.0 { DETENT } else { 0.0 } }
         if self.lean && let Some(v) = cx.touch.tilt {
             // The way the device hangs in the hand is the way down in the picture.
             let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-3);
@@ -142,12 +150,15 @@ impl Sandbox {
     }
     /// A finger has touched the picture and wants to know what is there.
     fn touched(&mut self, at: [f64; 2], grab: f64) {
-        let c = self.w.now();
-        let best = c.bodies.iter().filter_map(|b| { let s = self.eye.see(c, b.pos.xyz()); if s.z <= 0.0 { return None } let r = b.radius / s.z; let l = (s.x - at[0]).hypot(s.y - at[1]); (l < r.max(grab)).then_some((if l < r { 0.0 } else { l } + s.z * 1e-9 - m::ln(b.mass.max(1e-20)) * grab * 0.012, b.id)) }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|b| b.1);
+        let best = self.under(at, grab);
         // Touched again, it moves into the middle.
         if best.is_some() && best == self.pick { self.eye.follow(best, self.w.now()); return }
         self.pick = best;
         self.aim = false;
+    }
+    fn under(&self, at: [f64; 2], grab: f64) -> Option<u32> {
+        let c = self.w.now();
+        c.bodies.iter().filter_map(|b| { let s = self.eye.see(c, b.pos.xyz()); if s.z <= 0.0 { return None } let r = b.radius / s.z; let l = (s.x - at[0]).hypot(s.y - at[1]); (l < r.max(grab)).then_some((if l < r { 0.0 } else { l } + s.z * 1e-9 - m::ln(b.mass.max(1e-20)) * grab * 0.012, b.id)) }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|b| b.1)
     }
     fn release(&mut self, d: Drag, cx: &mut Cx) {
         let mid = self.eye.middle(self.w.now());
@@ -207,11 +218,26 @@ impl Sandbox {
     }
 
     // ---- instruments -------------------------------------------------------------------------------------
+    /// What the desk covers when it is open: its place on the screen.
+    fn desk_at(p: &Pen) -> [f32; 4] {
+        let ([sl, st, sr, sb], u) = (p.safe, p.u);
+        if p.portrait() { let bh = (0.585 * p.h).max(330.0 * u).min(0.72 * p.h); let bw = (p.w - 8.0 * u).min(560.0 * u); [0.5 * (p.w - bw), p.h - bh, bw, bh - 4.0 * u - sb] }
+        else { let bw = (0.5 * p.w).clamp(330.0 * u, 460.0 * u); [p.w - bw - sr - 4.0 * u, st + 5.0 * u, bw, p.h - st - sb - 10.0 * u] }
+        .map(|v| if v.is_finite() { v } else { sl })
+    }
+    /// The part of the screen that is free for the instruments: left, top, right and bottom.
+    fn room(&self, p: &Pen) -> [f32; 4] {
+        let [sl, st, sr, sb] = p.safe;
+        let (r, b) = (p.w - sr, p.h - sb);
+        let [x, y, _, _] = Sandbox::desk_at(p);
+        let k = smooth(self.open);
+        if p.portrait() { [sl, st, r, b + (y - b) * k] } else { [sl, st, r + (x - r) * k, b] }
+    }
     /// The lever of time.
     fn lever(&mut self, p: &mut Pen, y0: f32, y1: f32) {
-        let (u, x) = (p.u, p.w - p.safe[2] - 22.0 * p.u);
+        let (u, x) = (p.u, self.room(p)[2] - 22.0 * p.u);
         let (mid, half) = (0.5 * (y0 + y1), 0.5 * (y1 - y0) - 12.0 * u);
-        let q = p.press(id("lever"), x - 28.0 * u, y0, 50.0 * u + p.safe[2], y1 - y0);
+        let q = p.press(id("lever"), x - 28.0 * u, y0, 50.0 * u, y1 - y0);
         if q.fresh { p.play(Kind::Grab, 0.5, 1.2) }
         if q.down && (q.age > 0.12 || q.by[1].abs() > 0.5) {
             let v = ((mid - q.at[1]) / half).clamp(-1.0, 1.0) as f64;
@@ -242,8 +268,9 @@ impl Sandbox {
     }
     /// The tree of histories. Returns its height.
     fn histories(&mut self, p: &mut Pen, y: f32) -> f32 {
-        let (u, [sl, _, sr, _]) = (p.u, p.safe);
-        let (l, r) = ((sl + 26.0 * u).max(0.5 * p.w - 330.0 * u), (p.w - sr - 26.0 * u).min(0.5 * p.w + 330.0 * u));
+        let (u, [l, _, r, _]) = (p.u, self.room(p));
+        let mid = 0.5 * (l + r);
+        let (l, r) = ((l + 26.0 * u).max(mid - 330.0 * u), (r - 26.0 * u).min(mid + 330.0 * u));
         let n = self.w.many.lines.len();
         let gap = 10.0 * u;
         let tall = (n - 1) as f32 * gap;
@@ -371,6 +398,8 @@ impl Sandbox {
     fn sheets(&mut self, cx: &mut Cx) -> Go {
         let (mut next, mut share, mut export, mut import, mut motion, mut words): (Option<Sandbox>, bool, bool, bool, bool, bool) = (None, false, false, false, false, false);
         let (seed, tier) = (cx.profile.seed, cx.gov.tier);
+        self.books(cx);
+        if std::mem::take(&mut self.lost_page) { let b = self.shelf.as_ref().unwrap().store(); cx.host.save("scripts", Some(&b)) }
         let mut p = cx.pen();
         let (w, h, u) = (p.w, p.h, p.u);
         let [_, st, _, sb] = p.safe;
@@ -381,10 +410,11 @@ impl Sandbox {
         let (x, y) = (0.5 * (w - bw), st + 0.5 * (h - st - sb - bh));
         p.touch.area(id("body"), x, y, bw, bh);
         p.panel(x, y, bw, bh);
-        let tab = match self.sheet { Sheet::Scenes => 0, Sheet::Laws => 1, _ => 2 };
-        if let Some(i) = p.choice(id("tab"), x + 18.0 * u, y + 14.0 * u, bw - 36.0 * u, 32.0 * u, &["开端", "法则", "存取"], tab) { self.sheet = [Sheet::Scenes, Sheet::Laws, Sheet::Keep][i] }
+        let tab = match self.sheet { Sheet::Scenes => 0, Sheet::Laws => 1, Sheet::Book => 3, _ => 2 };
+        if let Some(i) = p.choice(id("tab"), x + 18.0 * u, y + 14.0 * u, bw - 36.0 * u, 32.0 * u, &["开端", "法则", "存取", "律文"], tab) { self.sheet = [Sheet::Scenes, Sheet::Laws, Sheet::Keep, Sheet::Book][i] }
         let (l, r, top) = (x + 24.0 * u, x + bw - 24.0 * u, y + 58.0 * u);
         match self.sheet {
+            Sheet::Book => if let Some(s) = self.shelves(&mut p, [l, top, r, y + bh - 14.0 * u], tier) { next = Some(s) },
             Sheet::Scenes => {
                 let cols = if flat { 2 } else { 1 };
                 let rows = SCENES.len().div_ceil(cols);
@@ -413,7 +443,7 @@ impl Sandbox {
                 let scale = self.eye.d();
                 let rows: [(&str, &str, f64, f64, f64, f64, String); 6] = [
                     ("g", "引力", gi(q.g), -1.6, 1.9, 1.0, format!("{:.2}", q.g)),
-                    ("pow", "随距离减弱", power.unwrap_or(2.0), 0.0, 4.0, if q.dim == 4 { 3.0 } else if q.dim == 2 { 1.0 } else { 2.0 }, power.map_or("自定".into(), |p| match (p * 100.0).round() as i32 { 0 => "不减弱".into(), 100 => "1/r".into(), 200 => "1/r²".into(), 300 => "1/r³".into(), 400 => "1/r⁴".into(), _ => format!("1/r^{p:.2}") })),
+                    ("pow", "随距离减弱", power.unwrap_or(2.0), 0.0, 4.0, if q.dim == 4 { 3.0 } else if q.dim == 2 { 1.0 } else { 2.0 }, power.map_or("律文".into(), |p| match (p * 100.0).round() as i32 { 0 => "不减弱".into(), 100 => "1/r".into(), 200 => "1/r²".into(), 300 => "1/r³".into(), 400 => "1/r⁴".into(), _ => format!("1/r^{p:.2}") })),
                     ("c", "光速", m::log10(q.c), -4.0, 0.5, m::log10(self.first.c), fast(q.c * C * self.w.unit.au / self.w.unit.year)),
                     ("grow", "空间膨胀", q.expansion * self.w.rate * 20.0, -1.0, 1.0, 0.0, format!("{:+.0}%/秒", q.expansion * self.w.rate * 100.0)),
                     ("drag", "阻力", (q.drag * self.w.rate * 2.0).sqrt(), 0.0, 1.0, 0.0, format!("{:.2}", q.drag * self.w.rate)),
@@ -441,10 +471,11 @@ impl Sandbox {
                 if !flat && ty + 1.05 * step + 40.0 * u < y + bh {
                     let (gx, gy, gw, gh) = (l, ty + 1.05 * step, r - l, (y + bh - 14.0 * u - ty - 1.05 * step).min(70.0 * u));
                     p.ui.line(gx, gy + gh, gx + gw, gy + gh, 0.8, of(IVORY, 0.3));
-                    let f = |k: usize| { let r = 0.25 + 3.75 * k as f64 / 40.0; (q.force.at(r) / q.force.at(0.6)).clamp(0.0, 1.0) as f32 };
+                    let most = (0..=20).map(|k| q.force.at(0.6 + 0.17 * k as f64).abs()).fold(1e-12, f64::max);
+                    let f = |k: usize| { let r = 0.25 + 3.75 * k as f64 / 40.0; (q.force.at(r) / most).clamp(0.0, 1.0) as f32 };
                     for k in 0..40 { let x = |k: usize| gx + gw * k as f32 / 40.0; p.ui.line(x(k), gy + gh * (1.0 - f(k)), x(k + 1), gy + gh * (1.0 - f(k + 1)), 1.6, of(BRASS, 0.85)) }
                     p.text(gx + gw, gy + gh - 6.0 * u, 9.5 * u, "距离", Align::Right, of(IVORY, 0.5));
-                    p.text(gx + 4.0 * u, gy + 8.0 * u, 9.5 * u, "引力", Align::Left, of(IVORY, 0.5));
+                    p.text(gx, gy - 4.0 * u, 9.5 * u, "引力", Align::Left, of(IVORY, 0.5));
                 }
                 if q != old {
                     if q.c < old.c && q.c < 2e-3 && old.c >= 2e-3 { self.say("光慢到逃不出恒星自己的引力时，恒星就成了黑洞。") }
@@ -575,31 +606,52 @@ impl Screen for Sandbox {
     fn name(&self) -> &'static str { "sandbox" }
     fn peek(&self) -> String {
         let c = self.w.now();
-        format!("{{\"scene\":\"{}\",\"tick\":{},\"end\":{},\"years\":{:.6},\"bodies\":{},\"dust\":{},\"lines\":{},\"active\":{},\"twin\":{},\"lever\":{:.3},\"pick\":{},\"tool\":{},\"gate\":{},\"dim\":{},\"lg\":{:.3},\"hash\":\"{:016x}\"}}", SCENES[self.w.recipe.scene as usize].id, self.w.tick(), self.w.many.cur().end(), c.years, c.bodies.len(), c.dust.len(), self.w.many.lines.len(), self.w.many.active, self.w.twin.map_or(-1, |t| t as i64), self.w.lever, self.pick.map_or(-1, |t| t as i64), self.tool.map_or(-1, |t| t as i64), self.w.gate.is_some(), c.laws.dim, self.eye.lg, inf_spacetime::World::hash(c))
+        format!("{{\"scene\":\"{}\",\"tick\":{},\"end\":{},\"years\":{:.6},\"bodies\":{},\"dust\":{},\"lines\":{},\"active\":{},\"twin\":{},\"lever\":{:.3},\"pick\":{},\"tool\":{},\"gate\":{},\"dim\":{},\"lg\":{:.3},\"hash\":\"{:016x}\",\"desk\":{},\"law\":{},\"over\":{}}}", SCENES[self.w.recipe.scene as usize].id, self.w.tick(), self.w.many.cur().end(), c.years, c.bodies.len(), c.dust.len(), self.w.many.lines.len(), self.w.many.active, self.w.twin.map_or(-1, |t| t as i64), self.w.lever, self.pick.map_or(-1, |t| t as i64), self.tool.map_or(-1, |t| t as i64), self.w.gate.is_some(), c.laws.dim, self.eye.lg, inf_spacetime::World::hash(c), self.desk.as_ref().map_or("null".into(), |d| d.peek()), self.w.mind().map_or("null".into(), |m| format!("{{\"name\":\"{}\",\"seconds\":{:.2},\"broken\":{}}}", realm::title(&m.law.program.source).0, m.time, m.machine.broken.is_some())), self.w.mind().and_then(|m| m.show.over.as_ref()).map_or("null", |o| if o.0 { "true" } else { "false" }))
     }
-    fn hide(&mut self, cx: &mut Cx) { self.keep(cx) }
+    fn hide(&mut self, cx: &mut Cx) { if self.desk.is_some() { self.shelve(cx) } self.keep(cx) }
     fn back(&mut self, _: &mut Cx, _: &Reply) { self.heard = false; self.art.lost() }
     fn done(&mut self, cx: &mut Cx, id: u64, d: &mut Done) -> bool { self.art.done(cx.r, id, d) }
     fn event(&mut self, cx: &mut Cx, e: &Event2) {
-        if let Event2::File { data, .. } = e {
-            let tier = cx.gov.tier;
-            match World::load(data, tier).ok().or_else(|| Save::decode(data, &[]).ok().and_then(|s| World::from_save(&s, tier))) { Some((w, e)) => { self.swap(Sandbox::of(w, e)); self.say("它回来了，连同它所有的时间线。") } None => self.say("这个文件里没有宇宙。") }
+        match e {
+            Event2::File { data, .. } => {
+                let tier = cx.gov.tier;
+                match World::load(data, tier).ok().or_else(|| Save::decode(data, &[]).ok().and_then(|s| World::from_save(&s, tier))) { Some((w, e)) => { self.swap(Sandbox::of(w, e)); self.say("它回来了，连同它所有的时间线。") } None => self.say("这个文件里没有宇宙。") }
+            }
+            Event2::Text(t) => if let Some(d) = &mut self.desk { d.typed(t.clone()) },
+            _ => {}
         }
     }
     fn frame(&mut self, cx: &mut Cx) -> Go {
-        let ty = if cx.h > cx.w { 0.62 } else { 0.42 };
-        self.tan = [ty * (cx.w / cx.h) as f64, ty];
+        // ---- the window ----
+        // While one writes, the universe goes on above the desk or beside it.
+        let to = if self.desk.is_some() { 1.0 } else { 0.0 };
+        self.open += (to - self.open).clamp(-cx.dt / 0.32, cx.dt / 0.32);
+        let k = smooth(self.open);
+        let (tall, [dx, dy, _, _]) = { let p = cx.pen(); (p.portrait(), Sandbox::desk_at(&p)) };
+        let edge = 14.0 * cx.u;
+        self.win = if tall { [0.0, 0.0, cx.w, cx.h + (dy + edge - cx.h) * k] } else { [0.0, 0.0, cx.w + (dx + edge - cx.w) * k, cx.h] };
+        cx.r.window = [0.0, 0.0, self.win[2] / cx.w, self.win[3] / cx.h];
+        let old = fit(self.tan, self.part);
+        self.part = (1.0 - 112.0 * cx.u as f64 / self.win[3] as f64).max(0.5);
+        let long = (self.win[3] / self.win[2]) as f64;
+        let ty = 0.42 + 0.20 * ((long - 1.0) / 0.5).clamp(0.0, 1.0);
+        self.tan = [ty / long, ty];
         self.w.tier = cx.gov.tier.min(3);
-        // Scenes are made for a round window; a narrow one has to stand back.
+        // Scenes are made for a round window; a narrow one has to stand back. When the window
+        // changes its shape, what was in it stays in it.
         if self.fit { self.fit = false; self.eye.lg += m::log10(0.40 / self.tan[0].min(self.tan[1])).clamp(-0.1, 0.35) }
+        else if self.placed { let by = m::log10(fit(self.tan, self.part) / old); self.eye.lg += by; if let Some(t) = &mut self.eye.to { *t += by } }
+        self.placed = true;
         if !self.heard { self.heard = true; cx.sound.push(Sound::Pad { root: if self.w.unit == WIDE { 41.2 } else { 55.0 }, scale: 2, bright: 0.42, gain: 0.42 }); cx.sound.push(Sound::Space(1.0)) }
         let dt = cx.dt as f64;
         self.t += cx.dt;
         // ---- time ----
         let before = self.eye.middle(self.w.now());
         self.w.live(dt.min(0.1));
+        if let Some(d) = &mut self.desk { d.follow(&mut self.w, cx.dt); }
+        self.look(dt);
+        self.eye.settle(self.w.now(), before, dt);
         let c = self.w.now();
-        self.eye.settle(c, before, dt);
         if let Some(i) = self.pick && c.get(i).is_none() { self.pick = None }
         let (years, dim) = (c.years, c.laws.dim);
         // ---- hands ----
@@ -607,31 +659,56 @@ impl Screen for Sandbox {
         if self.drag.is_some() || self.pick.is_none() || self.w.tick() % 6 == 0 || self.plan.path.is_empty() { self.foresee() }
         // ---- the table ----
         let mut go = Go::Stay;
+        let mut order = Order::None;
+        let writing = self.desk.is_some() || self.open > 0.0;
+        // Whoever listens to fingers does not want to be handed stars.
+        let free = !self.listens() && !writing;
         {
             let mut p = cx.pen();
             let (w, h, u) = (p.w, p.h, p.u);
-            let [sl, st, sr, sb] = p.safe;
-            let tall = p.portrait();
-            let y = h - sb - 20.0 * u;
+            let room = self.room(&p);
+            let [l, t, r, b] = room;
+            let mid = 0.5 * (l + r);
+            self.marks(&mut p);
+            self.board(&mut p, room);
+            let y = b - if tall && writing { 15.0 } else { 20.0 } * u;
             let lanes = self.histories(&mut p, y);
             let ty = y - lanes - 62.0 * u;
-            self.matter(&mut p, ty);
-            let above = ty - 34.0 * u;
-            self.lever(&mut p, if tall { st + 0.24 * h } else { st + 58.0 * u }, if tall { (h * 0.66).min(above - 110.0 * u).max(st + 0.24 * h + 150.0 * u) } else { above - 4.0 * u });
-            if self.pick.is_some() { self.card(&mut p, above) } else if self.tool.is_some() { self.measure(&mut p, above - 14.0 * u) }
+            if free { self.matter(&mut p, ty) }
+            let above = if free { ty - 34.0 * u } else { y - lanes - 22.0 * u };
+            let (y0, y1) = if !tall { (t + 58.0 * u, above - 4.0 * u) } else if writing { (t + 58.0 * u + (0.24 * h - 58.0 * u) * (1.0 - k), above) } else { (t + 0.24 * h, (h * 0.66).min(above - 110.0 * u).max(t + 0.24 * h + 150.0 * u)) };
+            self.lever(&mut p, y0, y1);
+            if !free {} else if self.pick.is_some() { self.card(&mut p, above) } else if self.tool.is_some() { self.measure(&mut p, above - 14.0 * u) }
             // ---- names ----
             let s = &SCENES[self.w.recipe.scene as usize];
-            p.spaced(0.5 * w, st + 26.0 * u, 14.0 * u, 0.3, s.name, Align::Center, of(IVORY, 0.92));
-            let yrs = years * self.w.unit.year;
-            p.text(0.5 * w, st + 44.0 * u, 11.0 * u, &format!("第 {}", span(yrs.max(0.0))), Align::Center, of(BRASS, 0.85));
-            if self.w.many.lines.len() > 1 { p.text(0.5 * w, st + 60.0 * u, 10.5 * u, &format!("时间线 {} / {}", self.w.many.active + 1, self.w.many.lines.len()), Align::Center, of([0.55, 0.76, 1.0], 0.85)); }
-            if p.orb(id("back"), sl + 30.0 * u, st + 32.0 * u, 17.0 * u, Icon::Back, 0.0).clicked || self.sheet == Sheet::None && (p.touch.struck(Key::Escape) || p.touch.back) { go = Go::Pop(Reply::Left) }
-            if p.orb(id("menu"), w - sr - 30.0 * u, st + 32.0 * u, 17.0 * u, Icon::List, 0.0).clicked { self.sheet = Sheet::Laws }
-            if p.orb(id("trails"), w - sr - 30.0 * u, st + 76.0 * u, 15.0 * u, Icon::Rings, if self.art.show_trails { 0.5 } else { 0.0 }).clicked { self.art.show_trails = !self.art.show_trails }
-            if self.w.many.lines.len() > 1 && p.orb(id("ghost"), if tall { sl + 30.0 * u } else { w - sr - 70.0 * u }, st + 76.0 * u, 15.0 * u, Icon::Fork, if self.art.show_ghost { 0.5 } else { 0.0 }).clicked { self.art.show_ghost = !self.art.show_ghost }
+            let ruled = self.w.mind().map(|m| (realm::title(&m.law.program.source).0.to_string(), m.show.title.clone()));
+            let name = ruled.as_ref().map_or(s.name, |n| if n.0.is_empty() { "律文" } else { &n.0 });
+            p.spaced(mid, t + 26.0 * u, 14.0 * u, 0.3, name, Align::Center, of(IVORY, 0.92));
+            let mut line = t + 44.0 * u;
+            if let Some(s) = ruled.as_ref().and_then(|n| n.1.as_ref()) {
+                let px = (14.5 * u).min((r - l - 104.0 * u) / p.width(s, 1.0 * u).max(1.0) * u);
+                p.text(mid, line + 3.0 * u, px.max(9.0 * u), s, Align::Center, of(BRASS, 1.0));
+                line += 4.0 * u;
+            } else { p.text(mid, line, 11.0 * u, &format!("第 {}", span((years * self.w.unit.year).max(0.0))), Align::Center, of(BRASS, 0.85)); }
+            if self.w.many.lines.len() > 1 { p.text(mid, line + 16.0 * u, 10.5 * u, &format!("时间线 {} / {}", self.w.many.active + 1, self.w.many.lines.len()), Align::Center, of([0.55, 0.76, 1.0], 0.85)); }
+            if self.verdict(&mut p, room) { self.said.clear() }
+            let leave = self.sheet == Sheet::None && (p.touch.struck(Key::Escape) || p.touch.back);
+            if p.orb(id("back"), l + 30.0 * u, t + 32.0 * u, 17.0 * u, Icon::Back, 0.0).clicked || leave { p.touch.back = false; if self.desk.is_some() { order = Order::Close } else { go = Go::Pop(Reply::Left) } }
+            // Upright the instruments hang down the side, lying they stand in a row beside the lever.
+            let side = |i: usize| if tall { (r - 30.0 * u, t + (32.0 + 43.0 * i as f32) * u) } else { (r - (30.0 + 40.0 * i as f32) * u, t + 32.0 * u) };
+            let (x, y) = side(0);
+            if p.orb(id("menu"), x, y, 17.0 * u, Icon::List, 0.0).clicked { self.sheet = Sheet::Laws }
+            if !writing {
+                let (x, y) = side(1);
+                if p.orb(id("write"), x, y, 15.0 * u, Icon::Code, if ruled.is_some() { 0.5 } else { 0.0 }).clicked { self.write() }
+                let (x, y) = side(2);
+                if ruled.is_some() { if p.orb(id("rerun"), x, y, 15.0 * u, Icon::Reset, 0.0).clicked { self.restart() } }
+                else if p.orb(id("trails"), x, y, 15.0 * u, Icon::Rings, if self.art.show_trails { 0.5 } else { 0.0 }).clicked { self.art.show_trails = !self.art.show_trails }
+                if self.w.many.lines.len() > 1 { let (x, y) = if tall { (l + 30.0 * u, t + 75.0 * u) } else { side(3) }; if p.orb(id("ghost"), x, y, 15.0 * u, Icon::Fork, if self.art.show_ghost { 0.5 } else { 0.0 }).clicked { self.art.show_ghost = !self.art.show_ghost } }
+            }
             // The fourth coordinate, where there is one.
             if dim == 4 {
-                let (x, y0, y1) = (sl + 24.0 * u, st + if tall { 0.30 * h } else { 100.0 * u }, if tall { 0.60 * h } else { above - 10.0 * u });
+                let (x, y0, y1) = (l + 24.0 * u, if tall && !writing { t + 0.30 * h } else { t + 84.0 * u }, if tall && !writing { 0.60 * h } else { above - 10.0 * u });
                 let mid = 0.5 * (y0 + y1);
                 let q = p.press(id("w"), x - 22.0 * u, y0, 46.0 * u, y1 - y0);
                 let range = self.eye.d() * 0.5;
@@ -649,19 +726,43 @@ impl Screen for Sandbox {
                 let long = 2.6 + q.0.chars().count() as f32 * 0.09;
                 let a = swell(q.1, 0.6, long, 0.9);
                 let s = q.0.clone();
-                if a > 0.0 { p.caption(0.5 * w, st + if tall { 0.155 * h } else { 84.0 * u }, 14.0 * u, (w - 120.0 * u).min(if tall { 420.0 } else { 250.0 } * u), &s, a); }
+                // Beside or below the field of a game, for a program is played in the middle.
+                let (x, y) = if ruled.is_none() || writing { (mid, if tall && !writing { t + 0.155 * h } else { t + 84.0 * u }) } else if tall { (mid, b - 92.0 * u) } else { (l + 0.17 * w, t + 0.36 * h) };
+                if a > 0.0 { p.caption(x, y, 14.0 * u, (r - l - 120.0 * u).min(if tall { 420.0 } else if x < mid { 170.0 } else { 250.0 } * u), &s, a); }
                 if q.1 > 0.6 + long + 0.9 { self.said.remove(0); }
+            }
+            // ---- the desk ----
+            if writing {
+                let [x, y, bw, bh] = Sandbox::desk_at(&p);
+                let at = if tall { [x, y + (h - y) * (1.0 - k), bw, bh] } else { [x + (w - x) * (1.0 - k), y, bw, bh] };
+                if let Some(d) = &mut self.desk { let o = d.draw(&mut p, &self.w, at); if !matches!(o, Order::None) { order = o } }
+            }
+        }
+        let room = if writing { [0.0, 0.0, 0.0, -400.0] } else { let p = cx.pen(); self.room(&p) };
+        self.lean_pad(cx, room);
+        match order {
+            Order::None => {}
+            Order::Close => { self.shelve(cx); self.desk = None }
+            Order::Run => if let Some(d) = &mut self.desk { match self.w.start(&d.page.text) { Ok(Acted::Full) => self.say("时间线已经太多。先在「存取」里放下一条。"), Ok(_) => { d.begun(); self.afresh(); cx.play(Kind::Arrive, 0.8, 1.2) } Err(_) => cx.play(Kind::Deny, 0.8, 1.0) } },
+            Order::Ask(title, text, long) => cx.host.ask(title, &text, long),
+            Order::Share => {
+                self.shelve(cx);
+                let (code, _) = self.w.game(&self.eye, 7000);
+                let l = cx.host.link(&code);
+                let name = realm::title(self.w.text()).0.to_string();
+                let ok = cx.host.share(&format!("掌中无限 · {}", if name.is_empty() { "律文" } else { &name }), &l);
+                self.say(if ok { "你写的宇宙装进了一条链接。谁打开它，谁就能玩，也能接着改。" } else { "这台设备不让我把地址交出去。" });
             }
         }
         // ---- a few words for those who are here for the first time ----
-        if self.sheet == Sheet::None && self.said.is_empty() && self.taught < 9.0 {
+        if self.sheet == Sheet::None && self.said.is_empty() && self.taught < 9.0 && free {
             self.taught += cx.dt;
             if self.taught > 1.5 { self.taught = 9.0; if cx.profile.once(TOLD) { cx.keep(); self.say("右边的杆是时间：推上去，它飞逝；拉下来，它倒流。"); self.said.push(("从下面取一样东西，放进空间里。按住再甩，就把它抛出去。".into(), 0.0)) } }
         }
         if self.sheet != Sheet::None { let g = self.sheets(cx); if !matches!(g, Go::Stay) { go = g } }
         self.kept += cx.dt;
         if self.kept > 45.0 || matches!(go, Go::Pop(_)) { self.keep(cx) }
-        if matches!(go, Go::Pop(_)) { cx.sound.push(Sound::Back(0.0)); cx.sound.push(Sound::Choir(vec![])) } else { self.sounds(cx) }
+        if matches!(go, Go::Pop(_)) { cx.sound.push(Sound::Back(0.0)); cx.sound.push(Sound::Choir(vec![])) } else { self.sounds(cx); self.chimes(cx) }
         if self.buzz > 0 { cx.host.buzz(self.buzz); self.buzz = 0 }
         // ---- the picture ----
         self.art.grid = self.tool.is_some_and(|i| !matches!(TOOLS[i], Tool::Stretch)) || self.drag.is_some();
