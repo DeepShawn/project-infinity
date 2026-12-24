@@ -31,6 +31,22 @@ fn main() {
             "type" => { for c in c[5..].chars() { app.event(Event::Char(c)); app.live(0.0) } }
             "say" => { app.event(Event::Text(Some(c[4..].replace("\\n", "\n")))); app.live(0.0) }
             "peek" => println!("{}", app.peek()),
+            // Stands on the first living world of a universe: seed, height as a power of ten, yaw, pitch.
+            "land" => {
+                use inf_game::explore::{self, path::*};
+                let seed = f(1) as u64;
+                let (s, r) = universe(seed, 0, None);
+                let home = explore::cradle(s, &r);
+                let mut x = explore::Explorer::at(&Address { seed, rules: None, path: home.clone(), outer: vec![], lg: f(2) as f64, rot: inf_core::Quat::ID, years: 0.0, age: 0.0, fwd: home.spot.unwrap().any_perp(), pitch: f(4) as f64 });
+                x.years = x.morning(home.spot.unwrap());
+                if let Some(t) = &mut x.feet { t.turn(f(3) as f64) }
+                let a = x.address();
+                println!("{}", inf_game::app::explore::code(&a));
+                assert!(app.link(&inf_game::app::explore::code(&a)));
+            }
+            "probe" => println!("{} {}", v[1], app.probe(v[1])),
+            // Touches the largest animal in the picture.
+            "meet" => { app.live(0.0); let q = app.peek(); let i = q.find("\"beast\":[").expect("nobody here") + 9; let p: Vec<f32> = q[i..i + q[i..].find(']').unwrap()].split(',').map(|v| v.parse().unwrap()).collect(); let (x, y) = (p[0] * w, p[1] * h); println!("touch {x:.0} {y:.0}"); app.event(Event::Down { id: 1, x, y, mouse: false, button: 0 }); app.live(step); app.event(Event::Up { id: 1, x, y }); app.live(step) }
             "tap" => { app.event(Event::Down { id: 1, x: f(1), y: f(2), mouse: false, button: 0 }); app.frame(step); app.event(Event::Up { id: 1, x: f(1), y: f(2) }); app.react(); app.frame(step) }
             "hold" => { app.event(Event::Down { id: 1, x: f(1), y: f(2), mouse: false, button: 0 }); run(&mut app, f(3)); app.event(Event::Up { id: 1, x: f(1), y: f(2) }); app.react() }
             "drag" => {

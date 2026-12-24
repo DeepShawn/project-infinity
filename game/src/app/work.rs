@@ -3,7 +3,7 @@
 use crate::{bot::{Bot, Deed}, levels};
 use crate::explore::wild::{TURF, conditions};
 use inf_core::{Codec, DecodeError, Reader, V3, Writer, codec_struct, mesh::{Mesh, Prop}};
-use inf_life::{flora::{Flora, LODS, NICHES}, grove::{self, Sprout}};
+use inf_life::{body, fauna::Fauna, flora::{Flora, LODS, NICHES}, grove::{self, Sprout}};
 use inf_universe::{planet::{Climate, Site, Tile, TileId, Vert}, rules::Rules, system::System, web::{self, Parcel, Web}};
 use std::cell::RefCell;
 
@@ -24,11 +24,13 @@ pub enum Task {
     Flora { at: Ground, kind: u8 },
     /// What stands on a piece of ground: trees with crowns as wide as `room` says, or, without it, undergrowth and stones.
     Grove { at: Ground, id: (u8, u8, u32, u32), room: Vec<f32> },
+    /// Lets the animals of a world evolve among plants of these heights, and shapes them for every distance.
+    Fauna { at: Ground, plants: Vec<f32> },
 }
 /// A kind of plant as it came out of its evolution.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Grown { pub title: String, pub high: f64, pub wide: f64, pub leaf: f64, pub wood: f64, /** Fitness of the best of every generation. */ pub fit: Vec<f32>, pub lods: Vec<Mesh> }
-pub enum Done { Web(Web), /** Ground, and the grass on it. */ Tiles(Vec<(Tile, Vec<Prop>)>), Chart(Vec<[u8; 4]>), Solve(Vec<Deed>), Flora(Grown), Grove(Vec<Sprout>), /** The task could not be done. */ Nothing }
+pub enum Done { Web(Web), /** Ground, and the grass on it. */ Tiles(Vec<(Tile, Vec<Prop>)>), Chart(Vec<[u8; 4]>), Solve(Vec<Deed>), Flora(Grown), Grove(Vec<Sprout>), /** Animals, and the meshes of every kind from near to far. */ Fauna(Box<Fauna>, Vec<Mesh>), /** The task could not be done. */ Nothing }
 
 impl Codec for Task {
     fn enc(&self, w: &mut Writer) {
@@ -40,6 +42,7 @@ impl Codec for Task {
             Task::Globe { look, kind, width } => { w.u8(4); look.enc(w); kind.enc(w); width.enc(w) }
             Task::Flora { at, kind } => { w.u8(5); at.enc(w); kind.enc(w) }
             Task::Grove { at, id, room } => { w.u8(6); at.enc(w); id.enc(w); room.enc(w) }
+            Task::Fauna { at, plants } => { w.u8(7); at.enc(w); plants.enc(w) }
         }
     }
     fn dec(r: &mut Reader) -> Result<Self, DecodeError> {
@@ -51,12 +54,15 @@ impl Codec for Task {
             4 => Task::Globe { look: Codec::dec(r)?, kind: Codec::dec(r)?, width: Codec::dec(r)? },
             5 => Task::Flora { at: Codec::dec(r)?, kind: Codec::dec(r)? },
             6 => Task::Grove { at: Codec::dec(r)?, id: Codec::dec(r)?, room: Codec::dec(r)? },
+            7 => Task::Fauna { at: Codec::dec(r)?, plants: Codec::dec(r)? },
             _ => return Err(DecodeError::BadValue("任务")),
         })
     }
 }
 fn raw<T: bytemuck::Pod>(w: &mut Writer, v: &[T]) { w.uint(v.len() as u64); w.buf.extend_from_slice(bytemuck::cast_slice(v)) }
 fn cooked<T: bytemuck::Pod>(r: &mut Reader) -> Result<Vec<T>, DecodeError> { let n = r.len(size_of::<T>())?; Ok(bytemuck::pod_collect_to_vec(r.take(n * size_of::<T>())?)) }
+fn meshes(w: &mut Writer, v: &[Mesh]) { w.uint(v.len() as u64); for m in v { raw(w, &m.verts); raw(w, &m.index) } }
+fn shapes(r: &mut Reader) -> Result<Vec<Mesh>, DecodeError> { let n = r.len(2)?; let mut v = vec![]; for _ in 0..n { v.push(Mesh { verts: cooked(r)?, index: cooked(r)? }) } Ok(v) }
 impl Codec for Done {
     fn enc(&self, w: &mut Writer) {
         match self {
@@ -65,8 +71,9 @@ impl Codec for Done {
             Done::Chart(c) => { w.u8(2); raw(w, c) }
             Done::Solve(d) => { w.u8(3); w.uint(d.len() as u64); for d in d { match d { Deed::Tick(i) => { w.u8(0); i.enc(w) } Deed::Back(n, f) => { w.u8(1); n.enc(w); f.enc(w) } } } }
             Done::Nothing => w.u8(4),
-            Done::Flora(g) => { w.u8(5); g.title.enc(w); (g.high, g.wide, g.leaf, g.wood).enc(w); raw(w, &g.fit); w.uint(g.lods.len() as u64); for m in &g.lods { raw(w, &m.verts); raw(w, &m.index) } }
+            Done::Flora(g) => { w.u8(5); g.title.enc(w); (g.high, g.wide, g.leaf, g.wood).enc(w); raw(w, &g.fit); meshes(w, &g.lods) }
             Done::Grove(v) => { w.u8(6); raw(w, v) }
+            Done::Fauna(f, v) => { w.u8(7); f.enc(w); meshes(w, v) }
         }
     }
     fn dec(r: &mut Reader) -> Result<Self, DecodeError> {
@@ -75,8 +82,9 @@ impl Codec for Done {
             1 => { let n = r.len(8)?; let mut v = vec![]; for _ in 0..n { let (face, level, x, y) = Codec::dec(r)?; let t = Tile { id: TileId { face, level, x, y }, center: Codec::dec(r)?, verts: cooked::<Vert>(r)?, reach: Codec::dec(r)?, span: Codec::dec(r)? }; v.push((t, cooked::<Prop>(r)?)) } Done::Tiles(v) }
             2 => Done::Chart(cooked(r)?),
             3 => { let n = r.len(2)?; let mut v = vec![]; for _ in 0..n { v.push(if r.u8()? == 0 { Deed::Tick(Codec::dec(r)?) } else { Deed::Back(Codec::dec(r)?, Codec::dec(r)?) }) } Done::Solve(v) }
-            5 => { let title = Codec::dec(r)?; let (high, wide, leaf, wood) = Codec::dec(r)?; let fit = cooked(r)?; let n = r.len(2)?; let mut lods = vec![]; for _ in 0..n { lods.push(Mesh { verts: cooked(r)?, index: cooked(r)? }) } Done::Flora(Grown { title, high, wide, leaf, wood, fit, lods }) }
+            5 => { let title = Codec::dec(r)?; let (high, wide, leaf, wood) = Codec::dec(r)?; let fit = cooked(r)?; let lods = shapes(r)?; Done::Flora(Grown { title, high, wide, leaf, wood, fit, lods }) }
             6 => Done::Grove(cooked(r)?),
+            7 => Done::Fauna(Box::new(Fauna::dec(r)?), shapes(r)?),
             _ => Done::Nothing,
         })
     }
@@ -110,6 +118,7 @@ pub fn run(t: &Task) -> Done {
         Task::Globe { look, kind, width } => { use inf_physics::cosmos::BodyKind::*; let k = [Rock, Ocean, Ice, Gas].into_iter().find(|k| *k as u8 == *kind).unwrap_or(Rock); if k == Gas { Done::Nothing } else { Done::Chart(crate::sandbox::view::face(k, *look).chart((*width).clamp(16, 2048) as usize)) } }
         Task::Flora { at, kind } => { let Some(n) = NICHES.get(*kind as usize) else { return Done::Nothing }; on_world(at, |l, g, light| { let s = Flora::kind(l, *n, g, light); Grown { title: s.title(), high: s.high, wide: s.wide, leaf: s.leaf, wood: s.wood, fit: s.line.fit.iter().map(|f| *f as f32).collect(), lods: (0..LODS).map(|k| s.mesh(k)).collect() } }).map_or(Done::Nothing, Done::Flora) }
         Task::Grove { at, id, room } => { let id = TileId { face: id.0.min(5), level: id.1.min(24), x: id.2, y: id.3 }; on_land(at, |l| if room.is_empty() { grove::under(l, id) } else if l.climate == Climate::Garden { grove::trees(l, id, room) } else { grove::marks(l, id) }).map_or(Done::Nothing, Done::Grove) }
+        Task::Fauna { at, plants } => on_world(at, |l, g, _| if l.climate == Climate::Garden { let f = Fauna::of(l, g, plants); let v = f.kinds.iter().flat_map(|k| { let b = k.frame(); (0..body::LODS).map(move |i| b.mesh(i)) }).collect(); Done::Fauna(Box::new(f), v) } else { Done::Nothing }).unwrap_or(Done::Nothing),
         Task::Solve { stage } => { let Some(s) = levels::STAGES.get(*stage as usize) else { return Done::Nothing }; let mut b = Bot::new(levels::build(s)); match (s.solve)(&mut b) { Ok(()) => Done::Solve(b.log), Err(_) => Done::Nothing } }
     }
 }
@@ -131,7 +140,7 @@ mod tests {
         let rules = Rules::home();
         let sys = (1..60).find(|s| System::new(*s, &rules).garden().is_some()).unwrap();
         let at = Ground { system: sys, rules, planet: System::new(sys, &rules).garden().unwrap() as u16, moon: u16::MAX, sites: vec![(V3::Y, 300.0, 10.0)] };
-        for t in [Task::Web { seed: 3, grid: 32, count: 2000 }, Task::Tiles { at: at.clone(), ids: vec![(2, 3, 1, 5)] }, Task::Chart { at: at.clone(), width: 32 }, Task::Flora { at: at.clone(), kind: 4 }, Task::Grove { at, id: (1, 17, 9000, 70000), room: vec![] }, Task::Solve { stage: 7 }, Task::Globe { look: 9, kind: 2, width: 32 }] {
+        for t in [Task::Web { seed: 3, grid: 32, count: 2000 }, Task::Tiles { at: at.clone(), ids: vec![(2, 3, 1, 5)] }, Task::Chart { at: at.clone(), width: 32 }, Task::Flora { at: at.clone(), kind: 4 }, Task::Fauna { at: at.clone(), plants: vec![14.0; 7] }, Task::Grove { at, id: (1, 17, 9000, 70000), room: vec![] }, Task::Solve { stage: 7 }, Task::Globe { look: 9, kind: 2, width: 32 }] {
             assert_eq!(Task::from_bytes(&t.to_bytes()).as_ref(), Ok(&t));
             let a = run(&t).to_bytes();
             assert_eq!(run_bytes(&t.to_bytes()), a);

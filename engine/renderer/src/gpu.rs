@@ -211,7 +211,7 @@ pub struct Shared {
     linear: Sampler, clamp: Sampler, compare: Sampler,
 }
 #[derive(Clone)]
-pub struct Views { pub noise: TextureView, pub charts: TextureView, pub sky: TextureView, pub shadow: TextureView, pub screen: TextureView, pub life: TextureView }
+pub struct Views { pub noise: TextureView, pub charts: TextureView, pub sky: TextureView, pub shadow: TextureView, pub screen: TextureView, pub life: TextureView, /** Bones of animals: numbers, not colours. */ pub bones: TextureView }
 impl Shared {
     pub fn new(g: &Gpu) -> Shared {
         let d = &g.device;
@@ -221,7 +221,7 @@ impl Shared {
         let layout = d.create_bind_group_layout(&BindGroupLayoutDescriptor { label: Some("shared"), entries: &[
             BindGroupLayoutEntry { binding: 0, visibility: ShaderStages::VERTEX_FRAGMENT, ty: BindingType::Buffer { ty: BufferBindingType::Uniform, has_dynamic_offset: true, min_binding_size: None }, count: None },
             smp(1, SamplerBindingType::Filtering), smp(2, SamplerBindingType::Filtering), tex(3, TextureViewDimension::D3, f), tex(4, TextureViewDimension::D2Array, f), tex(5, TextureViewDimension::Cube, f),
-            tex(6, TextureViewDimension::D2Array, TextureSampleType::Depth), smp(7, SamplerBindingType::Comparison), tex(8, TextureViewDimension::D2, f), tex(9, TextureViewDimension::D2, f),
+            tex(6, TextureViewDimension::D2Array, TextureSampleType::Depth), smp(7, SamplerBindingType::Comparison), tex(8, TextureViewDimension::D2, f), tex(9, TextureViewDimension::D2, f), tex(10, TextureViewDimension::D2, TextureSampleType::Float { filterable: false }),
         ] });
         let pipes = d.create_pipeline_layout(&PipelineLayoutDescriptor { label: Some("shared"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
         let s = |a, m, c: Option<CompareFunction>| d.create_sampler(&SamplerDescriptor { address_mode_u: a, address_mode_v: a, address_mode_w: a, mag_filter: m, min_filter: m, mipmap_filter: if c.is_some() { MipmapFilterMode::Nearest } else { MipmapFilterMode::Linear }, compare: c, ..Default::default() });
@@ -245,6 +245,7 @@ impl Shared {
             shadow: one("no shadow", 2, TextureFormat::Depth32Float, TextureViewDimension::D2Array, TextureUsages::RENDER_ATTACHMENT),
             screen: one("no screen", 1, TextureFormat::Rgba8Unorm, TextureViewDimension::D2, TextureUsages::COPY_DST),
             life: one("no life", 1, TextureFormat::Rgba8Unorm, TextureViewDimension::D2, TextureUsages::COPY_DST),
+            bones: one("no bones", 1, TextureFormat::Rgba32Float, TextureViewDimension::D2, TextureUsages::COPY_DST),
         };
         let uni = Stream::new(g, "uniforms", BufferUsages::UNIFORM, 1 << 16, 256, WINDOW as usize);
         let stream = Stream::new(g, "stream", BufferUsages::VERTEX, 1 << 19, 16, 0);
@@ -257,9 +258,11 @@ impl Shared {
         let s = |b, v| BindGroupEntry { binding: b, resource: BindingResource::Sampler(v) };
         g.device.create_bind_group(&BindGroupDescriptor { label: Some("shared"), layout: l, entries: &[
             BindGroupEntry { binding: 0, resource: BindingResource::Buffer(BufferBinding { buffer: u, offset: 0, size: std::num::NonZeroU64::new(WINDOW) }) },
-            s(1, a), s(2, b), t(3, &v.noise), t(4, &v.charts), t(5, &v.sky), t(6, &v.shadow), s(7, c), t(8, &v.screen), t(9, &v.life),
+            s(1, a), s(2, b), t(3, &v.noise), t(4, &v.charts), t(5, &v.sky), t(6, &v.shadow), s(7, c), t(8, &v.screen), t(9, &v.life), t(10, &v.bones),
         ] })
     }
+    /// Bones are needed for shadows as well as for the picture.
+    pub fn set_bones(&mut self, g: &Gpu, v: &TextureView) { self.views.bones = v.clone(); self.blank.bones = v.clone(); self.rebind(g) }
     /// Call after changing `views` or when the uniform buffer was replaced.
     pub fn rebind(&mut self, g: &Gpu) {
         self.main = Self::bind(g, &self.layout, self.uni.buf(), &self.views, &self.linear, &self.clamp, &self.compare);

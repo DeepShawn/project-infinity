@@ -9,6 +9,7 @@
 @group(0) @binding(7) var s_shadow: sampler_comparison;
 @group(0) @binding(8) var t_screen: texture_2d<f32>;
 @group(0) @binding(9) var t_life: texture_2d<f32>;
+@group(0) @binding(10) var t_bones: texture_2d<f32>;
 
 const PI = 3.14159265358979;
 const TAU = 6.28318530717959;

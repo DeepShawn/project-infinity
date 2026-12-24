@@ -49,6 +49,27 @@ fn at(l: &Land, d: V3, h: f64, w: f64, near: f64) -> Soil {
     let green = warm * smoothstep(0.16, 0.42, wet + 0.10 * patch) * shore;
     Soil { height: h, warm: t, wet, trees, green }
 }
+/// The best place within some kilometres to arrive at: grass underfoot, open all around, with the
+/// edge of a wood or water not far off. That is also where herds are.
+pub fn meadow(l: &Land, dir: V3) -> V3 {
+    if l.climate != Climate::Garden { return dir }
+    let (e, n) = (dir.any_perp(), dir.any_perp().cross(dir));
+    let at = |c: V3, a: f64, d: f64| { let (s, k) = m::sincos(a); (c + (e * k + n * s) * (d / l.radius)).norm() };
+    let own = |s: &Soil| 1.2 * s.green - 1.4 * s.trees;
+    let mut first: Vec<(f64, V3, Soil)> = (0..56).filter_map(|i| { let d = 85.0 * i as f64; let c = at(dir, i as f64 * 2.4, d); soil(l, c, 4.0).map(|s| (own(&s) - d / 9000.0, c, s)) }).collect();
+    first.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut best = (f64::MIN, dir);
+    for (score, c, s) in first.into_iter().take(12) {
+        let mut score = score;
+        for i in 0..7 { score += match soil(l, at(c, i as f64 * 0.9, 42.0), 4.0) { Some(q) => 0.30 * own(&q) - 3.0 * ((q.height - s.height).abs() / 42.0 - 0.06).max(0.0), None => -0.35 } }
+        let mut wood = 0.0f64;
+        let mut water = 0.0f64;
+        for i in 0..9 { let d = 110.0 + 45.0 * i as f64; match soil(l, at(c, i as f64 * 2.4, d), 8.0) { Some(q) => { wood = wood.max(q.trees); if d < 220.0 { score += 0.15 * own(&q) } } None => water = 1.0 } }
+        score += 0.5 * wood + 0.6 * water;
+        if score > best.0 { best = (score, c) }
+    }
+    best.1
+}
 /// From afar one sees the roof of a forest and not the ground it stands on.
 pub fn roof(l: &Land, t: &mut Tile) {
     let edge = t.id.span() * l.radius;

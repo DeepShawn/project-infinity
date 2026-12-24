@@ -5,13 +5,15 @@
 //!   plates and bowls.
 //! * Diving through scales is a Shepard glide: it descends for ever, as the scales do.
 //! * Rewinding plays the last seconds that were really heard, backwards.
+//! * Animals speak through a tube as long as their necks, and the weather makes the noise it would.
 
+mod nature;
 mod room;
+mod throat;
 mod voice;
-pub use voice::Kind;
+pub use {nature::Nature, throat::Call, voice::Kind};
 use inf_core::{Codec, DecodeError, Reader, Rng, Writer, codec_struct};
-use room::Room;
-use voice::Voice;
+use {nature::Weather, room::Room, throat::Throat, voice::Voice};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hit { pub kind: Kind, pub gain: f32, /** −1 left … 1 right. */ pub pan: f32, /** 1 is the natural pitch. */ pub pitch: f32 }
@@ -36,6 +38,10 @@ pub enum Cmd {
     Level(f32, f32),
     /// How large the room sounds, 0..1.
     Space(f32),
+    /// An animal raises its voice.
+    Call(Call),
+    /// Wind, leaves, waves and what sings at night.
+    Nature(Nature),
 }
 impl Codec for Cmd {
     fn enc(&self, w: &mut Writer) {
@@ -47,6 +53,8 @@ impl Codec for Cmd {
             Cmd::Back(v) => { w.u8(4); v.enc(w) }
             Cmd::Level(a, b) => { w.u8(5); a.enc(w); b.enc(w) }
             Cmd::Space(v) => { w.u8(6); v.enc(w) }
+            Cmd::Call(c) => { w.u8(7); c.enc(w) }
+            Cmd::Nature(n) => { w.u8(8); n.enc(w) }
         }
     }
     fn dec(r: &mut Reader) -> Result<Self, DecodeError> {
@@ -58,6 +66,8 @@ impl Codec for Cmd {
             4 => Cmd::Back(Codec::dec(r)?),
             5 => Cmd::Level(Codec::dec(r)?, Codec::dec(r)?),
             6 => Cmd::Space(Codec::dec(r)?),
+            7 => Cmd::Call(Codec::dec(r)?),
+            8 => Cmd::Nature(Codec::dec(r)?),
             _ => return Err(DecodeError::BadValue("声音")),
         })
     }
@@ -93,8 +103,10 @@ pub struct Synth {
     level: [f32; 2], level_want: [f32; 2], space: [f32; 2],
     past: Vec<[f32; 2]>, head: usize, tail: f32, back: f32, back_want: f32,
     lim: f32,
+    throats: Vec<Throat>, weather: Weather,
 }
 const VOICES: usize = 40;
+const THROATS: usize = 10;
 impl Synth {
     pub fn new(rate: f32) -> Synth {
         let rate = rate.clamp(8000.0, 192_000.0);
@@ -103,9 +115,10 @@ impl Synth {
             pad: [Drone::default(); 6], root: 55.0, root_want: 55.0, scale: 0, bright: [0.4; 2], pad_gain: [0.0; 2], low: [0.0; 4],
             dive: [0.0; 2], dive_gain: [0.0; 2], glide: [0.0; 9], choir: vec![], level: [0.0, 0.0], level_want: [0.8, 0.8], space: [0.5; 2],
             past: vec![[0.0; 2]; (rate * 8.0) as usize], head: 0, tail: 0.0, back: 0.0, back_want: 0.0, lim: 1.0,
+            throats: Vec::with_capacity(THROATS), weather: Weather::new(),
         }
     }
-    pub fn busy(&self) -> usize { self.voices.len() }
+    pub fn busy(&self) -> usize { self.voices.len() + self.throats.len() }
     pub fn apply(&mut self, c: Cmd) {
         let ok = |v: f32, lo: f32, hi: f32| if v.is_finite() { v.clamp(lo, hi) } else { lo };
         match c {
@@ -122,6 +135,8 @@ impl Synth {
             Cmd::Back(v) => { let v = ok(v, 0.0, 1.0); if v > 0.0 && self.back_want == 0.0 { self.tail = 0.0 } self.back_want = v }
             Cmd::Level(a, b) => self.level_want = [ok(a, 0.0, 1.0), ok(b, 0.0, 1.0)],
             Cmd::Space(v) => self.space[1] = ok(v, 0.0, 1.0),
+            Cmd::Call(c) => { if self.throats.len() >= THROATS { let k = (0..THROATS).min_by(|a, b| self.throats[*a].left().total_cmp(&self.throats[*b].left())).unwrap(); self.throats.swap_remove(k); } self.throats.push(Throat::new(c, self.rate, self.rng.next_u32())) }
+            Cmd::Nature(n) => self.weather.set(n),
         }
     }
     /// Fills interleaved left and right samples.
@@ -135,6 +150,8 @@ impl Synth {
         self.root += (self.root_want - self.root) * slow;
         self.dive[0] += (self.dive[1] - self.dive[0]) * quick;
         self.room.set(self.space[0]);
+        self.weather.step(n as f32 * dt);
+        let calm = self.weather.silent();
         // Slow voices choose new notes now and then.
         for i in 0..self.pad.len() {
             let d = &mut self.pad[i];
@@ -183,6 +200,8 @@ impl Synth {
             }
             for h in &mut self.choir { h.phase = (h.phase + h.tone[0] * dt).fract(); let a = self.sine.at(h.phase); let v = (a + 0.25 * self.sine.at((h.phase * 2.0).fract())) * h.tone[1] * music * 0.16; put(&mut dry, v * 0.5, h.tone[2]); put(&mut wet, v * 0.7, h.tone[2]) }
             for v in &mut self.voices { let (s, send) = v.next(&self.sine, dt); put(&mut dry, s, v.pan()); put(&mut wet, s * send, v.pan()) }
+            for v in &mut self.throats { let (s, send) = v.next(dt); for c in 0..2 { dry[c] += s[c]; wet[c] += s[c] * send } }
+            if !calm { let s = self.weather.next(dt); for c in 0..2 { dry[c] += s[c]; wet[c] += s[c] * 0.10 } }
             let r = self.room.next(wet);
             let mut s = [dry[0] + r[0], dry[1] + r[1]];
             // What was really heard goes into a ring, which rewinding reads backwards.
@@ -202,6 +221,7 @@ impl Synth {
             for c in 0..2 { out[2 * f + c] = (s[c] * self.level[0] * self.lim).clamp(-1.0, 1.0) }
         }
         self.voices.retain(|v| v.left() > 0.0);
+        self.throats.retain(|v| v.left() > 0.0);
     }
 }
 
@@ -255,7 +275,40 @@ mod tests {
         assert!(part(0.85) > 1.5 * part(0.45), "{} {}", part(0.85), part(0.45));
         assert!(part(1.35) < 0.25 * part(0.85));
     }
+    fn call(pitch: f32, tube: f32) -> Call { Call { pitch, peak: 0.3, end: -0.2, tube, parts: 1, long: 0.8, gap: 0.0, rough: 0.0, breath: 0.05, waver: 0.0, gain: 1.0, pan: 0.0, far: 5.0 } }
+    /// The middle of the spectrum, from how fast the wave changes.
+    fn middle(v: &[f32], rate: f32) -> f32 { let (mut a, mut b) = (0.0, 0.0); for i in 1..v.len() / 2 { let d = v[2 * i] - v[2 * i - 2]; a += d * d; b += v[2 * i] * v[2 * i] } (a / b.max(1e-12)).sqrt() * rate / std::f32::consts::TAU }
+    #[test] fn a_longer_throat_sounds_deeper() {
+        let heard = |c: Call| { let mut s = Synth::new(32_000.0); s.apply(Cmd::Level(1.0, 1.0)); s.apply(Cmd::Space(0.0)); play(&mut s, 0.4); s.apply(Cmd::Call(c)); let v = play(&mut s, 0.7); assert!(power(&v) > 0.01, "{}", power(&v)); play(&mut s, 2.0); assert_eq!(s.busy(), 0); middle(&v, 32_000.0) };
+        // The same folds under a tube of thirty centimetres and one of two metres.
+        let (short, long) = (heard(call(90.0, 286.0)), heard(call(90.0, 43.0)));
+        assert!(short > 1.5 * long, "{short} {long}");
+        // Squeaks and thunder are both possible.
+        assert!(heard(call(3000.0, 2100.0)) > 2000.0);
+        heard(call(14.0, 25.0));
+    }
+    #[test] fn one_hears_from_which_side_it_comes() {
+        let mut s = Synth::new(48_000.0);
+        s.apply(Cmd::Level(1.0, 1.0));
+        s.apply(Cmd::Space(0.0));
+        play(&mut s, 0.5);
+        s.apply(Cmd::Call(Call { pan: 0.9, ..call(200.0, 400.0) }));
+        let v = play(&mut s, 0.6);
+        let side = |c: usize| power(&v.iter().skip(c).step_by(2).copied().collect::<Vec<_>>());
+        assert!(side(1) > 1.6 * side(0), "{} {}", side(0), side(1));
+        // And the farther ear hears it later: that is when both sides fit best.
+        let fit = |lag: usize| (lag..v.len() / 2).map(|i| v[2 * i] * v[2 * (i - lag) + 1]).sum::<f32>();
+        let best = (0..60).max_by(|a, b| fit(*a).total_cmp(&fit(*b))).unwrap();
+        assert!((20..40).contains(&best), "{best}");
+    }
+    #[test] fn weather_is_heard_and_falls_silent() {
+        let one = |n: Nature| { let mut s = Synth::new(32_000.0); s.apply(Cmd::Level(1.0, 1.0)); s.apply(Cmd::Nature(n)); play(&mut s, 3.0); let v = play(&mut s, 4.0); assert!(v.iter().all(|v| v.is_finite())); s.apply(Cmd::Nature(Nature::default())); play(&mut s, 9.0); assert!(power(&play(&mut s, 0.5)) < 1e-3); (power(&v), middle(&v, 32_000.0)) };
+        let z = Nature { beat: 4.0, ..Nature::default() };
+        let (wind, leaves, waves, grass) = (one(Nature { wind: 1.0, ..z }), one(Nature { leaves: 1.0, ..z }), one(Nature { waves: 1.0, ..z }), one(Nature { grass: 1.0, ..z }));
+        for (name, v) in [("wind", wind), ("leaves", leaves), ("waves", waves), ("grass", grass)] { assert!(v.0 > 0.0012 && v.0 < 0.2, "{name}: {v:?}") }
+        assert!(wind.1 < 0.5 * leaves.1 && grass.1 > 2500.0, "{wind:?} {leaves:?} {grass:?}");
+    }
     #[test] fn commands_survive_the_wire() {
-        for c in [Cmd::Hit(Hit { kind: Kind::Glass, gain: 0.5, pan: -0.2, pitch: 2.0 }), Cmd::Choir(vec![Tone { freq: 220.0, gain: 0.1, pan: 0.0 }]), Cmd::Back(1.0), Cmd::Dive { at: 3.0, gain: 0.2 }, Cmd::Pad { root: 55.0, scale: 2, bright: 0.1, gain: 0.3 }] { assert_eq!(Cmd::from_bytes(&c.to_bytes()), Ok(c)) }
+        for c in [Cmd::Call(call(100.0, 200.0)), Cmd::Nature(Nature { wind: 0.5, leaves: 0.2, waves: 0.1, grass: 0.9, beat: 3.0 }), Cmd::Hit(Hit { kind: Kind::Glass, gain: 0.5, pan: -0.2, pitch: 2.0 }), Cmd::Choir(vec![Tone { freq: 220.0, gain: 0.1, pan: 0.0 }]), Cmd::Back(1.0), Cmd::Dive { at: 3.0, gain: 0.2 }, Cmd::Pad { root: 55.0, scale: 2, bright: 0.1, gain: 0.3 }] { assert_eq!(Cmd::from_bytes(&c.to_bytes()), Ok(c)) }
     }
 }

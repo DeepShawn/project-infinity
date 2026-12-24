@@ -417,7 +417,7 @@ impl Flora {
 }
 /// Leaves are never as pure in colour as a planet looks from afar.
 pub(crate) fn tame(c: [f64; 3]) -> [f64; 3] { let g = 0.30 * c[0] + 0.59 * c[1] + 0.11 * c[2]; let w = [1.06, 1.0, 0.72]; [0, 1, 2].map(|i| lerp(c[i], g * w[i], 0.42)) }
-fn hsv(h: f64, s: f64, v: f64) -> [f64; 3] { let f = |n: f64| { let k = (n + h * 6.0).rem_euclid(6.0); v - v * s * k.min(4.0 - k).clamp(0.0, 1.0) }; [f(5.0), f(3.0), f(1.0)] }
+pub(crate) fn hsv(h: f64, s: f64, v: f64) -> [f64; 3] { let f = |n: f64| { let k = (n + h * 6.0).rem_euclid(6.0); v - v * s * k.min(4.0 - k).clamp(0.0, 1.0) }; [f(5.0), f(3.0), f(1.0)] }
 
 /// One bunch of grass. Its blades are as long and as stiff as wind and weight allow. From afar,
 /// fewer and wider ones do.

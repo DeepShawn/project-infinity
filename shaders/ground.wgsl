@@ -13,7 +13,9 @@ struct U {
     base: vec4<f32>,   // the same relative to the planet, repeated every 512 m
     wind: vec4<f32>,   // direction of the wind; w: brightness of lamps
     casts: vec4<f32>,  // how many shadow maps, size of a texel in each of them, side of a map
-    shade: array<mat4x4<f32>, 2>,
+    herd: vec4<f32>,   // the map of all that moves: size of a texel, 0 without one
+    open: vec4<f32>,   // the middle of what must stay visible, relative to the eye, and its radius; 0: nothing
+    shade: array<mat4x4<f32>, 3>,
 };
 @group(0) @binding(0) var<uniform> u: U;
 
@@ -24,8 +26,21 @@ fn daylight(c: f32) -> vec3<f32> {
 }
 fn heaven(d: vec3<f32>) -> vec3<f32> { return textureSampleLevel(t_sky, s_clamp, turn(u.sky, d), 0.0).rgb * u.more.x; }
 
-/// How much of the sun reaches a point near the eye past trees, stones and houses.
-fn sunlit(q: vec3<f32>, n: vec3<f32>, j: f32) -> f32 {
+/// How much of the sun animals leave over. Their map is drawn anew for every picture.
+fn unhidden(q: vec3<f32>, n: vec3<f32>, j: f32) -> f32 {
+    if (u.herd.x <= 0.0) { return 1.0; }
+    let c = u.shade[2] * vec4(q + n * u.herd.x * 1.6, 1.0);
+    let e = max(abs(c.x), abs(c.y));
+    if (e > 0.985 || c.z <= 0.0 || c.z >= 1.0) { return 1.0; }
+    let uv = vec2(0.5 + 0.5 * c.x, 0.5 - 0.5 * c.y);
+    let a = (j + 0.13) * TAU;
+    let d = vec2(cos(a), sin(a)) * 1.3 / u.casts.w;
+    let s = textureSampleCompareLevel(t_shadow, s_shadow, uv + d, 2, c.z) + textureSampleCompareLevel(t_shadow, s_shadow, uv - d, 2, c.z);
+    return mix(s * 0.5, 1.0, smoothstep(0.80, 0.98, e));
+}
+/// How much of the sun reaches a point near the eye past trees, stones and houses, and past animals.
+fn sunlit(q: vec3<f32>, n: vec3<f32>, j: f32) -> f32 { return standing(q, n, j) * unhidden(q, n, j); }
+fn standing(q: vec3<f32>, n: vec3<f32>, j: f32) -> f32 {
     let many = i32(u.casts.x);
     for (var k = 0; k < many; k++) {
         let texel = select(u.casts.y, u.casts.z, k > 0);

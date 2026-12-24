@@ -24,14 +24,17 @@ fn quad(i: u32) -> V {
 /// Reads the used part of a target without bleeding in from outside it.
 fn tap(t: texture_2d<f32>, uv: vec2<f32>) -> vec4<f32> { return textureSampleLevel(t, s_clamp, min(uv * u.uv.xy, u.uv.xy - u.uv.zw * 0.5), 0.0); }
 
+/// One sample that is no number must not spread over half the picture.
+fn clean(c: vec3<f32>) -> vec3<f32> { return select(vec3(0.0), c, abs(c) < vec3(1.0e5)); }
+
 @fragment fn copy(i: V) -> @location(0) vec4<f32> { return textureSampleLevel(t0, s_clamp, i.uv, 0.0); }
 
 @fragment fn down(i: V) -> @location(0) vec4<f32> {
     let d = u.uv.zw / u.uv.xy;
-    var s = min(tap(t0, i.uv).rgb, vec3(60.0)) * 4.0;
+    var s = min(clean(tap(t0, i.uv).rgb), vec3(60.0)) * 4.0;
     for (var k = 0; k < 4; k++) {
         let o = vec2(f32(k & 1) * 2.0 - 1.0, f32(k >> 1u) * 2.0 - 1.0) * d;
-        s += min(tap(t0, i.uv + o).rgb, vec3(60.0));
+        s += min(clean(tap(t0, i.uv + o).rgb), vec3(60.0));
     }
     return vec4(s / 8.0, 1.0);
 }
@@ -129,6 +132,7 @@ struct G { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32>, @locat
         h.x = tap(t0, uv + o).r;
         h.z = tap(t0, uv - o).b;
     }
+    h = clean(h);
     if (u.c.w > 0.0) { h *= mix(1.0, tap(t2, uv).r, u.c.w); }
     h += tap(t1, uv).rgb * u.a.y;
     h *= u.a.x * i.gain * u.c.rgb;

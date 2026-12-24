@@ -6,11 +6,11 @@ use super::{ground, micro::*, path::*, *};
 use crate::app::work::{Done, Ground, Task};
 use inf_core::{Rng, hash};
 use inf_physics::orbit;
-use inf_renderer::{Layer, Look, Renderer, deep::*, land::{Land as _Land, LandView}, micro::*, space::{self, Ball, CHART, CHARTS, Hole, Kind, Line, SpaceView, Speck, Sun}};
+use inf_renderer::{Layer, Look, Renderer, deep::*, land::{Land as _Land, LandView}, micro::*, space::{self, Ball, CHART, CHARTS, Hole, Kind, Line, SpaceView, Speck, Sun}, wild::WildView};
 use inf_universe::{atom::Orbital, blackbody, planet::TileId, stars::Point};
 use std::collections::{HashMap, HashSet};
 
-enum Ask { Web(u64), Tiles(Vec<TileId>), Chart(u64), Wild(u64, wild::Errand) }
+enum Ask { Web(u64), Tiles(Vec<TileId>), Chart(u64), Wild(u64, wild::Errand), Beasts(u64) }
 /// What the electrons of the atom in focus are doing.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Atom { /** Share of the excited state. */ pub mix: f64, pub phase: f64 }
@@ -23,7 +23,7 @@ pub struct Canvas {
     balls: Vec<Ball>, lines: Vec<Line>, specks: Vec<Speck>, tiles: Vec<TileId>, shown: Vec<TileId>, lattice: Vec<Bead>, core: Vec<Bead>, gate: Vec<Bead>,
     pub(super) cluster: Option<(u64, u32, Vec<(V3, Galaxy)>)>, isles: Vec<Isle>,
     /// Whether the ground in view is complete.
-    pub solid: bool, pub atom: Atom, pub wild: wild::Wild,
+    pub solid: bool, pub atom: Atom, pub wild: wild::Wild, pub beasts: beasts::Beasts,
 }
 /// Sizes of things by quality.
 struct Scope { web: (u32, u32), isles: u32, stars: usize, sky: u32, squares: u32, reach: i32, fine: f64, tiles: usize, belt: usize }
@@ -50,6 +50,8 @@ impl Canvas {
             (Ask::Wild(w, e), Done::Flora(g)) => self.wild.grown(r, w, e, g),
             (Ask::Wild(w, e), Done::Grove(v)) => { if let Some(l) = x.here.land.as_ref().filter(|l| l.seed == w) { self.wild.planted(l, e, v) } }
             (Ask::Wild(_, e), _) => self.wild.lost(e),
+            (Ask::Beasts(w), Done::Fauna(f, v)) => self.beasts.born(r, w, f.clone(), v),
+            (Ask::Beasts(_), _) => self.beasts.lost(),
             (Ask::Chart(k), Done::Chart(c)) => { self.busy.remove(&k); let i = self.slot(k); r.space.add_chart(&r.gpu, &mut r.shared, i as u32, c) }
             (Ask::Tiles(ids), _) => for i in &ids { self.wanted.remove(i); },
             (Ask::Web(k) | Ask::Chart(k), _) => { self.busy.remove(&k); }
@@ -135,9 +137,12 @@ impl Canvas {
             r.land.trim(q.tiles.max(self.tiles.len() * 2));
             // The ground comes first, then what stands on it.
             if self.wanted.len() < 6 { for _ in 0..2 { if let Some(t) = self.wild.tend(x, r, tier, &at) { let e = wild::Wild::errand(&t).unwrap(); let id = submit(t); self.asked.insert(id, Ask::Wild(l.seed, e)); } } }
+            if let Some(t) = self.beasts.tend(x, &self.wild, &at) { let id = submit(t); self.asked.insert(id, Ask::Beasts(l.seed)); }
         }
     }
 
+    /// Lets what lives around the traveller live for so many seconds; less than none takes it back.
+    pub fn live(&mut self, x: &Explorer, dt: f64) { self.beasts.live(x, &self.wild, dt) }
     /// The layers of this frame, farthest first.
     pub fn layers(&mut self, x: &Explorer, r: &Renderer, tier: usize, tan: [f64; 2], time: f64) -> (Vec<Layer<'_>>, Look) {
         let q = &SCOPES[tier.min(3)];
@@ -194,6 +199,7 @@ impl Canvas {
         if x.feet.is_some() && lg < 3.4 && lg > -1.45 && let (Some(sys), Some(b)) = (&place.system, place.path.body) {
             let to = x.spin().conj().rot((sys.place(Where::Star(sys.sun() as u8), x.years, &place.rules) - sys.place(b, x.years, &place.rules)).norm());
             self.wild.look(x, tier, x.land_eye(), x.land_axes(), tan, to, &self.shown);
+            self.beasts.look(x, tier, x.land_eye(), x.land_axes(), tan, to);
         }
         // Everything is in place; from here on nothing changes, so layers may borrow.
         let s = &*self;
@@ -225,7 +231,7 @@ impl Canvas {
             let to = turn.conj().rot((sys.place(Where::Star(sys.sun() as u8), x.years, &place.rules) - sys.place(b, x.years, &place.rules)).norm());
             let fade = if s.solid { down(land_from(place) - 0.45, land_from(place) - 0.05) } else { 0.0 };
             if fade > 0.0 || x.feet.is_some() {
-                out.push(Layer::Land(LandView { planet: l.seed, cam: cam(eye, axes), radius: l.radius, tiles: &s.shown, fade: if x.feet.is_some() && !show_space { 1.0 } else { fade }, sun: to, sun_color: sunlight(sun.temp), bright: 1.0, air: l.air.blue.map(|v| v * l.air.dense as f32), scale: l.air.scale, cloud: l.air.cloud, cloud_tint: l.air.cloud_tint, cloud_height: 4200.0, seed: (l.seed % 997) as f32 / 997.0, sea: if l.climate == Climate::Lava { 2 } else { l.has_sea() as u8 }, plant: f3(l.plant), living: false, sky: 1.0, sky_turn: turn, wild: if x.feet.is_some() && lg < 3.4 { s.wild.view(l, tier) } else { None } }));
+                out.push(Layer::Land(LandView { planet: l.seed, cam: cam(eye, axes), radius: l.radius, tiles: &s.shown, fade: if x.feet.is_some() && !show_space { 1.0 } else { fade }, sun: to, sun_color: sunlight(sun.temp), bright: 1.0, air: l.air.blue.map(|v| v * l.air.dense as f32), scale: l.air.scale, cloud: l.air.cloud, cloud_tint: l.air.cloud_tint, cloud_height: 4200.0, seed: (l.seed % 997) as f32 / 997.0, sea: if l.climate == Climate::Lava { 2 } else { l.has_sea() as u8 }, plant: f3(l.plant), living: false, sky: 1.0, sky_turn: turn, wild: if x.feet.is_some() && lg < 3.4 { s.wild.view(l, tier).map(|w| WildView { herd: s.beasts.view(), open: s.beasts.open, ..w }) } else { None } }));
             }
             look.ao = 0.0;
             // Under the trees it is dark, on ice it is glaring: the eye gets used to both.

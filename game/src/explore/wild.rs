@@ -4,7 +4,7 @@
 use super::{Explorer, Seed};
 use crate::app::work::{Ground, Grown, Task};
 use inf_core::{Quat, V3, hash, m, mesh::{Prop, f16}, smoothstep, v3};
-use inf_life::{flora::{self, LODS, NICHES}, grove::{self, STONE, Sprout}, rock::{self, MARKS, STONES}};
+use inf_life::{flora::{self, LODS, NICHES}, grove::{self, STONE, Sprout}, herd::{Herd, NEAR, Posts}, rock::{self, MARKS, STONES}};
 use inf_renderer::{Renderer, wild::{Cast, Set, WildView}};
 use inf_universe::{planet::{Climate, Land, TileId}, rules::Rules, system::{EARTH, Planet, System}};
 use std::collections::{HashMap, HashSet};
@@ -117,6 +117,30 @@ impl Wild {
         if matches!(e, Errand::Wood(_)) { self.wood.insert(t, Patch { center, reach, stems }); } else { self.under.insert(t, Patch { center, reach, stems }); }
     }
     pub fn lost(&mut self, e: Errand) { self.asked.remove(&e); self.looked = None }
+    /// Heights of all kinds of plants, once they are known.
+    pub fn heights(&self) -> Option<Vec<f32>> { self.cards.iter().map(|c| c.as_ref().map(|c| c.high as f32)).collect() }
+    /// Counts changes of what stands around.
+    pub fn data(&self) -> u64 { self.data }
+    /// What animals cannot walk through.
+    pub fn posts(&self, h: &Herd) -> Posts {
+        let mut v = Posts::default();
+        let middle = h.dir * h.radius;
+        for (big, p) in self.wood.values().map(|p| (true, p)).chain(self.under.values().map(|p| (false, p))) {
+            if (p.center - middle).len() - p.reach > NEAR { continue }
+            for s in &p.stems {
+                let k = s.kind as usize;
+                let (r, high) = match self.cards.get(k) {
+                    // Half of a trunk's cylinder is wood.
+                    Some(Some(c)) if big && c.high > 1.5 => (m::sqrt(c.wood / (0.5 * m::PI * c.high)).max(0.05), c.high),
+                    Some(_) => continue,
+                    None if s.scale > 0.45 => (0.62, 0.0),
+                    None => continue,
+                };
+                v.put(h.map((p.center + v3(s.pos[0] as f64, s.pos[1] as f64, s.pos[2] as f64)).norm()), r * s.scale as f64, high * s.scale as f64);
+            }
+        }
+        v
+    }
     /// Whether everything near the traveller has been planted.
     pub fn ready(&self) -> bool { self.looked.is_some() && self.want.is_empty() && self.asked.is_empty() }
 
@@ -198,11 +222,11 @@ impl Wild {
         let e = v3(0.6, 0.2, -0.77);
         let mut on = self.casts.iter().take(q.casts.len()).filter(|c| c.rev != 0);
         let casts = core::array::from_fn(|_| on.next().map(|c| Cast { rev: c.rev, at: c.at, sun: c.sun, range: c.range, items: &c.items, sets: &c.sets }));
-        Some(WildView { items: &self.items, sets: &self.sets, casts, side: if casts[0].is_none() { 0 } else { q.side }, turf: &self.turf, blade: [0, 1].map(|i| key(l.seed, KINDS, i)), far: q.turf, lush: q.lush, wind: e.norm(), storm: (0.55 + 0.7 * l.air.dense.min(2.0)) as f32 * if l.air.dense < 0.02 { 0.0 } else { 1.0 } })
+        Some(WildView { items: &self.items, sets: &self.sets, casts, side: if casts[0].is_none() { 0 } else { q.side }, turf: &self.turf, blade: [0, 1].map(|i| key(l.seed, KINDS, i)), far: q.turf, lush: q.lush, wind: e.norm(), storm: (0.55 + 0.7 * l.air.dense.min(2.0)) as f32 * if l.air.dense < 0.02 { 0.0 } else { 1.0 }, herd: None, open: None })
     }
 }
 /// Whether a ball can be in the picture.
-fn seen(q: V3, r: f64, a: &[V3; 3], tan: &[f64; 2]) -> bool {
+pub fn seen(q: V3, r: f64, a: &[V3; 3], tan: &[f64; 2]) -> bool {
     let z = -q.dot(a[2]);
     if z < -r { return false }
     let side = |v: f64, t: f64| v.abs() < z * t + r * (1.0 + t * t).sqrt();

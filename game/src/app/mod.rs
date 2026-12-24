@@ -5,6 +5,8 @@
 
 pub mod ask;
 pub mod atlas;
+pub mod beast;
+pub mod ride;
 pub mod explore;
 pub mod home;
 pub mod pen;
@@ -76,6 +78,8 @@ pub trait Screen {
     fn event(&mut self, _cx: &mut Cx, _e: &Event) {}
     /// Work that was submitted is done. Returns whether it was meant for this screen.
     fn done(&mut self, _cx: &mut Cx, _id: u64, _d: &mut Done) -> bool { false }
+    /// Something that would take a hand much patience, for tests. Returns whether it could be done.
+    fn probe(&mut self, _cx: &mut Cx, _what: &str) -> bool { false }
     /// The game may be gone after this: keep what matters.
     fn hide(&mut self, _cx: &mut Cx) {}
     /// Whether someone is writing, and a keyboard should offer all it can.
@@ -198,6 +202,7 @@ impl App {
     fn remember(&mut self) { self.host.save("profile", Some(&self.profile.store())); self.dirty = false }
     /// Where a control is on the screen: `name`, or `name:3` for one of a row.
     pub fn spot(&self, name: &str) -> Option<[f32; 4]> { let (n, i) = name.split_once(':').map_or((name, None), |(n, i)| (n, i.parse().ok())); self.touch.find(i.map_or(touch::id(n), |i| touch::nth(touch::id(n), i))) }
+    pub fn probe(&mut self, what: &str) -> bool { let mut done = false; self.each(|s, cx| done |= s.probe(cx, what)); done }
     pub fn peek(&self) -> String { self.stack.last().map_or("{}".into(), |s| s.peek()) }
     pub fn screen(&self) -> &'static str { self.stack.last().map_or("", |s| s.name()) }
     /// Opens what someone has shared.

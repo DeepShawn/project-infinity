@@ -25,7 +25,8 @@ struct Out { @location(0) color: vec4<f32> };
     let mu = dot(dir, u.air.sun.xyz);
     let px = pixel(u.c, i.z);
     var n = normalize(i.n);
-    var c = pow(i.col.rgb, vec3(2.2));
+    // At the rim of a triangle samples may lie outside it: what is interpolated can fall below zero there.
+    var c = pow(max(i.col.rgb, vec3(0.0)), vec3(2.2));
     var light: vec3<f32>;
     var out_: vec3<f32>;
     let shade = 1.0 - 0.72 * select(0.0, clouds(normalize(dir + u.air.sun.xyz * 0.002), u.look.x, u.cloud.w, u.c.back.w, 4), u.cloud.w > 0.02);
@@ -82,7 +83,7 @@ struct Out { @location(0) color: vec4<f32> };
             let depth = max(i.deep, 0.0);
             let body = mix(vec3(0.020, 0.088, 0.092), vec3(0.004, 0.020, 0.046), 1.0 - exp(-depth / 30.0));
             let v = -d;
-            let fr = 0.02 + 0.98 * pow(1.0 - max(dot(nn, v), 0.0), 5.0) * 0.85;
+            let fr = 0.02 + 0.98 * pow(1.0 - sat(dot(nn, v)), 5.0) * 0.85;
             let r = reflect(d, nn);
             var a2 = u.air;
             a2.color.w = 4.0;

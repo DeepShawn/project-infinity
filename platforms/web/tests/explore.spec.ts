@@ -106,3 +106,54 @@ test('图形设备被收走后自动恢复，反复丢失则改用 WebGL 2 @gpu'
   await expect.poll(() => g.frames().catch(() => 0)).toBeGreaterThan(10)
   expect(await g.screen()).toBe('home')
 })
+
+/** A meadow of another universe, in the morning, with a herd in front. */
+const MEADOW = '4oieVwHcHPEtiQExAUFERFKCAQYAAAGAgAgBBlkBagEBAgAB94Iz8TUR6T-TdRxwokuWPwlk7y3b4OM_AAYBAdAICQAXAQnwP5N44XqnEUUJKAhYMS4UEOLjvwgQECscZ3m7Euk_AAAAQOF6lD8'
+type Beast = { name: string; age: number; mass: number }
+type Me = { mood: string; speed: number; dead: boolean; at: [number, number]; time: number }
+
+test.describe('动物', () => {
+test.use({ viewport: { width: 300, height: 600 } })
+test('动物：点一只，把整群拖回最早的祖先，再成为它、奔跑、倒流 @gpu', async ({ page, browserName }, info) => {
+  test.slow()
+  test.skip(browserName !== 'chromium', '按住与拖动由 Chromium 的调试协议产生')
+  const g = await new Game(page, info).open('', `#w=${MEADOW}`)
+  await g.reaches('explore')
+  const see = async () => (await g.peek()) as unknown as { beasts: [number, number]; beast: [number, number] | null; pet: Beast | null; me: Me | null }
+  // Plants, evolution, bones: all of it is worked out here, before the first animal can be drawn.
+  await expect.poll(async () => { const p = await see(); return p.beasts[1] > 0 && p.beast !== null }, { timeout: 120_000 }).toBe(true)
+  const { width, height } = page.viewportSize()!
+  await expect.poll(async () => {
+    const at = (await see()).beast
+    if (at) await (info.project.name === 'desktop' ? page.mouse.click(at[0] * width, at[1] * height) : page.touchscreen.tap(at[0] * width, at[1] * height))
+    await page.waitForTimeout(400)
+    return (await see()).pet !== null
+  }, { timeout: 60_000 }).toBe(true)
+  await page.screenshot({ path: info.outputPath('card.png') })
+  // Back to the first ancestor: another body, another weight.
+  const now = (await see()).pet!
+  expect(now.age).toBe(1)
+  const l = await g.spot('line')
+  await g.drag([l.x + l.w - 8, l.y + l.h / 2], [l.x + 4, l.y + l.h / 2], 600)
+  const then = (await see()).pet!
+  expect(then.age).toBeLessThan(0.05)
+  expect(Math.abs(Math.log(then.mass / now.mass))).toBeGreaterThan(0.05)
+  await page.screenshot({ path: info.outputPath('ancestor.png') })
+  // In its body: it runs where the thumb pushes.
+  await g.tap('become')
+  await expect.poll(async () => (await see()).me !== null).toBe(true)
+  const from = (await see()).me!
+  await g.drag([width * 0.22, height * 0.76], [width * 0.22, height * 0.64], 5000)
+  const to = (await see()).me!
+  expect(Math.hypot(to.at[0] - from.at[0], to.at[1] - from.at[1])).toBeGreaterThan(3)
+  await page.screenshot({ path: info.outputPath('ride.png') })
+  // And time can be taken back.
+  const u = await g.spot('undo')
+  await g.drag([u.x + u.w / 2, u.y + u.h / 2], [u.x + u.w / 2 + 1, u.y + u.h / 2], 1500)
+  expect((await see()).me!.time).toBeLessThan(to.time)
+  await g.tap('back')
+  await expect.poll(async () => (await see()).me === null).toBe(true)
+  await g.reaches('explore')
+  g.clean()
+})
+})

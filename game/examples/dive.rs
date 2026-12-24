@@ -47,16 +47,43 @@ fn main() {
         let t0 = std::time::Instant::now();
         let mut jobs = std::collections::VecDeque::new();
         // Until everything has arrived that was asked for.
-        for i in 0..400 {
+        let mut fetch = |x: &mut Explorer, c: &mut Canvas, r: &mut Renderer, least: usize| for i in 0..400 {
             x.pace = 0.0;
             let lg = x.lg;
             x.step(1.0 / 30.0, &Default::default());
             x.lg = lg;
-            c.tend(&mut x, &mut r, tier, tan, &mut |t| { next += 1; jobs.push_back((next, t)); next });
-            if jobs.is_empty() && i > 95 { break }
+            c.tend(x, r, tier, tan, &mut |t| { next += 1; jobs.push_back((next, t)); next });
+            if jobs.is_empty() && i > least { break }
             let list: Vec<_> = jobs.drain(..).collect();
             let done: Vec<_> = std::thread::scope(|s| { let hs: Vec<_> = list.iter().map(|(id, t)| s.spawn(move || (*id, work::run(t)))).collect(); hs.into_iter().map(|h| h.join().unwrap()).collect() });
-            for (id, mut d) in done { c.done(&mut x, &mut r, id, &mut d); }
+            for (id, mut d) in done { c.done(x, r, id, &mut d); }
+        };
+        fetch(&mut x, &mut c, &mut r, 95);
+        // Animals have been about for a while.
+        let live: f64 = std::env::var("LIVE").ok().and_then(|v| v.parse().ok()).unwrap_or(6.0);
+        for _ in 0..(live * 20.0) as usize { c.live(&x, 0.05) }
+        if let (Some(f), Some(h)) = (&c.beasts.fauna, &c.beasts.herd) { for (i, k) in f.kinds.iter().enumerate() { println!("  {} {} {:.2} kg, {} there", if k.lives() { ' ' } else { '×' }, k.title(), k.form.mass, h.beasts.iter().filter(|b| b.kind as usize == i).count()) } }
+        // Goes to see one of them: MEET is its way of life, the yaw says from which side.
+        if let Some(k) = std::env::var("MEET").ok().and_then(|v| v.parse::<u8>().ok()) && let (Some(h), Some(l), Some(t)) = (&c.beasts.herd, x.here.land.clone(), x.feet) {
+            let far = |b: &&inf_life::herd::Beast| (h.place(b.at) - t.dir).len();
+            if let Some(b) = h.beasts.iter().filter(|b| b.kind == k).min_by(|a, b| far(a).total_cmp(&far(b))) {
+                let q = &h.habits[k as usize].form;
+                let d = std::env::var("FAR").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0) * (2.2 * (q.shoulder() + q.neck) + 1.3 * (q.trunk + 0.5 * q.tail) + 0.4) * b.grown;
+                let [fw, up, rt] = h.axes(b);
+                let (s, co) = f[1].sin_cos();
+                let side = fw * co + rt * s;
+                let dir = (h.place(b.at) + side * (d / l.radius)).norm();
+                let look = side * -1.0;
+                let mut n = Feet { dir, fwd: (look - dir * look.dot(dir)).norm(), pitch: 0.0, ground: explore::level(&l, dir, 0.5) };
+                let eye = (x.lg.exp2().max(0.0)).max(1.62);
+                n.pitch = ((h.floor(b) + b.high + 0.75 * q.shoulder() * b.grown - n.ground - eye) / d).atan() + 0.02;
+                println!("  {:?} {:?} up {up:?}", b.mood, h.act(b));
+                x.feet = Some(n);
+                x.lg = x.lg.min(1.62f64.log10());
+                x.seed = None;
+                fetch(&mut x, &mut c, &mut r, 20);
+                x.seed = None;
+            }
         }
         let t1 = std::time::Instant::now();
         let sizes: std::collections::BTreeMap<u8, usize> = c.around().iter().fold(Default::default(), |mut m, t| { *m.entry(t.level).or_default() += 1; m });
@@ -68,6 +95,7 @@ fn main() {
         r.render_to(&Frame { layers: &layers, look, mirror: false }, &v);
         let px = r.gpu.read(&tex);
         let wild = c.wild.count();
+        println!("beasts {:?} sun {:.2}", c.beasts.count(), x.feet.map_or(0.0, |t| explore::beasts::sun_of(&x).dot(t.dir)));
         println!("wild {wild:?}, {} triangles, tile sizes {:?}", r.land.wild.drawn.get(), sizes);
         println!("{n:2} lg {:6.2} {} layers {list} {names:?} tiles {} ready {:?} compose {:?} draw {:?}", x.lg, x.stage().name(), r.land.count(), t1 - t0, k - t1, k.elapsed());
         let mut e = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(format!("{}/{n:02}.png", a[1])).unwrap()), w, h);

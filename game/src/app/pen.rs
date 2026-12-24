@@ -77,6 +77,17 @@ impl Pen<'_> {
         if p.clicked { self.play(Kind::Tick, 1.0, 1.0) }
         p
     }
+    /// A round button with a character on it.
+    pub fn sign(&mut self, id: u64, x: f32, y: f32, r: f32, s: &str, on: f32) -> Press {
+        let p = self.press(id, x - r, y - r, 2.0 * r, 2.0 * r);
+        let k = self.warm(id, &p);
+        let c = mix(IVORY, BRASS, on.max(k));
+        self.ui.disc(x, y, r, of(INK, 0.45 + 0.2 * k + 0.12 * on));
+        self.ui.ring(x, y, r * (1.0 - 0.05 * k), 1.1, of(c, 0.40 + 0.45 * on.max(k)));
+        self.text(x, y + r * 0.30, r * 0.86, s, Align::Center, of(c, 0.96));
+        if p.fresh { self.play(Kind::Tick, 1.0, 0.9) }
+        p
+    }
     /// A framed word.
     pub fn pill(&mut self, id: u64, x: f32, y: f32, w: f32, h: f32, s: &str, on: bool) -> bool {
         let p = self.press(id, x, y, w, h);

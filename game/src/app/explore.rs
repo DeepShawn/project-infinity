@@ -3,25 +3,28 @@
 //! The ruler at the right edge is the main instrument. It shows where one is between the largest
 //! and the smallest, and a thumb resting on it travels. Everything in the picture can be touched.
 
-use super::{Cx, Go, Reply, Screen, pen::*, play::{Origin, Play}, touch::*, work::Done};
+use super::{Cx, Go, Reply, Screen, beast::Pet, ride::Will, pen::*, play::{Origin, Play}, touch::*, work::Done};
 use crate::explore::{path::*, quest::{self, Core, LAWS}, sight::{self, Sight}, view::Canvas, *};
-use inf_audio::{Cmd, Kind, Tone};
+use inf_audio::{Cmd, Kind, Nature, Tone};
 use inf_core::{Codec, V3, hash, m, poem, save::{Kind as Kept, Save}};
+use inf_life::herd::Mood;
 use inf_renderer::{Align, Look};
 use inf_universe::{atom, galaxy::Form, planet::Climate, rules::Rules, system::{AU, Where}};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sheet { None, Laws, Places, World }
 pub struct Explore {
-    pub x: Explorer, c: Canvas, tan: [f64; 2], cores: Vec<Core>,
+    pub x: Explorer, pub(super) c: Canvas, pub(super) tan: [f64; 2], cores: Vec<Core>,
+    /// The animal somebody has touched.
+    pub(super) pet: Option<Pet>, /** What the hands want of the animal one is. */ pub(super) will: Will, /** What the place around sounds like, and when one listened last. */ around: Nature, ears: f32,
     /// Where the instrument is flying to by itself.
-    way: Option<Core>,
+    pub(super) way: Option<Core>,
     /// How far the ruler is pulled, and turning that goes on after the finger has left.
     pull: f32, spin: [f64; 2], stick: Option<(i64, [f32; 2])>,
-    stage: Stage, since: f32, open: f32, heard: bool, /** What is being told: words, seconds, and the stage they belong to. */ said: Vec<(String, f32, Option<Stage>)>, ping: Option<([f32; 2], f32)>, /** Where the golden stone and its name are. */ gem: [f32; 2],
+    stage: Stage, since: f32, open: f32, heard: bool, /** What is being told: words, seconds, and the stage they belong to. */ pub(super) said: Vec<(String, f32, Option<Stage>)>, ping: Option<([f32; 2], f32)>, /** Where the golden stone and its name are. */ gem: [f32; 2],
     sheet: Sheet, page: usize, clock: bool, photo: bool, flash: f32,
     /// Seconds since the atom swallowed a photon.
-    photon: Option<f32>, sing: f32, kept: f32, rules: Rules, loops: u32,
+    photon: Option<f32>, undone: bool, sing: f32, kept: f32, rules: Rules, loops: u32,
 }
 /// Lengths with names, as powers of ten of metres.
 const UNITS: [(f64, &str); 12] = [(23.976, "亿光年"), (19.976, "万光年"), (15.976, "光年"), (11.175, "天文单位"), (7.0, "万千米"), (3.0, "千米"), (0.0, "米"), (-3.0, "毫米"), (-6.0, "微米"), (-9.0, "纳米"), (-12.0, "皮米"), (-15.0, "飞米")];
@@ -38,14 +41,14 @@ impl Explore {
         let cores = quest::cores(x.home, x.own);
         let rules = x.own.unwrap_or(Rules::home());
         let stage = x.stage();
-        Explore { cores, rules, stage, loops: x.loops, x, c: Canvas::new(), tan: [0.3, 0.62], way: None, pull: 0.0, spin: [0.0; 2], stick: None, since: 0.0, open: 0.0, heard: false, said: vec![], ping: None, gem: [-1e3; 2], sheet: Sheet::None, page: 0, clock: false, photo: false, flash: 0.0, photon: None, sing: 0.0, kept: 0.0 }
+        Explore { cores, rules, stage, loops: x.loops, x, c: Canvas::new(), tan: [0.3, 0.62], way: None, pull: 0.0, spin: [0.0; 2], stick: None, since: 0.0, open: 0.0, heard: false, said: vec![], ping: None, gem: [-1e3; 2], sheet: Sheet::None, page: 0, clock: false, photo: false, flash: 0.0, photon: None, undone: false, will: Will::default(), sing: 0.0, kept: 0.0, pet: None, around: Nature::default(), ears: 0.0 }
     }
     /// Goes on where one was last, or starts outside the universe that belongs to the player.
     pub fn new(seed: u64, last: Option<Vec<u8>>) -> Explore {
         match last.and_then(|b| Address::from_bytes(&b).ok()) { Some(a) if a.sane() => Explore::of(Explorer::at(&a)), _ => Explore::of(Explorer::new(seed, None)) }
     }
     pub fn visit(a: &Address) -> Explore { let mut e = Explore::of(Explorer::at(a)); e.say("有人在这里停留过。"); e }
-    fn say(&mut self, s: &str) { if self.said.iter().all(|t| t.0 != s) { self.said.push((s.into(), 0.0, None)) } }
+    pub(super) fn say(&mut self, s: &str) { if self.said.iter().all(|t| t.0 != s) { self.said.push((s.into(), 0.0, None)) } }
     fn small(&self) -> f64 { self.tan[0].min(self.tan[1]) }
     fn keep(&mut self, cx: &mut Cx) { cx.host.save("explore", Some(&self.x.address().to_bytes())); self.kept = 0.0 }
 
@@ -56,7 +59,8 @@ impl Explore {
         let at = |p: [f32; 2]| [(p[0] - 0.5 * w) as f64 * px[0], (0.5 * h - p[1]) as f64 * px[1]];
         let mut s = Steer::default();
         let ground = self.x.feet.is_some() && self.x.lg > -0.35 && self.x.stoop() < 0.5;
-        let low = ground && self.x.lg < 2.5;
+        let riding = self.riding();
+        let low = ground && self.x.lg < 2.5 || riding;
         let tall = h > w;
         let g = cx.touch.gesture();
         let k = (if tall { 390.0 / w } else { 700.0 / w }).clamp(0.4, 1.6) as f64 * cx.profile.sense as f64;
@@ -96,6 +100,7 @@ impl Explore {
         let mut push = key(Key::E, Key::Q) + key(Key::Equal, Key::Minus);
         if low { if side != 0.0 || ahead != 0.0 { s.walk = [side, ahead] } } else if ground { s.pan[0] -= side * dt; s.pan[1] += ahead * dt; push += 0.0 } else { push += ahead; s.turn[0] += side * dt * 0.9 }
         s.push = (self.pull as f64 + push.clamp(-1.0, 1.0) * 0.75).clamp(-1.0, 1.0);
+        if riding { s.zoom += push.clamp(-1.0, 1.0) * 0.8 * dt; s.push = 0.0; if s.walk != [0.0; 2] && (side != 0.0 || ahead != 0.0) { let l = side.hypot(ahead); s.walk = s.walk.map(|v| v / l * 0.5) } }
         if cx.profile.gyro && let Some(v) = cx.touch.spin { let v = v.map(|v| v as f64 * dt); if low { s.look[0] += v[1]; s.look[1] += v[0] } else if !ground { s.turn[0] += v[1]; s.turn[1] += v[0]; s.twist -= v[2] } }
         if s.push != 0.0 || s.zoom != 0.0 || s.walk != [0.0; 2] { self.way = None }
         s
@@ -106,6 +111,10 @@ impl Explore {
         let slack = 30.0 * cx.u as f64 * 2.0 * self.tan[1] / cx.h as f64;
         let lg = self.x.lg;
         let mut to: Option<Path> = None;
+        if self.stage == Stage::Ground && let Some(f) = self.finger(at) && let Some(i) = self.c.beasts.touched(f, 0.7 * slack) {
+            self.pet = Pet::new(&self.c, i);
+            if self.pet.is_some() { self.x.goal = None; cx.play(Kind::Choose, 0.9, 1.1); self.ping = Some((px, 0.0)); return }
+        }
         match self.stage {
             Stage::Crystal => { self.x.goal = Some(Goal { lg: lg - 1.0, rot: None }); self.x.route.clear() }
             Stage::Atom => { if self.photon.is_none_or(|t| t > 2.2) { self.photon = Some(0.0); cx.play(Kind::Glass, 0.8, 1.0); let nm = self.x.here.grain.light(); self.say(&format!("它吞下一个 {nm:.0} 纳米的光子。")) } return }
@@ -133,6 +142,8 @@ impl Explore {
         } else if matches!(self.stage, Stage::Crystal | Stage::Core) || self.x.goal.is_some() { cx.play(Kind::Tick, 1.0, 0.8) }
         self.ping = Some((px, 0.0));
     }
+    /// Where a finger points, as seen by one who stands on the ground.
+    fn finger(&self, at: [f64; 2]) -> Option<V3> { self.x.feet?; let a = self.x.land_axes(); Some((a[0] * at[0] + a[1] * at[1] - a[2]).norm()) }
     fn on_crystal(&self, at: [f64; 2]) -> bool {
         let Some(s) = &self.x.seed else { return false };
         let a = self.x.land_axes();
@@ -420,6 +431,9 @@ impl Explore {
 
     // ---- sounds ----------------------------------------------------------------------------------------
     fn sounds(&mut self, cx: &mut Cx) {
+        for c in self.c.beasts.cries() { if let Some(v) = self.hear(&c) { cx.sound.push(Cmd::Call(v)) } }
+        self.ears -= cx.dt;
+        if self.ears <= 0.0 { self.ears = 0.7; let n = self.weather(); if n != self.around { self.around = n; cx.sound.push(Cmd::Nature(n)) } }
         let lg = self.x.lg;
         cx.sound.push(Cmd::Dive { at: (-lg * 0.5) as f32, gain: (self.x.vel.abs() * 0.16).min(0.7) as f32 });
         self.sing -= cx.dt;
@@ -443,6 +457,33 @@ impl Explore {
         }
         cx.sound.push(Cmd::Choir(v));
     }
+    /// What the air carries here: nothing where there is none, wind on open heights, leaves under
+    /// trees, surf near the water, and at night whatever sings in warm grass.
+    fn weather(&self) -> Nature {
+        let (Some(l), Some(t)) = (&self.x.here.land, &self.x.feet) else { return Nature::default() };
+        let air = (l.air.dense.min(2.0) / 1.2).min(1.0) * if self.x.pace == 0.0 { 0.0 } else { 1.0 };
+        let lg = self.x.lg;
+        if air < 0.02 || !(-1.5..=4.6).contains(&lg) { return Nature::default() }
+        let high = smooth(((lg - 1.0) / 2.4) as f32);
+        let near = 1.0 - smooth(((lg - 1.6) / 1.4) as f32);
+        let (e, n) = (t.dir.any_perp(), t.dir.any_perp().cross(t.dir));
+        let sun = beasts::sun_of(&self.x).dot(t.dir);
+        let (mut green, mut trees, mut waves) = (0.0f64, 0.0f64, 0.0f64);
+        let garden = l.climate == Climate::Garden;
+        if garden || l.has_sea() {
+            for i in 0..9 {
+                let (s, c) = m::sincos(i as f64 * 2.4);
+                let d = 26.0 * (i as f64).sqrt() * if i > 4 { 1.8 } else { 1.0 };
+                let q = (t.dir + (e * c + n * s) * (d / l.radius)).norm();
+                match inf_life::grove::soil(l, q, 4.0) { Some(q) => { green += q.green / 9.0; trees += q.trees / 9.0 } None if l.has_sea() && l.height(q, 4.0) < 0.5 => waves = waves.max(1.0 - 0.10 * i as f64), None => {} }
+            }
+        }
+        // Small singers beat their wings the faster the warmer it is: Dolbear counted them in 1897.
+        let warm = l.temp - 273.0;
+        let beat = ((4.0 * (warm * 1.8 + 32.0 - 50.0) + 40.0) / 60.0).clamp(0.0, 7.0);
+        let night = 1.0 - smooth(((sun + 0.10) / 0.22) as f32);
+        Nature { wind: air as f32 * (0.35 + 0.65 * high) * (1.0 - 0.45 * trees as f32), leaves: air as f32 * near * trees as f32, waves: near * waves as f32, grass: if garden && beat > 0.6 { near * (0.15 + 0.85 * night) * green as f32 } else { 0.0 }, beat: beat as f32 }
+    }
     fn music(&self) -> Cmd {
         let c = self.x.here.land.as_ref().map(|l| l.climate);
         let (root, scale, bright, gain) = match self.stage {
@@ -465,9 +506,18 @@ impl Screen for Explore {
     fn name(&self) -> &'static str { "explore" }
     fn peek(&self) -> String {
         let p = &self.x.here.path;
-        format!("{{\"ring\":{},\"lg\":{:.4},\"stage\":\"{}\",\"name\":\"{}\",\"flying\":{},\"solid\":{},\"feet\":{},\"loops\":{},\"crossed\":{},\"knot\":{},\"star\":{},\"body\":{},\"years\":{:.6}}}", self.x.ring(), self.x.lg, self.stage.name(), self.about().0, self.x.goal.is_some(), self.c.solid, self.x.feet.is_some(), self.x.loops, self.x.crossed, p.knot.is_some(), p.star.is_some(), p.body.is_some(), self.x.years)
+        format!("{{\"ring\":{},\"lg\":{:.4},\"stage\":\"{}\",\"name\":\"{}\",\"flying\":{},\"solid\":{},\"feet\":{},\"loops\":{},\"crossed\":{},\"knot\":{},\"star\":{},\"body\":{},\"years\":{:.6},{}}}", self.x.ring(), self.x.lg, self.stage.name(), self.about().0, self.x.goal.is_some(), self.c.solid, self.x.feet.is_some(), self.x.loops, self.x.crossed, p.knot.is_some(), p.star.is_some(), p.body.is_some(), self.x.years, self.about_beasts())
     }
     fn hide(&mut self, cx: &mut Cx) { self.keep(cx) }
+    fn probe(&mut self, cx: &mut Cx, what: &str) -> bool {
+        // `be:3` becomes the nearest animal with that way of life.
+        let Some(k) = what.strip_prefix("be:").and_then(|k| k.parse::<u8>().ok()) else { return false };
+        let (Some(h), Some(f)) = (&self.c.beasts.herd, &self.x.feet) else { return false };
+        let me = h.map(f.dir);
+        let Some(id) = h.beasts.iter().filter(|b| h.habits[b.kind as usize].role as u8 == k && b.grown > 0.8 && b.mood != Mood::Dead).min_by(|a, b| { let d = |p: [f64; 2]| (p[0] - me[0]).hypot(p[1] - me[1]); d(a.at).total_cmp(&d(b.at)) }).map(|b| b.id) else { return false };
+        self.become_it(cx, id);
+        true
+    }
     fn back(&mut self, _: &mut Cx, _: &Reply) { self.heard = false; self.c.lent() }
     fn done(&mut self, cx: &mut Cx, id: u64, d: &mut Done) -> bool { self.c.done(&mut self.x, cx.r, id, d) }
     fn event(&mut self, cx: &mut Cx, e: &Event) { if let Event::Text(Some(s)) = e && !s.trim().is_empty() { let seed = poem::seed_from_text(s.trim()) as u64; self.keep(cx); *self = Explore::born(seed) } }
@@ -482,8 +532,15 @@ impl Screen for Explore {
         let mut tap = None;
         let mut s = if self.sheet == Sheet::None { self.hands(cx, &mut tap) } else { Steer::default() };
         if self.open < 0.4 { s.push = 0.0 }
-        if let Some((at, px)) = tap { self.point(cx, at, px) }
+        if let Some((at, px)) = tap && !self.riding() { self.point(cx, at, px) }
+        self.drive(cx, &s);
         self.x.step(dt, &s);
+        // Animals live at the pace of their world, as far as a machine can follow.
+        self.c.live(&self.x, if self.will.back { -2.0 * dt } else { dt * self.x.pace.clamp(-4.0, 6.0) });
+        self.c.beasts.follow(&mut self.x, dt);
+        if self.c.beasts.ride.as_ref().is_some_and(|r| r.gone > 12.0) { self.leave_it(cx) }
+        if self.pet.is_some() && self.stage != Stage::Ground { self.pet = None }
+        self.grow(cx);
         if let Some(c) = self.way.clone() && self.x.goal.is_none() && self.x.route.is_empty() { if c.path.ring != self.x.ring() || self.x.lg > LW - 0.5 && c.path.knot.is_some() { let l = c.path.spot.is_some(); self.seek(c); self.x.landing = l } else { self.way = None } }
         // An atom that has swallowed light sways between two states and gives it back.
         if let Some(t) = &mut self.photon {
@@ -515,6 +572,7 @@ impl Screen for Explore {
         if self.x.vel.abs() > 1.2 && let Some(s) = self.said.first_mut() && s.2.is_none() && s.1 > 0.6 { s.1 += cx.dt * 6.0 }
         if self.open > 1.6 && cx.profile.once(0) { cx.keep(); self.say("双指张开，落进去。\n也可以按住右边的尺。"); self.say("金色的光是路标。轻点它，它会带你去。") }
         if self.stage == Stage::Ground && self.x.lg < 1.2 && self.x.seed.is_some() && self.since > 5.0 && cx.profile.once(1) { cx.keep(); self.say("左手行走，右手环视。\n脚边的晶体，是通往更小世界的路。") }
+        if self.stage == Stage::Ground && self.x.lg < 1.6 && self.since > 14.0 && self.said.is_empty() && self.c.beasts.seen.len() > 2 && cx.profile.once(20) { cx.keep(); self.say("站着不动，它们会慢慢不再怕你。\n轻点一只，看它是怎样变成这样的。") }
         self.kept += cx.dt;
         if self.kept > 20.0 { self.keep(cx) }
         self.sounds(cx);
@@ -527,6 +585,8 @@ impl Screen for Explore {
         let laws = |l: usize, cx: &Cx| quest::known(l, &|s| cx.profile.has(s).is_some());
         let time = laws(2, cx);
         let (title, facts) = self.about();
+        let riding = self.riding();
+        let (mut become_, mut leave) = (None, false);
         let sheet = self.sheet != Sheet::None;
         if !self.photo {
             let mut p = cx.pen();
@@ -536,13 +596,16 @@ impl Screen for Explore {
             let a = smooth((self.open - 0.3) / 0.8) * if sheet { 0.25 } else { 1.0 };
             p.ui.alpha = a;
             p.ui.grad(0.0, 0.0, w, 104.0 * u, 0.0, of(INK, 0.50), of(INK, 0.0));
-            p.spaced(0.5 * w, st + 24.0 * u, 10.5 * u, 0.5, self.stage.name(), Align::Center, of(BRASS, 0.9));
-            p.spaced(0.5 * w, st + 47.0 * u, 19.0 * u, 0.12, &title, Align::Center, of(IVORY, 1.0));
-            p.text(0.5 * w, st + 67.0 * u, 11.5 * u, &facts, Align::Center, of(IVORY, 0.68));
-            self.ruler(&mut p, next.as_ref());
+            let me = self.who();
+            let (over, head, under) = me.as_ref().map_or((self.stage.name(), &title, &facts), |m| ("你现在是", &m.0, &m.1));
+            p.spaced(0.5 * w, st + 24.0 * u, 10.5 * u, 0.5, over, Align::Center, of(BRASS, 0.9));
+            p.spaced(0.5 * w, st + 47.0 * u, 19.0 * u, 0.12, head, Align::Center, of(IVORY, 1.0));
+            p.text(0.5 * w, st + 67.0 * u, 11.5 * u, under, Align::Center, of(IVORY, 0.68));
+            if !riding { self.ruler(&mut p, next.as_ref()) }
             self.gem = [-1e3; 2];
-            if let Some(c) = &next && !sheet && let Some(g) = self.guide(&mut p, c) { go = g }
+            if let Some(c) = &next && !sheet && !riding && let Some(g) = self.guide(&mut p, c) { go = g }
             self.names(&mut p);
+            if !sheet { become_ = self.card(&mut p); leave = self.body(&mut p) }
             // ---- time ----
             let (cx0, cy0) = (sl + 32.0 * u, h - sb - 34.0 * u);
             let still = self.x.pace == 0.0;
@@ -563,7 +626,7 @@ impl Screen for Explore {
                 p.ui.alpha = a;
             }
             // ---- buttons ----
-            if p.orb(id("back"), sl + 30.0 * u, st + 32.0 * u, 18.0 * u, Icon::Back, 0.0).clicked || (!sheet && (p.touch.struck(Key::Escape) || p.touch.back)) { go = Go::Pop(Reply::Left) }
+            if p.orb(id("back"), sl + 30.0 * u, st + 32.0 * u, 18.0 * u, Icon::Back, 0.0).clicked || (!sheet && (p.touch.struck(Key::Escape) || p.touch.back)) { if riding { leave = true } else { go = Go::Pop(Reply::Left) } }
             if p.orb(id("menu"), w - sr - 30.0 * u, st + 32.0 * u, 18.0 * u, Icon::Rings, 0.0).clicked { self.sheet = Sheet::Laws }
             if p.orb(id("photo"), w - sr - 30.0 * u, st + 78.0 * u, 14.0 * u, Icon::Eye, 0.0).clicked { self.photo = true }
             if let Some((_, b)) = self.stick {
@@ -586,10 +649,12 @@ impl Screen for Explore {
             }
             p.ui.alpha = 1.0;
         }
+        if let Some(i) = become_ { self.become_it(cx, i) }
+        if leave { self.leave_it(cx) }
         if let Go::Push(q) = &go && q.name() == "chamber" && let Some(c) = &next { let v: Vec<String> = cx.profile.solved.iter().map(|s| s.id.clone()).collect(); self.keep(cx); go = self.enter(c.law, &v) }
         if sheet { let g = self.sheets(cx); if !matches!(g, Go::Stay) { go = g } }
         if self.flash > 0.0 { self.flash -= cx.dt * 2.2; let f = self.flash.max(0.0); let (w, h) = (cx.w, cx.h); cx.r.ui.rect(-2.0, -2.0, w + 4.0, h + 4.0, 0.0, of(IVORY, 0.8 * f * f)) }
-        if matches!(go, Go::Pop(_) | Go::Swap(_)) { self.keep(cx); cx.sound.push(Cmd::Choir(vec![])); cx.sound.push(Cmd::Dive { at: 0.0, gain: 0.0 }) }
+        if matches!(go, Go::Pop(_) | Go::Swap(_)) { self.keep(cx); cx.sound.push(Cmd::Choir(vec![])); cx.sound.push(Cmd::Dive { at: 0.0, gain: 0.0 }); cx.sound.push(Cmd::Nature(Nature::default())); self.around = Nature::default() }
         // ---- the picture ----
         let warm = smooth(self.open / 0.9);
         let calm = cx.profile.calm;
@@ -608,6 +673,9 @@ impl Screen for Explore {
         }
         let (layers, mut look) = self.c.layers(&self.x, cx.r, tier, tan, t);
         look.exposure *= warm;
+        // Time that runs backwards looks and sounds like it.
+        if self.will.back != self.undone { self.undone = self.will.back; cx.sound.push(Cmd::Back(if self.undone { 1.0 } else { 0.0 })) }
+        if self.will.back { (look.fringe, look.color) = (look.fringe + 0.7, look.color * 0.55) }
         if calm { (look.warp, look.fringe) = (0.0, 0.0) }
         look.time = t as f32;
         cx.show(&layers, Look { ..look }, false);

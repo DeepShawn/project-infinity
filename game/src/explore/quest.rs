@@ -22,7 +22,7 @@ pub fn cores(home: u64, own: Option<Rules>) -> Vec<Core> {
     let here = first(0);
     let place = Place::new(home, own, here.clone());
     let moon = match here.body { Some(Where::Planet(i)) if place.planet().is_some_and(|p| !p.moons.is_empty()) => Some(Where::Moon(i, 0)), b => b };
-    let ground = |p: &Path, n: u64| Path { spot: Place::new(home, own, Path { spot: None, ..p.clone() }).land.map(|l| l.spot(n)), ..p.clone() };
+    let ground = |p: &Path, n: u64| Path { spot: Place::new(home, own, Path { spot: None, ..p.clone() }).land.map(|l| arrive(&l, n)), ..p.clone() };
     let heart = Path { star: Some(HEART), body: Some(Where::Star(0)), spot: None, ..here.clone() };
     let hole = Place::new(home, own, heart.clone()).hole().unwrap_or(1e-2);
     vec![

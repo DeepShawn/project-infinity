@@ -21,19 +21,30 @@ pub struct WildView<'a> {
     /// Tiles whose grass is drawn, the mesh of one bunch, and how far it is seen.
     pub turf: &'a [TileId], /** Near and far. */ pub blade: [u64; 2], pub far: f32, /** Share of the bunches that is drawn. */ pub lush: f32,
     /** Direction and strength. */ pub wind: V3, pub storm: f32,
+    /// What moves about.
+    pub herd: Option<Herd<'a>>,
+    /// Whatever grows between the eye and this ball, relative to the eye, makes room for the view.
+    pub open: Option<(V3, f64)>,
 }
+/// Animals: every one has a row of bones, and `size[3]` of its item says which.
+#[derive(Clone, Copy, Debug)]
+pub struct Herd<'a> { pub items: &'a [Prop], pub sets: &'a [Set], /** Rows of [`ROW`] vectors: four for the hide, then two for each bone. */ pub bones: &'a [[f32; 4]], /** What casts shadows. This map is drawn for every picture. */ pub cast: Option<Cast<'a>> }
+/// Length of a row of bones.
+pub const ROW: usize = 76;
+/// Shadow maps of what stands still. One more is for what moves.
 pub const CASTS: usize = 2;
+const LAYERS: usize = CASTS + 1;
 static POINT: [VertexAttribute; 4] = vertex_attr_array![0 => Float16x4, 1 => Snorm8x4, 2 => Unorm8x4, 7 => Snorm8x4];
 static PROP: [VertexAttribute; 4] = vertex_attr_array![3 => Float32x3, 4 => Unorm8x4, 5 => Snorm16x4, 6 => Float16x4];
 
 struct Body { verts: Buffer, index: Buffer, n: u32 }
-struct Pipes { main: RenderPipeline, shadow: RenderPipeline, samples: u32 }
+struct Pipes { main: RenderPipeline, shadow: RenderPipeline, beast: RenderPipeline, prowl: RenderPipeline, samples: u32 }
 struct Maps { side: u32, layers: Vec<(TextureView, u64)>, all: TextureView }
 #[derive(Default)]
-pub struct Wild { module: Option<ShaderModule>, pipes: Option<Pipes>, bodies: HashMap<u64, Body>, turf: HashMap<(u64, TileId), (Buffer, u32)>, maps: Option<Maps>, /** Triangles of the last picture. */ pub drawn: Cell<u32> }
-struct Job { layer: usize, off: u32, items: u32, sets: Vec<Set> }
+pub struct Wild { module: Option<ShaderModule>, pipes: Option<Pipes>, bodies: HashMap<u64, Body>, turf: HashMap<(u64, TileId), (Buffer, u32)>, maps: Option<Maps>, bones: Option<(Texture, u32)>, /** Triangles of the last picture. */ pub drawn: Cell<u32> }
+struct Job { layer: usize, off: u32, items: u32, sets: Vec<Set>, /** Drawn once and kept, or drawn for this picture. */ moving: bool }
 #[derive(Default)]
-pub struct Ready { off: u32, items: u32, sets: Vec<Set>, jobs: Vec<Job>, turf: Vec<((u64, TileId), u32, u32, usize)>, blade: [u64; 2] }
+pub struct Ready { off: u32, items: u32, sets: Vec<Set>, jobs: Vec<Job>, turf: Vec<((u64, TileId), u32, u32, usize)>, blade: [u64; 2], herd: (u32, Vec<Set>) }
 
 /// From places relative to `origin` to a shadow map.
 pub fn matrix(at: V3, sun: V3, range: f64, origin: V3) -> [[f32; 4]; 4] {
@@ -66,6 +77,8 @@ impl Wild {
         self.pipes = Some(Pipes {
             main: Pipe { buffers: &b, format: Some(g.caps.hdr), samples, cover: true, depth: Some((true, CompareFunction::Less)), ..Pipe::new("wild", m, "vs", "fs") }.build(g, s),
             shadow: Pipe { buffers: &b, depth: Some((true, CompareFunction::Less)), ..Pipe::new("wild shadow", m, "vs_shadow", "fs_shadow") }.build(g, s),
+            beast: Pipe { buffers: &b, format: Some(g.caps.hdr), samples, cover: true, depth: Some((true, CompareFunction::Less)), ..Pipe::new("beasts", m, "vs_beast", "fs_beast") }.build(g, s),
+            prowl: Pipe { buffers: &b, depth: Some((true, CompareFunction::Less)), ..Pipe::new("beast shadow", m, "vs_beast_shadow", "fs_beast_shadow") }.build(g, s),
             samples,
         });
     }
@@ -74,8 +87,8 @@ impl Wild {
         if side == 0 { return }
         let fresh = self.maps.as_ref().is_none_or(|m| m.side != side);
         if fresh {
-            let t = g.texture_as("land shadows", (side, side, CASTS as u32), TextureDimension::D2, TextureFormat::Depth32Float, TextureUsages::RENDER_ATTACHMENT, Some(TextureViewDimension::D2Array));
-            let layers = (0..CASTS as u32).map(|i| (t.create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::D2), base_array_layer: i, array_layer_count: Some(1), ..Default::default() }), 0)).collect();
+            let t = g.texture_as("land shadows", (side, side, LAYERS as u32), TextureDimension::D2, TextureFormat::Depth32Float, TextureUsages::RENDER_ATTACHMENT, Some(TextureViewDimension::D2Array));
+            let layers = (0..LAYERS as u32).map(|i| (t.create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::D2), base_array_layer: i, array_layer_count: Some(1), ..Default::default() }), 0)).collect();
             self.maps = Some(Maps { side, layers, all: t.create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..Default::default() }) });
         }
         if fresh || s.caster != 2 { s.views.shadow = self.maps.as_ref().unwrap().all.clone(); s.caster = 2; s.rebind(g) }
@@ -92,8 +105,14 @@ impl Wild {
                 m.layers[i].1 = c.rev;
                 let sets = c.sets.iter().filter(|q| q.many > 0 && self.bodies.contains_key(&q.mesh)).copied().collect();
                 let off = uniform(s, Place::Cast(i));
-                r.jobs.push(Job { layer: i, off, items: if c.items.is_empty() { 0 } else { s.stream.push(c.items) }, sets });
+                r.jobs.push(Job { layer: i, off, items: if c.items.is_empty() { 0 } else { s.stream.push(c.items) }, sets, moving: false });
             }
+        }
+        if let Some(h) = v.herd.as_ref().filter(|h| !h.items.is_empty() && h.bones.len() >= ROW) {
+            self.pose(g, s, h.bones);
+            let known = |v: &[Set]| -> Vec<Set> { v.iter().filter(|q| q.many > 0 && self.has(q.mesh)).copied().collect() };
+            r.herd = (s.stream.push(h.items), known(h.sets));
+            if let Some(c) = h.cast.filter(|_| v.side > 0) { let off = uniform(s, Place::Cast(CASTS)); r.jobs.push(Job { layer: CASTS, off, items: if c.items.is_empty() { 0 } else { s.stream.push(c.items) }, sets: known(c.sets), moving: true }) }
         }
         for (id, near) in v.turf.iter().map(|t| (t, near(t))) {
             let Some(t) = self.turf.get(&(planet, *id)) else { continue };
@@ -101,6 +120,17 @@ impl Wild {
             if n > 0 { let off = uniform(s, Place::Tile(*id)); r.turf.push(((planet, *id), off, n, !near as usize)) }
         }
         r
+    }
+    /// Hands the bones of this picture to the graphics chip.
+    fn pose(&mut self, g: &Gpu, s: &mut Shared, bones: &[[f32; 4]]) {
+        let n = ((bones.len() / ROW) as u32).min(1024);
+        if self.bones.as_ref().is_none_or(|b| b.1 < n) {
+            let high = n.next_power_of_two().max(32);
+            let t = g.texture("bones", (ROW as u32, high, 1), TextureDimension::D2, TextureFormat::Rgba32Float, TextureUsages::COPY_DST);
+            s.set_bones(g, &t.create_view(&Default::default()));
+            self.bones = Some((t, high));
+        }
+        g.upload(&self.bones.as_ref().unwrap().0, (0, 0, 0), (ROW as u32, n, 1), 16, bytemuck::cast_slice(&bones[..n as usize * ROW]));
     }
     fn sets(&self, s: &Shared, p: &mut RenderPass, items: u32, sets: &[Set]) {
         for q in sets {
@@ -117,7 +147,7 @@ impl Wild {
         let (Some(m), Some(pp)) = (&self.maps, &self.pipes) else { return };
         for j in &r.jobs {
             let mut p = e.begin_render_pass(&RenderPassDescriptor { label: Some("land shadow"), color_attachments: &[], depth_stencil_attachment: Some(RenderPassDepthStencilAttachment { view: &m.layers[j.layer].0, depth_ops: Some(Operations { load: LoadOp::Clear(1.0), store: StoreOp::Store }), stencil_ops: None }), ..Default::default() });
-            p.set_pipeline(&pp.shadow);
+            p.set_pipeline(if j.moving { &pp.prowl } else { &pp.shadow });
             p.set_bind_group(0, &s.plain, &[j.off]);
             self.sets(s, &mut p, j.items, &j.sets);
         }
@@ -128,6 +158,7 @@ impl Wild {
         p.set_pipeline(&pp.main);
         p.set_bind_group(0, &s.main, &[r.off]);
         self.sets(s, p, r.items, &r.sets);
+        if !r.herd.1.is_empty() { p.set_pipeline(&pp.beast); self.sets(s, p, r.herd.0, &r.herd.1); p.set_pipeline(&pp.main) }
         for (i, key) in r.blade.iter().enumerate() {
             let Some(b) = self.bodies.get(key) else { return };
             p.set_vertex_buffer(0, b.verts.slice(..));
