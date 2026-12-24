@@ -127,7 +127,7 @@ struct Out { @location(0) color: vec4<f32> };
         c *= p.y;
     }
     // With several samples the edge of a leaf covers some of them, without them all or nothing.
-    if (cover < select(0.5, 0.06, u.base.w > 0.5) || i.look.x < 1.0 && j >= i.look.x) { discard; }
+    if (cover < select(0.5, 0.06, u.base.w > 0.5) || (i.look.x < 1.0 && j >= i.look.x)) { discard; }
     if (u.open.w > 0.0) {
         // What grows between the eye and the one it follows gives way.
         let along = dot(i.q, u.open.xyz) / dot(u.open.xyz, u.open.xyz);
@@ -254,6 +254,8 @@ fn pattern(kind: i32, p: vec3<f32>, own: f32, wide: f32) -> f32 {
     var fur = i.belly.w;
     // Hairs or scales, as long as they can be told apart; and folds of the skin.
     let fine = length(fwidth(i.rest));
+    // Changes from pixel to pixel may only be asked for before the paths part.
+    let quill = fwidth(i.col.x) * 26.0;
     let hairs = noise(i.rest * vec3(9.0, 26.0, 26.0));
     let hair = (hairs.x - 0.5) * sat(1.3 - fine * 22.0);
     if (part == 0 || part == 4) {
@@ -280,7 +282,7 @@ fn pattern(kind: i32, p: vec3<f32>, own: f32, wide: f32) -> f32 {
         // Quills run from the arm to the rim; bars run across them.
         let s = i.col.x * 26.0;
         let f = abs(fract(s) - 0.5) * 2.0;
-        let k = sat(1.2 - fwidth(s) * 1.6);
+        let k = sat(1.2 - quill * 1.6);
         c = mix(c, i.mark.rgb, 0.75 * smoothstep(0.62, 0.92, i.col.y + 0.10 * f) + 0.45 * smoothstep(0.75, 1.0, i.col.x));
         if (kind == 1) { c = mix(c, i.mark.rgb, 0.6 * smoothstep(0.35, 0.65, abs(fract(i.col.y * 3.0) - 0.5) * 2.0)); }
         c *= mix(1.0, 0.80 + 0.28 * f, k);

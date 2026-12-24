@@ -56,3 +56,42 @@ const ALL: [(&str, &[&str]); 8] = [
     }
     assert!(bad.is_empty(), "\n{}", bad.join("\n"));
 }
+
+/// Browsers read the language more strictly than the compiler we carry ourselves: `a || b && c`,
+/// `a & b == c` and `a << b + c` are errors there, and whatever is drawn with that shader is missing.
+#[test] fn mixed_operators_are_in_brackets() {
+    /// What stands wrongly next to what, on one level of brackets.
+    fn clash(ops: &[&str]) -> bool {
+        let any = |v: &[&str]| ops.iter().any(|o| v.contains(o));
+        let bits = ["&", "|", "^"].iter().filter(|b| ops.contains(b)).count();
+        any(&["&&"]) && any(&["||"]) || bits > 1 || bits == 1 && ops.iter().any(|o| !["&", "|", "^"].contains(o)) || any(&["<<", ">>"]) && any(&["+", "-", "*", "/", "%"])
+    }
+    fn wrong(src: &str) -> Vec<String> {
+        let (mut bad, mut line, mut level) = (vec![], String::new(), vec![vec![]]);
+        let code: String = src.lines().map(|l| l.split("//").next().unwrap_or("")).collect::<Vec<_>>().join(" ").replace(['(', ')', '[', ']', ',', ';', '{', '}'], " \0").to_string();
+        // Brackets are kept as words of their own.
+        let mut words = vec![];
+        for (part, c) in code.split('\0').zip(std::iter::once(' ').chain(src.lines().flat_map(|l| l.split("//").next().unwrap_or("").chars().collect::<Vec<_>>()).filter(|c| "()[],;{}".contains(*c)))) { words.push(c.to_string()); words.extend(part.split_whitespace().map(str::to_string)) }
+        for w in &words {
+            line.push_str(w);
+            line.push(' ');
+            match w.as_str() {
+                "(" | "[" => level.push(vec![]),
+                ")" | "]" | "," | ";" | "{" | "}" => {
+                    if clash(&level.last().unwrap().iter().map(|s: &String| s.as_str()).collect::<Vec<_>>()) { bad.push(line.chars().rev().take(90).collect::<Vec<_>>().into_iter().rev().collect()) }
+                    if w == ")" || w == "]" { if level.len() > 1 { level.pop(); } } else { level.last_mut().unwrap().clear() }
+                    if w == ";" || w == "{" || w == "}" { level = vec![vec![]]; line.clear() }
+                }
+                "&&" | "||" | "&" | "|" | "^" | "<<" | ">>" | "+" | "-" | "*" | "/" | "%" | "==" | "!=" | "<" | ">" | "<=" | ">=" => level.last_mut().unwrap().push(w.clone()),
+                // What is assigned starts anew.
+                "=" => level.last_mut().unwrap().clear(),
+                _ => {}
+            }
+        }
+        bad
+    }
+    // The check itself.
+    for (s, n) in [("if (a || b && c) { }", 1), ("if (a || (b && c)) { }", 0), ("x = f(a || b, c && d);", 0), ("let q = a & b == c;", 1), ("let q = (a & b) == c;", 0), ("let q = a << b + 1u;", 1), ("let q = a >> (b + 1u);", 0), ("let v = array<vec4<f32>, 3>(a * b, c);", 0)] { assert_eq!(wrong(s).len(), n, "{s}: {:?}", wrong(s)) }
+    let bad: Vec<String> = ALL.iter().flat_map(|(name, parts)| [COMMON].iter().chain(parts.iter()).flat_map(|p| wrong(p)).map(|w| format!("{name}: {w}")).collect::<Vec<_>>()).collect();
+    assert!(bad.is_empty(), "\n{}", bad.join("\n"));
+}

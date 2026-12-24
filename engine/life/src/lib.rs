@@ -7,6 +7,7 @@
 pub mod body;
 pub mod fauna;
 pub mod flora;
+pub mod folk;
 pub mod grove;
 pub mod herd;
 pub mod rock;

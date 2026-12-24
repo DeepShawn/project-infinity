@@ -3,8 +3,8 @@
 use crate::{bot::{Bot, Deed}, levels};
 use crate::explore::wild::{TURF, conditions};
 use inf_core::{Codec, DecodeError, Reader, V3, Writer, codec_struct, mesh::{Mesh, Prop}};
-use inf_life::{body, fauna::Fauna, flora::{Flora, LODS, NICHES}, grove::{self, Sprout}};
-use inf_universe::{planet::{Climate, Site, Tile, TileId, Vert}, rules::Rules, system::System, web::{self, Parcel, Web}};
+use inf_life::{body, fauna::Fauna, flora::{Flora, LODS, NICHES}, folk::{self, Atlas, Gifts, History, Sign}, grove::{self, Sprout}};
+use inf_universe::{planet::{Climate, Site, Tile, TileId, Vert}, rules::Rules, system::{Planet, System}, web::{self, Parcel, Web}};
 use std::cell::RefCell;
 
 /// Which piece of ground: a planet of a system, with the places that were levelled for buildings.
@@ -26,11 +26,13 @@ pub enum Task {
     Grove { at: Ground, id: (u8, u8, u32, u32), room: Vec<f32> },
     /// Lets the animals of a world evolve among plants of these heights, and shapes them for every distance.
     Fauna { at: Ground, plants: Vec<f32> },
+    /// Lets a people live through its whole history, with what somebody from outside has done to it. `map` is the width of a map of its lands, 0 for none.
+    Folk { at: Ground, signs: Vec<Sign>, map: u32 },
 }
 /// A kind of plant as it came out of its evolution.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Grown { pub title: String, pub high: f64, pub wide: f64, pub leaf: f64, pub wood: f64, /** Fitness of the best of every generation. */ pub fit: Vec<f32>, pub lods: Vec<Mesh> }
-pub enum Done { Web(Web), /** Ground, and the grass on it. */ Tiles(Vec<(Tile, Vec<Prop>)>), Chart(Vec<[u8; 4]>), Solve(Vec<Deed>), Flora(Grown), Grove(Vec<Sprout>), /** Animals, and the meshes of every kind from near to far. */ Fauna(Box<Fauna>, Vec<Mesh>), /** The task could not be done. */ Nothing }
+pub enum Done { Web(Web), /** Ground, and the grass on it. */ Tiles(Vec<(Tile, Vec<Prop>)>), Chart(Vec<[u8; 4]>), Solve(Vec<Deed>), Flora(Grown), Grove(Vec<Sprout>), /** Animals, and the meshes of every kind from near to far. */ Fauna(Box<Fauna>, Vec<Mesh>), Folk(Box<History>, Option<Atlas>), /** The task could not be done. */ Nothing }
 
 impl Codec for Task {
     fn enc(&self, w: &mut Writer) {
@@ -43,6 +45,7 @@ impl Codec for Task {
             Task::Flora { at, kind } => { w.u8(5); at.enc(w); kind.enc(w) }
             Task::Grove { at, id, room } => { w.u8(6); at.enc(w); id.enc(w); room.enc(w) }
             Task::Fauna { at, plants } => { w.u8(7); at.enc(w); plants.enc(w) }
+            Task::Folk { at, signs, map } => { w.u8(8); at.enc(w); signs.enc(w); map.enc(w) }
         }
     }
     fn dec(r: &mut Reader) -> Result<Self, DecodeError> {
@@ -55,6 +58,7 @@ impl Codec for Task {
             5 => Task::Flora { at: Codec::dec(r)?, kind: Codec::dec(r)? },
             6 => Task::Grove { at: Codec::dec(r)?, id: Codec::dec(r)?, room: Codec::dec(r)? },
             7 => Task::Fauna { at: Codec::dec(r)?, plants: Codec::dec(r)? },
+            8 => Task::Folk { at: Codec::dec(r)?, signs: Codec::dec(r)?, map: Codec::dec(r)? },
             _ => return Err(DecodeError::BadValue("任务")),
         })
     }
@@ -74,6 +78,7 @@ impl Codec for Done {
             Done::Flora(g) => { w.u8(5); g.title.enc(w); (g.high, g.wide, g.leaf, g.wood).enc(w); raw(w, &g.fit); meshes(w, &g.lods) }
             Done::Grove(v) => { w.u8(6); raw(w, v) }
             Done::Fauna(f, v) => { w.u8(7); f.enc(w); meshes(w, v) }
+            Done::Folk(h, a) => { w.u8(8); h.enc(w); a.enc(w) }
         }
     }
     fn dec(r: &mut Reader) -> Result<Self, DecodeError> {
@@ -85,14 +90,15 @@ impl Codec for Done {
             5 => { let title = Codec::dec(r)?; let (high, wide, leaf, wood) = Codec::dec(r)?; let fit = cooked(r)?; let lods = shapes(r)?; Done::Flora(Grown { title, high, wide, leaf, wood, fit, lods }) }
             6 => Done::Grove(cooked(r)?),
             7 => Done::Fauna(Box::new(Fauna::dec(r)?), shapes(r)?),
+            8 => Done::Folk(Box::new(History::dec(r)?), Codec::dec(r)?),
             _ => Done::Nothing,
         })
     }
 }
 thread_local! { static LAST: RefCell<Option<(u64, Rules, System)>> = const { RefCell::new(None) } }
-fn on_land<T>(g: &Ground, f: impl FnOnce(&inf_universe::planet::Land) -> T) -> Option<T> { on_world(g, |l, _, _| f(l)) }
+fn on_land<T>(g: &Ground, f: impl FnOnce(&inf_universe::planet::Land) -> T) -> Option<T> { on_world(g, |p, _, _| f(&p.land)) }
 /// The same, with the weight of things there and the strength of its sun.
-fn on_world<T>(g: &Ground, f: impl FnOnce(&inf_universe::planet::Land, f64, f64) -> T) -> Option<T> {
+fn on_world<T>(g: &Ground, f: impl FnOnce(&Planet, f64, f64) -> T) -> Option<T> {
     LAST.with(|l| {
         let mut l = l.borrow_mut();
         if !l.as_ref().is_some_and(|(s, r, _)| *s == g.system && *r == g.rules) { *l = Some((g.system, g.rules, System::new(g.system, &g.rules))) }
@@ -106,7 +112,7 @@ fn on_world<T>(g: &Ground, f: impl FnOnce(&inf_universe::planet::Land, f64, f64)
         let p = s.planets.get(g.planet as usize)?;
         let p = if g.moon == u16::MAX { p } else { p.moons.get(g.moon as usize)? };
         let (pull, light) = conditions(s, p, a, &g.rules);
-        Some(f(&p.land, pull, light))
+        Some(f(p, pull, light))
     })
 }
 /// Does the work. The result depends on nothing but the task.
@@ -116,9 +122,17 @@ pub fn run(t: &Task) -> Done {
         Task::Tiles { at, ids } => on_land(at, |l| ids.iter().map(|(face, level, x, y)| { let mut t = l.tile(TileId { face: (*face).min(5), level: (*level).min(24), x: *x, y: *y }); let g = grove::turf(l, &t, TURF); grove::roof(l, &mut t); (t, g) }).collect()).map_or(Done::Nothing, Done::Tiles),
         Task::Chart { at, width } => on_land(at, |l| l.chart((*width).clamp(16, 2048) as usize)).map_or(Done::Nothing, Done::Chart),
         Task::Globe { look, kind, width } => { use inf_physics::cosmos::BodyKind::*; let k = [Rock, Ocean, Ice, Gas].into_iter().find(|k| *k as u8 == *kind).unwrap_or(Rock); if k == Gas { Done::Nothing } else { Done::Chart(crate::sandbox::view::face(k, *look).chart((*width).clamp(16, 2048) as usize)) } }
-        Task::Flora { at, kind } => { let Some(n) = NICHES.get(*kind as usize) else { return Done::Nothing }; on_world(at, |l, g, light| { let s = Flora::kind(l, *n, g, light); Grown { title: s.title(), high: s.high, wide: s.wide, leaf: s.leaf, wood: s.wood, fit: s.line.fit.iter().map(|f| *f as f32).collect(), lods: (0..LODS).map(|k| s.mesh(k)).collect() } }).map_or(Done::Nothing, Done::Flora) }
+        Task::Flora { at, kind } => { let Some(n) = NICHES.get(*kind as usize) else { return Done::Nothing }; on_world(at, |p, g, light| { let l = &p.land; let s = Flora::kind(l, *n, g, light); Grown { title: s.title(), high: s.high, wide: s.wide, leaf: s.leaf, wood: s.wood, fit: s.line.fit.iter().map(|f| *f as f32).collect(), lods: (0..LODS).map(|k| s.mesh(k)).collect() } }).map_or(Done::Nothing, Done::Flora) }
         Task::Grove { at, id, room } => { let id = TileId { face: id.0.min(5), level: id.1.min(24), x: id.2, y: id.3 }; on_land(at, |l| if room.is_empty() { grove::under(l, id) } else if l.climate == Climate::Garden { grove::trees(l, id, room) } else { grove::marks(l, id) }).map_or(Done::Nothing, Done::Grove) }
-        Task::Fauna { at, plants } => on_world(at, |l, g, _| if l.climate == Climate::Garden { let f = Fauna::of(l, g, plants); let v = f.kinds.iter().flat_map(|k| { let b = k.frame(); (0..body::LODS).map(move |i| b.mesh(i)) }).collect(); Done::Fauna(Box::new(f), v) } else { Done::Nothing }).unwrap_or(Done::Nothing),
+        Task::Fauna { at, plants } => on_world(at, |p, g, _| if let l = &p.land && l.climate == Climate::Garden { let f = Fauna::of(l, g, plants); let v = f.kinds.iter().flat_map(|k| { let b = k.frame(); (0..body::LODS).map(move |i| b.mesh(i)) }).collect(); Done::Fauna(Box::new(f), v) } else { Done::Nothing }).unwrap_or(Done::Nothing),
+        Task::Folk { at, signs, map } => on_world(at, |p, g, _| {
+            let l = &p.land;
+            if l.climate != Climate::Garden { return Done::Nothing }
+            // The first of their towns lies near the place where one comes down.
+            let v = folk::places(l, Some(crate::explore::arrive(l, 3)));
+            let a = (*map > 0).then(|| Atlas::of(l, &v, (*map).clamp(64, 2048) as usize & !1));
+            Done::Folk(Box::new(History::of(l, v, &Gifts::of(l, g, p.moons.len()), &signs[..signs.len().min(64)])), a)
+        }).unwrap_or(Done::Nothing),
         Task::Solve { stage } => { let Some(s) = levels::STAGES.get(*stage as usize) else { return Done::Nothing }; let mut b = Bot::new(levels::build(s)); match (s.solve)(&mut b) { Ok(()) => Done::Solve(b.log), Err(_) => Done::Nothing } }
     }
 }
@@ -140,7 +154,7 @@ mod tests {
         let rules = Rules::home();
         let sys = (1..60).find(|s| System::new(*s, &rules).garden().is_some()).unwrap();
         let at = Ground { system: sys, rules, planet: System::new(sys, &rules).garden().unwrap() as u16, moon: u16::MAX, sites: vec![(V3::Y, 300.0, 10.0)] };
-        for t in [Task::Web { seed: 3, grid: 32, count: 2000 }, Task::Tiles { at: at.clone(), ids: vec![(2, 3, 1, 5)] }, Task::Chart { at: at.clone(), width: 32 }, Task::Flora { at: at.clone(), kind: 4 }, Task::Fauna { at: at.clone(), plants: vec![14.0; 7] }, Task::Grove { at, id: (1, 17, 9000, 70000), room: vec![] }, Task::Solve { stage: 7 }, Task::Globe { look: 9, kind: 2, width: 32 }] {
+        for t in [Task::Web { seed: 3, grid: 32, count: 2000 }, Task::Tiles { at: at.clone(), ids: vec![(2, 3, 1, 5)] }, Task::Chart { at: at.clone(), width: 32 }, Task::Flora { at: at.clone(), kind: 4 }, Task::Folk { at: at.clone(), signs: vec![Sign { year: 900.0, place: 3, kind: 0 }], map: 64 }, Task::Fauna { at: at.clone(), plants: vec![14.0; 7] }, Task::Grove { at, id: (1, 17, 9000, 70000), room: vec![] }, Task::Solve { stage: 7 }, Task::Globe { look: 9, kind: 2, width: 32 }] {
             assert_eq!(Task::from_bytes(&t.to_bytes()).as_ref(), Ok(&t));
             let a = run(&t).to_bytes();
             assert_eq!(run_bytes(&t.to_bytes()), a);

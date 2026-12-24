@@ -32,8 +32,22 @@ pub fn people(seed: u64) -> String {
     if r.chance(0.4) { s.push(ch(B, &mut r)) }
     s
 }
+/// Sounds of a language, and what its words end in. Every world has its own dozen of each.
+const OPEN: &str = "阿伊乌塔萨诺洛卡弥娜尔奥艾贝蒂菲格赫吉科莱穆尼帕奇鲁索图沃希亚耶扎陶苏凯琉希洁";
+const SHUT: &str = "兰维罗恩迦尼德玛瑟良图亚安比丹法贡汉金克林莫宁欧珀琴瑞斯汀文辛雅泽朗恒提娅隆";
+/// A name in the language of a world.
+pub fn word(tongue: u64, seed: u64) -> String {
+    let pick = |s: &str, salt: u64, r: &mut Rng| { let v: Vec<char> = s.chars().collect(); v[(inf_core::hash::seed(tongue ^ salt, r.below(11) as u64) % v.len() as u64) as usize] };
+    let mut r = Rng::new(seed ^ tongue.rotate_left(17) ^ 0x3a9);
+    let mut s = String::new();
+    s.push(pick(OPEN, 1, &mut r));
+    s.push(pick(SHUT, 2, &mut r));
+    // Some languages love long words.
+    if r.chance(0.15 + 0.35 * (tongue % 5) as f64 / 4.0) { s.push(pick(SHUT, 3, &mut r)) }
+    s
+}
 /// Every character this module can produce.
-pub fn alphabet() -> String { [HEAD, TAIL, GALAXY, NUM, LAND, FORM, "一二三四五六·星系阿伊乌塔萨诺洛卡弥娜尔奥兰维罗恩迦尼德玛瑟良图亚"].concat() }
+pub fn alphabet() -> String { [HEAD, TAIL, GALAXY, NUM, LAND, FORM, "一二三四五六·星系阿伊乌塔萨诺洛卡弥娜尔奥兰维罗恩迦尼德玛瑟良图亚", OPEN, SHUT].concat() }
 
 #[cfg(test)]
 mod tests {
@@ -43,7 +57,7 @@ mod tests {
         for i in 0..200 {
             let s = star(i);
             assert_eq!(s, star(i));
-            for n in [&s, &planet(&s, i as usize), &moon(&s, 2), &galaxy(i), &land(i), &people(i)] { assert!(n.chars().all(|c| a.contains(c)), "{n}") }
+            for n in [&s, &planet(&s, i as usize), &moon(&s, 2), &galaxy(i), &land(i), &people(i), &word(i, i * 7)] { assert!(n.chars().all(|c| a.contains(c)), "{n}") }
         }
     }
 }
