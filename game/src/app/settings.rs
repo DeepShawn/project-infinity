@@ -13,9 +13,12 @@ impl Screen for Settings {
         self.sure -= cx.dt;
         let mut q = cx.profile.clone();
         let old = q.clone();
-        let info = format!("{} · {} · {:.0} 毫秒 · {}×{}", cx.r.gpu.caps.backend, cx.r.gpu.caps.name, cx.gov.ms, cx.r.scene_size().0, cx.r.scene_size().1);
+        let mut card = cx.r.gpu.caps.name.clone();
+        let info = |card: &str| format!("{} · {card} · {:.0} 毫秒 · {}×{}", cx.r.gpu.caps.backend, cx.gov.ms, cx.r.scene_size().0, cx.r.scene_size().1);
+        let mut info = [info(&card), { if card.chars().count() > 24 { card = card.chars().take(23).chain(['…']).collect() } info(&card) }];
         let (tier, auto) = (cx.gov.tier, cx.gov.auto);
         let motion = cx.host.caps().motion;
+        let (lab, mut leave) = (cx.host.caps().lab, false);
         let mut wants = false;
         let mut wipe = false;
         let mut go = Go::Stay;
@@ -29,7 +32,7 @@ impl Screen for Settings {
             p.sphere(0.5 * w, 0.44 * h, w.max(h) * 0.46, 0.10, turn);
             p.spaced(0.5 * w, st + 38.0 * u, 20.0 * u, 0.5, "设置", Align::Center, of(IVORY, 1.0));
             let rows = 8.0;
-            let row = ((h - st - sb - 120.0 * u) / rows).clamp(40.0 * u, 66.0 * u);
+            let row = ((h - st - sb - if lab { 150.0 } else { 120.0 } * u) / rows).clamp(40.0 * u, 66.0 * u);
             let mut y = st + 92.0 * u;
             let label = |p: &mut Pen, y: f32, s: &str| { p.text(x, y + 5.0 * u, 14.5 * u, s, Align::Left, of(IVORY, 0.88)); };
             label(&mut p, y, "画质");
@@ -49,12 +52,15 @@ impl Screen for Settings {
                 if p.pill(id(k), x + bw - 68.0 * u, y - 15.0 * u, 68.0 * u, 30.0 * u, if *v { "开" } else { "关" }, *v) { *v = !*v; if k == "gyr" && *v { wants = true } }
                 y += row;
             }
-            p.text(0.5 * w, h - sb - 42.0 * u, 10.5 * u, &info, Align::Center, of(IVORY, 0.35));
+            if p.width(&info[0], 10.5 * u) > w - 24.0 * u { info.swap(0, 1) }
+            p.text(0.5 * w, h - sb - 42.0 * u, 10.5 * u, &info[0], Align::Center, of(IVORY, 0.35));
             let s = if self.sure > 0.0 { "再点一次，忘记一切进度" } else { "清除进度" };
+            if lab && p.word(id("lab"), 0.5 * w, h - sb - 66.0 * u, 14.0 * u, 0.25, "技术实验室", of(BRASS, 0.9)) { leave = true }
             if p.word(id("wipe"), 0.5 * w, h - sb - 16.0 * u, 12.0 * u, 0.1, s, of(if self.sure > 0.0 { RED } else { IVORY }, 0.55)) { if self.sure > 0.0 { wipe = true } else { self.sure = 4.0 } }
             if p.orb(id("back"), sl + 30.0 * u, st + 30.0 * u, 18.0 * u, Icon::Back, 0.0).clicked || p.touch.struck(Key::Escape) || p.touch.back { go = Go::Pop(Reply::Left) }
         }
         if wants { cx.host.want_motion() }
+        if leave { cx.host.lab() }
         if wipe { q = super::Profile { quality: q.quality, sound: q.sound, music: q.music, sense: q.sense, ..Default::default() }; cx.host.save("visit", None); self.sure = 0.0 }
         if q != old {
             if q.quality != old.quality { cx.gov.choose(q.quality); let k = cx.gov.quality(); cx.r.set_quality(k) }

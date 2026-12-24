@@ -26,6 +26,7 @@ extern "C" {
     #[wasm_bindgen(method)] fn imports(this: &Page);
     #[wasm_bindgen(method, js_name = wantMotion)] fn want_motion(this: &Page);
     #[wasm_bindgen(method)] fn fullscreen(this: &Page);
+    #[wasm_bindgen(method)] fn lab(this: &Page);
     #[wasm_bindgen(method)] fn submit(this: &Page, id: f64, task: Uint8Array) -> bool;
 }
 type Results = Rc<RefCell<VecDeque<(u64, Done)>>>;
@@ -80,7 +81,7 @@ impl Game {
         let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas)).map_err(|x| e(format!("{x}")))?;
         let gpu = Gpu::new(&instance, Some(surface), w, h).await.map_err(e)?;
         let on = |i: usize| caps.get(i).copied().unwrap_or(0.0);
-        let caps = Caps { mouse: on(0) > 0.0, phone: on(1) > 0.0, motion: on(2) > 0.0, threads: on(3) as usize, memory: on(4), platform };
+        let caps = Caps { mouse: on(0) > 0.0, phone: on(1) > 0.0, motion: on(2) > 0.0, threads: on(3) as usize, memory: on(4), lab: true, platform };
         let done = Results::default();
         let host = Browser { page, caps, done: done.clone(), here: Default::default() };
         Ok(Game { app: App::new(gpu, &font, Box::new(host)).map_err(e)?, done })
@@ -110,6 +111,7 @@ impl Game {
     pub fn done(&mut self, id: f64, data: &[u8]) { let d = Done::from_bytes(data).unwrap_or(Done::Nothing); self.done.borrow_mut().push_back((id as u64, d)) }
     pub fn open(&mut self, code: &str) -> bool { self.app.link(code) }
     pub fn resume(&mut self) { self.app.resume() }
+    pub fn home(&mut self) { self.app.home() }
     pub fn lost(&self) -> bool { self.app.r.gpu.lost() }
     pub fn screen(&self) -> String { self.app.screen().into() }
     pub fn spot(&self, name: &str) -> Option<Vec<f32>> { self.app.spot(name).map(|v| v.to_vec()) }
@@ -128,3 +130,22 @@ impl Game {
 /// What a worker does.
 #[wasm_bindgen]
 pub fn work(task: &[u8]) -> Vec<u8> { work::run_bytes(task) }
+
+// ---- the laboratory ----------------------------------------------------------------------------------
+
+/// Experiments, measurements and views, as JSON.
+#[wasm_bindgen(js_name = labIndex)]
+pub fn lab_index() -> String { inf_game::lab::index() }
+/// Runs one experiment and tells what came out, as JSON.
+#[wasm_bindgen(js_name = labRun)]
+pub fn lab_run(id: &str) -> Option<String> { inf_game::lab::run(id) }
+/// Work whose speed is measured by the page: it has the clock.
+#[wasm_bindgen]
+pub struct Measure { work: Box<dyn FnMut() -> f64>, scale: f64 }
+#[wasm_bindgen]
+impl Measure {
+    #[wasm_bindgen(constructor)]
+    pub fn new(id: &str) -> Result<Measure, JsValue> { inf_game::lab::BENCHES.iter().find(|b| b.id == id).map(|b| Measure { work: (b.make)(), scale: b.scale }).ok_or_else(|| JsValue::from_str("没有这项测量")) }
+    /// Does a piece of it and returns how much that was, in the unit of the measurement.
+    pub fn go(&mut self) -> f64 { (self.work)() / self.scale }
+}

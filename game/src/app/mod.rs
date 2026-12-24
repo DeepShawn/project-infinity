@@ -25,7 +25,7 @@ use work::{Done, Task};
 
 /// What a device can do besides drawing.
 #[derive(Clone, Debug, Default)]
-pub struct Caps { /** Whether there is a precise pointer. */ pub mouse: bool, pub phone: bool, pub motion: bool, pub threads: usize, /** Gigabytes, 0 if unknown. */ pub memory: f32, pub platform: String }
+pub struct Caps { /** Whether there is a precise pointer. */ pub mouse: bool, pub phone: bool, pub motion: bool, pub threads: usize, /** Gigabytes, 0 if unknown. */ pub memory: f32, /** Whether there is a laboratory page to go to. */ pub lab: bool, pub platform: String }
 
 /// Everything the game asks of the world outside.
 pub trait Host {
@@ -51,13 +51,15 @@ pub trait Host {
     /// Asks for permission to feel how the device is held.
     fn want_motion(&mut self) {}
     fn fullscreen(&mut self) {}
+    /// Leaves for the laboratory (see [`Caps::lab`]).
+    fn lab(&mut self) {}
     fn submit(&mut self, id: u64, t: Task);
     fn poll(&mut self) -> Option<(u64, Done)>;
 }
 
 pub enum Reply { Left, Solved }
 /// Where to go after this frame.
-pub enum Go { Stay, Push(Box<dyn Screen>), Swap(Box<dyn Screen>), Pop(Reply) }
+pub enum Go { Stay, Push(Box<dyn Screen>), Swap(Box<dyn Screen>), Pop(Reply), /** All the way back to the first screen. */ Home }
 pub trait Screen {
     fn name(&self) -> &'static str;
     fn frame(&mut self, cx: &mut Cx) -> Go;
@@ -194,6 +196,8 @@ impl App {
     pub fn resume(&mut self) { if let Some(p) = self.host.load("visit").and_then(|b| play::resume(&b)) { self.open(Box::new(p)) } }
     /// Opens something on top of what is shown.
     pub fn open(&mut self, s: Box<dyn Screen>) { self.next = Some(Go::Push(s)) }
+    /// Closes everything that is open.
+    pub fn home(&mut self) { self.next = Some(Go::Home) }
     fn each(&mut self, mut f: impl FnMut(&mut Box<dyn Screen>, &mut Cx)) {
         let mut stack = std::mem::take(&mut self.stack);
         if let Some(s) = stack.last_mut() { let mut cx = self.cx(0.0, false); f(s, &mut cx) }
@@ -241,6 +245,7 @@ impl App {
             match self.next.take() {
                 Some(Go::Push(s)) => self.stack.push(s),
                 Some(Go::Swap(s)) => { self.stack.pop(); self.stack.push(s) }
+                Some(Go::Home) => { self.stack.truncate(1); self.each(|s, cx| s.back(cx, &Reply::Left)) }
                 Some(Go::Pop(r)) => { if self.stack.len() > 1 { self.stack.pop(); } self.each(|s, cx| s.back(cx, &r)) }
                 _ => {}
             }

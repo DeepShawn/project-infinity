@@ -15,6 +15,8 @@ export class Store {
     await Promise.race([s.read().catch((e: unknown) => console.warn('没有可用的存储', e)), patience])
     return s
   }
+  /** One that forgets everything: the laboratory plays without touching the player's own game. */
+  static blank(): Store { return new Store() }
   private read(): Promise<void> {
     return new Promise((done, fail) => {
       const r = indexedDB.open(NAME, 1)

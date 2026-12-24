@@ -7,6 +7,7 @@ pub mod app;
 pub mod bot;
 pub mod chamber;
 pub mod explore;
+pub mod lab;
 pub mod sandbox;
 pub mod level;
 pub mod levels;

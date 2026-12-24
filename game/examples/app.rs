@@ -8,7 +8,7 @@ fn main() {
     let dpr: f32 = std::env::var("DPR").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
     let g = pollster::block_on(Gpu::headless((w * dpr) as u32, (h * dpr) as u32)).unwrap();
     let font = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../assets/fonts/infinity.otf")).unwrap();
-    let mut host = Quiet { caps: Caps { mouse: false, phone: true, motion: true, threads: 0, memory: 6.0, platform: "test".into() }, ..Default::default() };
+    let mut host = Quiet { caps: Caps { mouse: false, phone: true, motion: true, threads: 0, memory: 6.0, platform: "test".into(), ..Default::default() }, ..Default::default() };
     if let Ok(p) = std::env::var("PROFILE") { host.kept.insert("profile".into(), std::fs::read(p).unwrap()); }
     // A player who has already learnt every law.
     if std::env::var("ALL").is_ok() { let mut p = Profile::default(); for s in STAGES { p.solve(s.id, 600, 1); } p.told = !0; host.kept.insert("profile".into(), p.store()); }

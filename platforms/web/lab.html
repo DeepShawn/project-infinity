@@ -1,2 +1,60 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><title>PROJECT ∞ — 技术实验室</title><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><script type="module" src="/src/lab.ts"></script></body></html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>PROJECT ∞ — 技术实验室</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="《掌中无限》的引擎在你的设备上当场做二十五个实验：四维几何、引力、传送门、时间倒流、氢原子。">
+<meta name="theme-color" content="#05060a">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="./icons/icon-192.png" type="image/png">
+<link rel="stylesheet" href="/src/lab.css">
+</head>
+<body>
+<header class="top">
+  <a class="home" href="./">掌中无限</a>
+  <h1>技术实验室</h1>
+  <p>这里没有录像。下面的每一个实验，都由游戏所用的同一个引擎，在你的设备上当场算出来。</p>
+  <p>每个实验末尾有一枚指纹。换一台设备、换一个系统，它必须一位不差：时间倒流与宇宙分享，都建立在这一点上。</p>
+  <div class="dial">
+    <svg viewBox="-60 -60 120 120" aria-hidden="true"><circle r="52" class="rim"/><circle r="52" class="arc" id="arc" pathLength="1"/><ellipse rx="52" ry="17" class="orb"/><ellipse rx="52" ry="17" class="orb two"/></svg>
+    <p id="score" role="status">正在展开引擎</p>
+    <button id="again" hidden>再做一遍</button>
+  </div>
+</header>
+<nav id="ways" aria-label="目录"></nav>
+<main id="plates"></main>
+<section id="speed" class="wide">
+  <h2>速度</h2>
+  <p class="note">同样的活，看这台设备一秒能做多少。全部在一条后台线程上测得。</p>
+  <button id="measure">开始测量</button>
+  <dl class="sums" id="speeds"></dl>
+</section>
+<section id="film" class="wide">
+  <h2>画面</h2>
+  <p class="note">把真正的游戏放进来跑：四个场景、四档画质，数它每秒画了几张。结果受屏幕刷新率限制，也受温度影响。</p>
+  <div class="choose" id="choose"></div>
+  <button id="roll">开始放映</button>
+  <div class="scroll"><table id="pace"></table></div>
+  <h3>耐久</h3>
+  <p class="note">在四个场景间不停往返，看它会不会越跑越慢、越跑越占内存。</p>
+  <div class="row"><button data-minutes="2">两分钟</button><button data-minutes="10">十分钟</button><button data-minutes="30">半小时</button></div>
+  <figure class="long" hidden><canvas id="long"></canvas></figure>
+  <p id="wear" class="note" role="status"></p>
+</section>
+<section id="device" class="wide">
+  <h2>这台设备</h2>
+  <dl class="facts" id="facts"></dl>
+</section>
+<section id="report" class="wide">
+  <h2>报告</h2>
+  <p class="note">这个游戏没有服务器，没有人会替你记下这些。要是愿意让作者知道它在你的设备上表现如何，请把下面这段文字贴到<a href="https://github.com/DeepShawn/project-infinity/issues" rel="noopener noreferrer" target="_blank">仓库的 Issues</a>。</p>
+  <pre id="words"></pre>
+  <button id="copy">复制报告</button>
+</section>
+<div id="stage" hidden><div id="screen"></div><p id="caption" role="status"></p><button id="stop">停止</button></div>
+<noscript><p class="note">实验需要 JavaScript 与 WebAssembly。</p></noscript>
+<script type="module" src="/src/lab.ts"></script>
+</body>
+</html>

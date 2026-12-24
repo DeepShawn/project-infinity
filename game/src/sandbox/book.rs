@@ -204,7 +204,7 @@ mod tests {
         for _ in 0..7000 {
             let s = w.many.cur().now.step;
             let next = w.now().bodies.iter().filter(|b| b.kind == BodyKind::Fragment && !met.contains(&b.id)).min_by(|a, b| (a.pos.len() / a.vel.len()).total_cmp(&(b.pos.len() / b.vel.len()))).map(|b| (b.id, b.pos * (1.0 / s)));
-            if let Some((id, p)) = next && p.len() < 8.5 { met.push(id); finger(&mut w, 0, p * 0.68, V4::ZERO, 0) }
+            if let Some((id, p)) = next && p.len() < 8.5 { met.push(id); finger(&mut w, 0, p * 0.75, V4::ZERO, 0) }
             go(&mut w, 1);
             if over(&w).is_some() { break }
         }

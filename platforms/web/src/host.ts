@@ -109,6 +109,7 @@ export class Page {
     setTimeout(() => URL.revokeObjectURL(a.href), 30_000)
   }
   wantMotion(): void { void listen((v) => this.game?.tilt(...v), (v) => this.game?.spin(...v)) }
+  lab(): void { location.assign('./lab.html') }
   fullscreen(): void {
     const e = document.documentElement
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined)

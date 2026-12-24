@@ -1,0 +1,96 @@
+@font-face { font-family: Infinity; src: url("../../../assets/fonts/infinity.otf") format("opentype"); font-display: swap }
+:root { color-scheme: dark; --ivory: #ece4d2; --soft: rgb(236 228 210 / .66); --hair: rgb(236 228 210 / .15); --brass: #cfa866; --ink: #05060a }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent }
+html { background: radial-gradient(1100px 620px at 50% 0, #121826 0, rgb(5 6 10 / 0) 100%) no-repeat var(--ink); scroll-padding-top: 64px }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth } }
+body { margin: 0 auto; max-width: 1240px; padding: env(safe-area-inset-top) max(20px, env(safe-area-inset-right)) calc(48px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); color: var(--ivory); font: 400 15px/1.75 Infinity, "Songti SC", "Noto Serif CJK SC", "Noto Serif SC", STSong, serif }
+h1, h2, h3, h4, p, dl, dd, figure { margin: 0; font-weight: 400 }
+button { font: inherit; color: var(--brass); background: none; border: 0; border-bottom: 1px solid rgb(207 168 102 / .5); padding: 9px 4px; min-height: 44px; letter-spacing: .2em; cursor: pointer; transition: color .2s, border-color .2s }
+button:hover { color: var(--ivory); border-color: var(--ivory) }
+button:disabled { opacity: .35; cursor: default }
+a { color: var(--brass); text-decoration: none; border-bottom: 1px solid rgb(207 168 102 / .4) }
+:focus-visible { outline: 1px solid var(--brass); outline-offset: 4px }
+
+.top { text-align: center; padding: 26px 0 20px }
+.home { border: 0; letter-spacing: .4em; font-size: 13px; padding: 12px }
+h1 { font-size: clamp(26px, 6vw, 40px); letter-spacing: .42em; margin: 26px -.42em 18px 0; line-height: 1.3 }
+.top > p { max-width: 34em; margin: 0 auto 6px; color: var(--soft); text-wrap: pretty }
+.dial { display: grid; justify-items: center; margin-top: 22px }
+.dial svg { width: 124px; height: 124px; fill: none; stroke-linecap: round }
+.rim { stroke: var(--hair) }
+.arc { stroke: var(--brass); stroke-width: 1.6; stroke-dasharray: 1; stroke-dashoffset: 1; transform: rotate(-90deg); transition: stroke-dashoffset .3s }
+.orb { stroke: rgb(236 228 210 / .3); stroke-width: .7 }
+@media (prefers-reduced-motion: no-preference) { .busy .orb { animation: lean 7s linear infinite } .busy .two { animation-duration: 11s; animation-direction: reverse } }
+.two { transform: rotate(62deg) }
+@keyframes lean { to { transform: rotate(360deg) } }
+#score { margin-top: 10px; min-height: 1.75em; letter-spacing: .08em }
+
+nav { position: sticky; top: 0; z-index: 2; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin: 0 -20px; padding: 0 16px; background: linear-gradient(rgb(5 6 10 / .9) 60%, rgb(5 6 10 / 0)) }
+nav a { flex: none; border: 0; color: var(--soft); padding: 12px 10px 18px; letter-spacing: .12em; font-size: 14px }
+nav a:hover { color: var(--ivory) }
+@media (min-width: 720px) { nav { justify-content: center } }
+
+h2 { font-size: 21px; letter-spacing: .3em; padding: 44px 0 14px; display: flex; align-items: baseline; gap: 14px }
+h2::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, rgb(207 168 102 / .6), rgb(207 168 102 / 0)) }
+.plates { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 40px 44px; padding-top: 10px }
+.plate { display: flex; flex-direction: column; min-width: 0 }
+.plate header { display: flex; align-items: baseline; gap: 10px }
+.plate .no { color: var(--brass); font-size: 13px; letter-spacing: .1em; flex: none }
+.plate h3 { font-size: 18px; letter-spacing: .08em; flex: 1; line-height: 1.5 }
+.plate .ms { color: var(--soft); font-size: 12.5px; flex: none }
+.plate .about { color: var(--soft); font-size: 14px; line-height: 1.7; padding: 4px 0 12px; text-wrap: pretty }
+figure { position: relative; margin: 0 0 6px }
+figure canvas { display: block; width: 100%; height: 218px; touch-action: pan-y; cursor: crosshair }
+.space canvas { height: 280px }
+.long canvas { height: 240px }
+.tip { position: absolute; top: 0; left: 0; pointer-events: none; opacity: 0; transition: opacity .12s; background: rgb(8 10 16 / .94); border: 1px solid var(--hair); padding: 6px 10px; font-size: 12.5px; line-height: 1.6; max-width: 90% }
+.tip p { display: flex; align-items: center; gap: 7px; white-space: nowrap; color: var(--soft) }
+.tip b { font-weight: 400; color: var(--ivory) }
+.tip i, .keys i { width: 14px; height: 2px; flex: none }
+.keys { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 12.5px; color: var(--soft); list-style: none; margin: 0 0 8px; padding: 0 }
+.keys li { display: flex; align-items: center; gap: 7px }
+.keys i.dot { width: 7px; height: 7px; border-radius: 50% }
+.facts { font-size: 13.5px; line-height: 1.6; border-top: 1px solid var(--hair) }
+.facts div { display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 12fr); gap: 12px; border-bottom: 1px solid var(--hair); padding: 5px 0 }
+.facts dt { color: var(--soft) }
+.facts dd { overflow-wrap: anywhere }
+.plate footer { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: baseline; justify-content: space-between; margin-top: auto; padding-top: 9px; font-size: 13px }
+.plate code { font: inherit; letter-spacing: .06em; color: var(--brass) }
+.plate .state::before { content: "◇ "; color: var(--soft) }
+.plate[data-state=good] .state::before { content: "◆ "; color: var(--brass) }
+.plate[data-state=bad] .state { color: #ff9a84 }
+.plate[data-state=bad] .state::before { content: "▲ "; color: #ff7352 }
+.plate[data-state=wait] { opacity: .5 }
+.plate { transition: opacity .5s }
+details { font-size: 12.5px; color: var(--soft) }
+summary { cursor: pointer; padding: 8px 0; letter-spacing: .1em; width: max-content }
+.scroll { overflow: auto; max-height: 320px }
+table { border-collapse: collapse; font-size: 13px; line-height: 1.5; min-width: 100% }
+th, td { font-weight: 400; text-align: right; padding: 7px 0 7px 18px; border-bottom: 1px solid var(--hair); white-space: nowrap }
+th:first-child, td:first-child { text-align: left; padding-left: 0 }
+th { color: var(--soft) }
+
+.wide { max-width: 860px; margin: 0 auto }
+.note { color: var(--soft); font-size: 14px; padding-bottom: 10px; text-wrap: pretty }
+.wide h3 { font-size: 17px; letter-spacing: .2em; padding: 30px 0 6px }
+.sums { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: 0 28px; margin-top: 12px }
+.sums div { border-bottom: 1px solid var(--hair); padding: 12px 0 }
+.sums dt { color: var(--soft); font-size: 13px }
+.sums dd { font-size: 26px; line-height: 1.4 }
+.sums small { font-size: 12.5px; color: var(--soft); margin-left: 8px }
+.row, .choose { display: flex; flex-wrap: wrap; gap: 6px 22px }
+.choose { padding-bottom: 6px }
+.choose label { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; letter-spacing: .08em }
+.choose input { appearance: none; width: 13px; height: 13px; border: 1px solid var(--brass); transform: rotate(45deg) scale(.85); margin: 0 4px; cursor: pointer }
+.choose input:checked { background: var(--brass) }
+#pace td small { color: var(--soft); margin-left: 6px }
+pre { font: 12.5px/1.75 Infinity, "Songti SC", "Noto Serif CJK SC", serif; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--soft); border: 1px solid var(--hair); padding: 14px 16px; user-select: text; -webkit-user-select: text }
+
+#stage { position: fixed; inset: 0; z-index: 9; background: var(--ink) }
+#stage[hidden] { display: none }
+#screen, #screen iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none }
+#caption { position: absolute; left: 0; right: 0; bottom: calc(66px + env(safe-area-inset-bottom)); text-align: center; text-shadow: 0 0 8px #000, 0 0 2px #000; pointer-events: none; padding: 0 20px }
+#stop { position: absolute; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: rgb(5 6 10 / .6); padding: 8px 22px }
+.choose-one { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; letter-spacing: .08em; margin-bottom: 8px; width: max-content }
+.choose-one input { appearance: none; width: 13px; height: 13px; border: 1px solid var(--brass); transform: rotate(45deg) scale(.85); margin: 0 4px; cursor: pointer }
+.choose-one input:checked { background: var(--brass) }

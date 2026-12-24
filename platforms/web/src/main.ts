@@ -36,7 +36,7 @@ function safe(): [number, number, number, number] {
 }
 
 async function refresh(): Promise<void> {
-  if (!('serviceWorker' in navigator) || location.hostname === 'localhost' && !query.has('sw')) return
+  if (!('serviceWorker' in navigator) || query.has('lab') || location.hostname === 'localhost' && !query.has('sw')) return
   try {
     const reg = await navigator.serviceWorker.register('./sw.js')
     // A newer version is ready: start with it, before anything of the old one runs.
@@ -52,8 +52,8 @@ async function refresh(): Promise<void> {
 async function start(): Promise<void> {
   await refresh()
   const voice = new Sound()
-  const [module, font, store] = await Promise.all([compile(), fetch(fontUrl).then((r) => r.arrayBuffer()), Store.open()])
-  await init({ module_or_path: module })
+  const [module, font, store] = await Promise.all([compile(), fetch(fontUrl).then((r) => r.arrayBuffer()), query.has('lab') ? Store.blank() : Store.open()])
+  const { memory } = await init({ module_or_path: module })
   progress(0.95)
   const phone = matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0
   const caps = new Float32Array([+matchMedia('(any-pointer: fine)').matches, +phone, +motion.able(), navigator.hardwareConcurrency || 2, (navigator as { deviceMemory?: number }).deviceMemory ?? 0])
@@ -79,7 +79,7 @@ async function start(): Promise<void> {
   }
   page.game = game
   if (query.has('tier')) game.quality(Number(query.get('tier')))
-  Object.assign(window, { infinity: { game, page, voice, store, build: __BUILD__, frames: 0 } })
+  Object.assign(window, { infinity: { game, page, voice, store, build: __BUILD__, frames: 0, memory: () => memory.buffer.byteLength } })
   run(game, page, voice, view, graphics)
 }
 

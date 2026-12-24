@@ -19,6 +19,16 @@ pub const DIRECT: usize = 192;
 const THETA: f64 = 0.42;
 /// Fraction of the shortest dynamical time covered by one sub-step.
 const ETA: f64 = 0.06;
+/// Up to this many bodies move with great care (see [`Cosmos::advance`]). In larger crowds chance
+/// encounters matter more than the last digits.
+const FEW: usize = 64;
+/// Fourth order, symplectic, six forces a step: S. Blanes and P. C. Moan, "Practical symplectic
+/// partitioned Runge–Kutta and Runge–Kutta–Nyström methods" (2002). For the same number of forces
+/// it is hundreds of times more exact than a leapfrog.
+const KICK: [f64; 7] = { let (a, b, c) = (0.082_984_406_417_405_2, 0.396_309_801_498_368, -0.039_056_304_922_348_6); [a, b, c, 1.0 - 2.0 * (a + b + c), c, b, a] };
+const MOVE: [f64; 6] = { let (a, b) = (0.245_298_957_184_271, 0.604_872_665_711_08); let c = 0.5 - (a + b); [a, b, c, c, b, a] };
+/// The numbers of steps to choose from. Few of them, so that it seldom changes.
+fn rung(n: u32, most: u32) -> u32 { [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128].into_iter().find(|r| *r >= n).unwrap_or(most).min(most) }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BodyKind { Fragment, Rock, Ocean, Ice, Gas, Star, Neutron, Hole, Core }
@@ -302,6 +312,9 @@ impl Cosmos {
         }
         a
     }
+    /// The accelerations of all bodies as the simulation reckons them: pair by pair when they are
+    /// few, with a tree when they are many.
+    pub fn pulls(&mut self) -> Vec<V4> { self.accelerate(None, &mut Vec::new()); self.stale = true; self.acc.clone() }
     /// The longest step that `n` divisions can follow accurately.
     pub fn reach(&self, n: u32) -> f64 { n as f64 * ETA / self.pace.sqrt().max(1e-12) }
     /// The body whose pull at `p` is strongest.
@@ -484,24 +497,75 @@ impl Cosmos {
         let w2 = self.accelerate(jobs, &mut touch);
         self.stale = false;
         self.pace = w2.max(self.pace * m::exp(-0.02 * dt * self.pace.sqrt()));
-        let n = ((dt * self.pace.sqrt() / ETA).ceil() as u32).clamp(1, self.max_sub);
-        self.substeps = n;
-        let h = dt / n as f64;
+        let most = self.max_sub;
+        let need = |w2: f64| ((dt * w2.sqrt() / ETA).ceil() as u32).clamp(1, most);
+        let start: Vec<(V4, V4)> = self.bodies.iter().map(|b| (b.pos, b.vel)).collect();
         let before: Vec<V4> = self.bodies.iter().map(|b| b.pos).collect();
         let ids: Vec<u32> = self.bodies.iter().map(|b| b.id).collect();
-        for _ in 0..n {
-            for (b, a) in self.bodies.iter_mut().zip(&self.acc) { b.vel += *a * (h * 0.5) }
-            self.drift(h);
-            self.accelerate(jobs, &mut touch);
-            for (b, a) in self.bodies.iter_mut().zip(&self.acc) { b.vel += *a * (h * 0.5) }
-            if !touch.is_empty() && self.laws.collide != Collide::Pass && self.resolve(&touch) { self.accelerate(jobs, &mut touch); }
-        }
+        let mut n = need(self.pace);
+        if self.bodies.len() <= FEW {
+            // Steps that are longer on the way in than on the way out would slowly pump energy into
+            // every long orbit. So the number of steps depends on both ends of the way alike: if it
+            // turns out to have been too small for where the way led, it is walked again.
+            let steps = |w2: f64| rung(need(w2).div_ceil(6), most.div_ceil(6));
+            let (mut k, acc) = (steps(w2), self.acc.clone());
+            let (end, hit) = self.glide(dt, k, jobs, &mut touch);
+            if steps(end) > k && !hit {
+                for (b, s) in self.bodies.iter_mut().zip(&start) { (b.pos, b.vel) = *s }
+                self.acc = acc;
+                k = steps(end);
+                self.glide(dt, k, jobs, &mut touch);
+            }
+            self.pace = self.pace.max(end);
+            n = k * 6;
+        } else { self.march(dt, n, jobs, &mut touch); }
+        self.substeps = n;
         // Dust sees each attractor move in a straight line from where it was to where it is.
         let from: Vec<V4> = self.bodies.iter().map(|b| ids.iter().position(|i| *i == b.id).map_or(b.pos, |k| before[k])).collect();
-        self.move_dust(dt, n, &from);
+        self.move_dust(dt, need(self.pace), &from);
         self.tides();
         self.heat(dt);
         self.become_what_they_are();
+    }
+    fn kick(&mut self, h: f64) { for (b, a) in self.bodies.iter_mut().zip(&self.acc) { b.vel += *a * h } }
+    /// Goes on by `dt` in `n` equal steps of fourth order. Where bodies touch, the way is walked in
+    /// small steps instead, so that they meet where and when they should.
+    fn glide(&mut self, dt: f64, n: u32, jobs: Option<&Jobs>, touch: &mut Vec<(u32, u32)>) -> (f64, bool) {
+        let h = dt / n as f64;
+        let (mut w2, mut hit) = (0.0, false);
+        let mut start: Vec<(V4, V4)> = Vec::with_capacity(self.bodies.len());
+        'steps: for _ in 0..n {
+            start.clear();
+            start.extend(self.bodies.iter().map(|b| (b.pos, b.vel)));
+            let acc = self.acc.clone();
+            for i in 0..6 {
+                self.kick(KICK[i] * h);
+                self.drift(MOVE[i] * h);
+                w2 = self.accelerate(jobs, touch);
+                if touch.is_empty() || self.laws.collide == Collide::Pass { continue }
+                for (b, s) in self.bodies.iter_mut().zip(&start) { (b.pos, b.vel) = *s }
+                self.acc = acc;
+                let (w, met) = self.march(h, 8, jobs, touch);
+                (w2, hit) = (w, hit | met);
+                continue 'steps;
+            }
+            self.kick(KICK[6] * h);
+        }
+        (w2, hit)
+    }
+    /// Goes on by `dt` in `n` equal steps, kick, drift, kick. Returns how fast things turn at the
+    /// end, and whether anything collided.
+    fn march(&mut self, dt: f64, n: u32, jobs: Option<&Jobs>, touch: &mut Vec<(u32, u32)>) -> (f64, bool) {
+        let h = dt / n as f64;
+        let (mut w2, mut hit) = (0.0, false);
+        for _ in 0..n {
+            self.kick(h * 0.5);
+            self.drift(h);
+            w2 = self.accelerate(jobs, touch);
+            self.kick(h * 0.5);
+            if !touch.is_empty() && self.laws.collide != Collide::Pass && self.resolve(touch) { w2 = self.accelerate(jobs, touch); hit = true }
+        }
+        (w2, hit)
     }
     fn drift(&mut self, h: f64) {
         let grow = 1.0 + self.laws.expansion * h;
@@ -1179,6 +1243,34 @@ mod tests {
         for _ in 0..20_000 { c.advance(0.05, None) }
         assert!((c.energy() / e0 - 1.0).abs() < 1e-3, "{}", c.energy() / e0 - 1.0);
         assert!((c.momentum() - p0).len() < 1e-9 * p0.len().max(1.0));
+    }
+    #[test] fn a_long_ellipse_keeps_its_shape() {
+        // A comet, seen in coarse ticks: the steps have to become shorter near the sun and longer
+        // again without stealing or giving away energy.
+        for e in [0.6, 0.9] {
+            let (p, v) = orbit::state(1.0, e, 0.1, 0.0, 0.0, 0.0, G0);
+            let mut c = sun_and(p.ext(0.0), v.ext(0.0), 1e-12);
+            c.laws.softening = 0.0;
+            let energy = |c: &Cosmos| { let (r, u) = (c.bodies[1].pos - c.bodies[0].pos, c.bodies[1].vel - c.bodies[0].vel); 0.5 * u.len2() - G0 / r.len() };
+            let e0 = energy(&c);
+            for _ in 0..200 * 40 { c.advance(0.025, None) }
+            let q = energy(&c) / e0 - 1.0;
+            println!("e = {e}: {q}");
+            assert!(q.abs() < 1e-4, "e = {e}: {q}");
+        }
+    }
+    #[test] fn halving_the_steps_divides_the_error_by_sixteen_or_more() {
+        let off = |n: u32| {
+            let (p, v) = orbit::state(1.0, 0.3, 0.0, 0.0, 0.0, 0.0, G0);
+            let mut c = sun_and(p.ext(0.0), v.ext(0.0), 1e-12);
+            c.laws.softening = 0.0;
+            c.accelerate(None, &mut Vec::new());
+            c.glide(0.37, n, None, &mut Vec::new());
+            let (q, _) = orbit::state(1.0, 0.3, 0.0, 0.0, 0.0, 0.37 * m::TAU, G0);
+            ((c.bodies[1].pos - c.bodies[0].pos).xyz() - q).len()
+        };
+        let (a, b, c) = (off(6), off(12), off(24));
+        assert!(a > 15.0 * b && b > 15.0 * c && c < 1e-6, "{a} {b} {c}");
     }
     #[test] fn the_tree_agrees_with_direct_summation() {
         let mut c = cluster(1200, 3);
