@@ -12,6 +12,7 @@ members = [
   "game",
   "platforms/web/rust",
   "platforms/web/audio",
+  "platforms/native",
   # "engine/life",
   "engine/scripting",
 ]

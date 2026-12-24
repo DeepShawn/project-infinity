@@ -13,7 +13,7 @@ fn main() {
     r.deep.add_web(&r.gpu, 1, &w);
     let canvas = r.gpu.canvas();
     let view = canvas.create_view(&Default::default());
-    for (name, far, glass) in [("full", 3.12, true), ("mask", 4.0, true)] {
+    for (name, far, glass) in [("full", 3.12, true), ("mask", 4.0, true), ("layer", 5.4, true)] {
         let tan = [0.36, 0.36];
         let back = v3(0.45, 0.32, 0.86).norm();
         let right = V3::Y.cross(back).norm();

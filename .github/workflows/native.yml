@@ -1,0 +1,159 @@
+name: 原生平台
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+concurrency:
+  group: native-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  INFINITY_BUILD: "${{ github.run_number }}·${{ github.sha }}"
+  INFINITY_NUMBER: "${{ github.run_number }}"
+
+jobs:
+  computer:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows x64, on: windows-latest, file: infinity.exe, pack: windows-x64 }
+          - { name: macOS ARM64, on: macos-latest, file: infinity, pack: macos-arm64 }
+          - { name: Linux x64, on: ubuntu-latest, file: infinity, pack: linux-x64 }
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v5
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev libudev-dev pkg-config mesa-vulkan-drivers libegl1 libgles2 xvfb libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2
+      - uses: Swatinem/rust-cache@v2
+        with: { shared-key: "native-${{ matrix.pack }}" }
+      - name: 测试（Debug）
+        run: cargo test -p inf-native
+      - name: 构建（Debug）
+        run: cargo build -p inf-native && target/debug/infinity --version
+      - name: 构建（Release）
+        run: cargo build --release -p inf-native && ls -l target/release/infinity*
+      # A Windows program with a window of its own does not wait for the shell, hence PowerShell.
+      - name: 自检（Windows）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process target\release\infinity.exe -ArgumentList '--selftest','--out','proof' -Wait -PassThru -NoNewWindow
+          Get-Content proof\log.txt -Encoding utf8
+          if ($p.ExitCode) { exit 1 }
+          $p = Start-Process target\release\infinity.exe -ArgumentList '--window','12','--out','proof\window' -Wait -PassThru -NoNewWindow
+          Get-Content proof\window\log.txt -Encoding utf8
+          if ($p.ExitCode -or -not (Test-Path proof\window\window.png)) { exit 1 }
+      - name: 自检（macOS、Linux）
+        if: runner.os != 'Windows'
+        run: |
+          target/release/infinity --selftest --out proof
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1280x800x24" target/release/infinity --window 12 --out proof/window; else target/release/infinity --window 12 --out proof/window; fi
+          test -s proof/window/window.png
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "proof-${{ matrix.pack }}", path: proof, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        with: { name: "infinity-${{ matrix.pack }}", path: "target/release/${{ matrix.file }}", if-no-files-found: error }
+
+  android-engine:
+    name: Android 引擎（${{ matrix.abi }}）
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { abi: arm64-v8a, target: aarch64-linux-android }
+          - { abi: armeabi-v7a, target: armv7-linux-androideabi }
+          - { abi: x86_64, target: x86_64-linux-android }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with: { shared-key: "android-${{ matrix.abi }}" }
+      - run: rustup target add ${{ matrix.target }}
+      - run: yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865" >/dev/null
+      - run: tools/build-android.sh engine ${{ matrix.abi }}
+      - uses: actions/upload-artifact@v4
+        with: { name: "android-engine-${{ matrix.abi }}", path: platforms/android/app/src/main/jniLibs, if-no-files-found: error }
+
+  android:
+    name: Android APK 与 AAB
+    needs: android-engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { pattern: android-engine-*, path: platforms/android/app/src/main/jniLibs, merge-multiple: true }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" >/dev/null
+      - run: tools/build-android.sh debug
+      - name: 正式包（有密钥时签名）
+        env:
+          KEY: "${{ secrets.INFINITY_KEYSTORE_BASE64 }}"
+          INFINITY_KEYSTORE_PASSWORD: "${{ secrets.INFINITY_KEYSTORE_PASSWORD }}"
+          INFINITY_KEY_ALIAS: "${{ secrets.INFINITY_KEY_ALIAS }}"
+          INFINITY_KEY_PASSWORD: "${{ secrets.INFINITY_KEY_PASSWORD }}"
+        run: |
+          if [ -n "$KEY" ]; then echo "$KEY" | base64 -d > "$RUNNER_TEMP/release.keystore"; export INFINITY_KEYSTORE="$RUNNER_TEMP/release.keystore"
+          else echo "::notice::没有签名密钥：正式 APK 与 AAB 待签名（文件名带 unsigned）。可以直接安装的是 Debug APK。"; fi
+          tools/build-android.sh release
+          rm -f "$RUNNER_TEMP/release.keystore"
+      - uses: actions/upload-artifact@v4
+        with: { name: infinity-android, path: "platforms/android/app/build/outputs/**/*.a[pa][kb]", if-no-files-found: error }
+
+  android-run:
+    name: Android 模拟器运行
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { name: infinity-android, path: apk }
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: tools/test-android.sh "$(find apk -name '*x86_64-debug.apk')" proof
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: proof-android, path: proof, if-no-files-found: ignore }
+
+  ios:
+    name: iOS 模拟器与归档
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with: { shared-key: ios }
+      - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim && brew install --quiet xcodegen && xcodebuild -version
+      - run: xcodegen generate
+        working-directory: platforms/ios
+      - name: 模拟器版
+        working-directory: platforms/ios
+        run: |
+          set -o pipefail
+          xcodebuild build -project Infinity.xcodeproj -scheme Infinity -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath build/derived INFINITY_NUMBER=$INFINITY_NUMBER | grep -vE "^(    |export|cd |$)" | tail -40
+      - run: tools/test-ios.sh platforms/ios/build/derived/Build/Products/Debug-iphonesimulator/Infinity.app proof
+      - name: 真机归档（没有苹果证书时待签名）
+        working-directory: platforms/ios
+        run: |
+          set -o pipefail
+          xcodebuild archive -project Infinity.xcodeproj -scheme Infinity -configuration Release -destination 'generic/platform=iOS' -archivePath build/Infinity.xcarchive CODE_SIGNING_ALLOWED=NO INFINITY_NUMBER=$INFINITY_NUMBER | grep -vE "^(    |export|cd |$)" | tail -30
+          echo "::notice::iOS 归档待签名：没有苹果证书，不能安装到真机。"
+          cd build && zip -qr "infinity-ios-待签名.xcarchive.zip" Infinity.xcarchive && ls -l
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: proof-ios, path: proof, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        with: { name: infinity-ios-unsigned, path: "platforms/ios/build/*.zip", if-no-files-found: error }

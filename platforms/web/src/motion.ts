@@ -7,11 +7,12 @@ export const able = (): boolean => 'DeviceMotionEvent' in window && navigator.ma
 /** iOS reports the pull of gravity, everyone else what it feels like to resist it. */
 const APPLE = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 
-/** Turns the axes of the device into those of the screen, which rotates with the picture. */
+/** Turns the axes of the device into those of the screen, which rotates with the picture. At 90
+ *  degrees the device was turned to the left: its right side points up, its top to the left. */
 export function onScreen(x: number, y: number, z: number, angle: number): Three {
   const a = (angle * Math.PI) / 180
   const c = Math.round(Math.cos(a)), s = Math.round(Math.sin(a))
-  return [x * c + y * s, y * c - x * s, z]
+  return [x * c - y * s, y * c + x * s, z]
 }
 
 let listening = false

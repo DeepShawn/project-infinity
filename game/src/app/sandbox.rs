@@ -608,6 +608,7 @@ impl Screen for Sandbox {
         let c = self.w.now();
         format!("{{\"scene\":\"{}\",\"tick\":{},\"end\":{},\"years\":{:.6},\"bodies\":{},\"dust\":{},\"lines\":{},\"active\":{},\"twin\":{},\"lever\":{:.3},\"pick\":{},\"tool\":{},\"gate\":{},\"dim\":{},\"lg\":{:.3},\"hash\":\"{:016x}\",\"desk\":{},\"law\":{},\"over\":{}}}", SCENES[self.w.recipe.scene as usize].id, self.w.tick(), self.w.many.cur().end(), c.years, c.bodies.len(), c.dust.len(), self.w.many.lines.len(), self.w.many.active, self.w.twin.map_or(-1, |t| t as i64), self.w.lever, self.pick.map_or(-1, |t| t as i64), self.tool.map_or(-1, |t| t as i64), self.w.gate.is_some(), c.laws.dim, self.eye.lg, inf_spacetime::World::hash(c), self.desk.as_ref().map_or("null".into(), |d| d.peek()), self.w.mind().map_or("null".into(), |m| format!("{{\"name\":\"{}\",\"seconds\":{:.2},\"broken\":{}}}", realm::title(&m.law.program.source).0, m.time, m.machine.broken.is_some())), self.w.mind().and_then(|m| m.show.over.as_ref()).map_or("null", |o| if o.0 { "true" } else { "false" }))
     }
+    fn writing(&self) -> bool { self.desk.is_some() }
     fn hide(&mut self, cx: &mut Cx) { if self.desk.is_some() { self.shelve(cx) } self.keep(cx) }
     fn back(&mut self, _: &mut Cx, _: &Reply) { self.heard = false; self.art.lost() }
     fn done(&mut self, cx: &mut Cx, id: u64, d: &mut Done) -> bool { self.art.done(cx.r, id, d) }

@@ -1,0 +1,289 @@
+//! The window: brings what the system reports to the game, and calls it once per picture.
+
+use crate::{files::Files, host::{self, Local, Mail, Wishes, post}, os, voice::Voice};
+use inf_game::app::{App, Event, Key};
+use inf_renderer::{Gpu, wgpu::{Backends, Instance, InstanceDescriptor}};
+use std::{cell::RefCell, collections::HashSet, path::PathBuf, rc::Rc, sync::Arc, time::{Duration, Instant}};
+use winit::{
+    application::ApplicationHandler, dpi::LogicalSize, event::{ElementState, Ime, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent}, event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
+    keyboard::{KeyCode, ModifiersState, NamedKey, PhysicalKey}, window::{Fullscreen, Theme, Window, WindowId},
+};
+
+pub const FONT: &[u8] = include_bytes!("../../../assets/fonts/infinity.otf");
+const TITLE: &str = "掌中无限 · PROJECT ∞";
+/// A name, and what draws under it.
+pub type Kind = (&'static str, Backends);
+/// The kinds of graphics this system may have, the best one first. `INFINITY_GPU` names another.
+pub fn kinds() -> Vec<Kind> {
+    let all: &[Kind] = if cfg!(windows) { &[("dx12", Backends::DX12), ("vulkan", Backends::VULKAN), ("gl", Backends::GL)] } else if cfg!(target_vendor = "apple") { &[("metal", Backends::METAL)] } else { &[("vulkan", Backends::VULKAN), ("gl", Backends::GL)] };
+    let want = std::env::var("INFINITY_GPU").unwrap_or_default();
+    let v: Vec<Kind> = all.iter().filter(|k| k.0 == want).copied().collect();
+    if v.is_empty() { all.to_vec() } else { v }
+}
+
+/// Some drivers take the whole program down with them. So every attempt is written down before it
+/// is made and struck out when pictures come; what failed twice is not tried again.
+pub struct Trust { tried: Vec<(String, u8)>, version: &'static str }
+impl Trust {
+    pub fn read(b: Option<Vec<u8>>) -> Trust {
+        let version = env!("CARGO_PKG_VERSION");
+        let s = b.and_then(|b| String::from_utf8(b).ok()).unwrap_or_default();
+        let mut l = s.lines();
+        // Another version may do better.
+        let tried = if l.next() == Some(version) { l.filter_map(|l| l.split_once(' ')).filter_map(|(n, k)| Some((n.to_string(), k.parse().ok()?))).collect() } else { vec![] };
+        Trust { tried, version }
+    }
+    pub fn write(&self) -> Vec<u8> { let mut s = format!("{}\n", self.version); for (n, k) in &self.tried { s += &format!("{n} {k}\n") } s.into_bytes() }
+    pub fn failures(&self, name: &str) -> u8 { self.tried.iter().find(|t| t.0 == name).map_or(0, |t| t.1) }
+    pub fn note(&mut self, name: &str, failures: u8) { self.tried.retain(|t| t.0 != name); if failures > 0 { self.tried.push((name.into(), failures)) } }
+    /// The kinds in the order in which to try them; if nothing is left, everything gets a new chance.
+    pub fn order(&self, all: &[Kind]) -> Vec<Kind> { let v: Vec<Kind> = all.iter().filter(|k| self.failures(k.0) < 2).copied().collect(); if v.is_empty() { all.to_vec() } else { v } }
+}
+
+/// What to do besides playing, for tests.
+#[derive(Clone, Debug, Default)]
+pub struct Plan { /** Closes the window after so many seconds. */ pub stop: Option<f32>, /** Where to put a picture of the last moment. */ pub out: Option<PathBuf>, /** Something to open. */ pub open: Option<String> }
+
+pub struct Shell {
+    files: Rc<RefCell<Files>>, voice: Rc<RefCell<Voice>>, wishes: Rc<RefCell<Wishes>>, trust: Trust,
+    window: Option<Arc<Window>>, instance: Option<Instance>, app: Option<App>, kind: &'static str,
+    last: Option<Instant>, from: Instant, frames: u64, slow: f32, mouse: [f32; 2], buttons: u8, keys: HashSet<Key>, mods: ModifiersState,
+    awake: bool, /** The graphics device was lost: go on where the game was. */ again: bool, safe: [f32; 4], writes: bool, deaf: f32, plan: Plan, pub failed: Option<String>,
+}
+impl Shell {
+    pub fn new(dir: PathBuf, plan: Plan) -> Shell {
+        let files = Files::new(dir);
+        let trust = Trust::read(files.load("graphics"));
+        if let Some(t) = plan.open.clone() { post(Mail::Open(t)) }
+        Shell {
+            files: Rc::new(RefCell::new(files)), voice: Rc::default(), wishes: Rc::default(), trust, window: None, instance: None, app: None, kind: "", last: None, from: Instant::now(), frames: 0, slow: 0.0, mouse: [0.0; 2], buttons: 0,
+            keys: HashSet::new(), mods: ModifiersState::empty(), awake: false, again: false, safe: [0.0; 4], writes: false, deaf: 0.0, plan, failed: None,
+        }
+    }
+    /// The whole of the window in pixels. On iOS `inner_size` leaves out what lies under the notch.
+    fn size(w: &Window) -> (u32, u32) { let s = if cfg!(target_os = "ios") { w.outer_size() } else { w.inner_size() }; (s.width, s.height) }
+    fn covered(&self, w: &Window) -> [f32; 4] {
+        if !cfg!(target_os = "ios") { return self.safe }
+        let (Ok(a), Ok(b)) = (w.inner_position(), w.outer_position()) else { return self.safe };
+        let (i, o, k) = (w.inner_size(), w.outer_size(), w.scale_factor() as f32);
+        let (l, t) = ((a.x - b.x) as f32, (a.y - b.y) as f32);
+        [l, t, o.width as f32 - i.width as f32 - l, o.height as f32 - i.height as f32 - t].map(|v| (v / k).max(0.0))
+    }
+    fn fit(&mut self) {
+        let Some(w) = &self.window else { return };
+        let ((pw, ph), k) = (Self::size(w), w.scale_factor() as f32);
+        let safe = self.covered(w);
+        if pw > 0 && ph > 0 && let Some(a) = &mut self.app { a.resize(pw as f32 / k, ph as f32 / k, k, safe) }
+    }
+    /// Finds graphics that work, and starts the game on them.
+    fn build(&mut self, el: &ActiveEventLoop) {
+        let Some(window) = self.window.clone() else { return };
+        let (w, h) = Self::size(&window);
+        let mut why = String::new();
+        for (name, backends) in self.trust.order(&kinds()) {
+            let mut d = InstanceDescriptor::new_with_display_handle(Box::new(el.owned_display_handle()));
+            d.backends = backends;
+            let made = Instance::new(d);
+            self.trust.note(name, self.trust.failures(name) + 1);
+            { let f = &mut *self.files.borrow_mut(); f.save("graphics", Some(&self.trust.write())); f.flush() }
+            let gpu = made.create_surface(window.clone()).map_err(|e| e.to_string()).and_then(|s| pollster::block_on(Gpu::new(&made, Some(s), w, h)));
+            let host = Local::new(self.files.clone(), self.voice.clone(), self.wishes.clone());
+            match gpu.and_then(|g| App::new(g, FONT, Box::new(host))) {
+                Ok(mut a) => {
+                    if std::mem::take(&mut self.again) { a.resume() }
+                    (self.app, self.instance, self.kind, self.frames) = (Some(a), Some(made), name, 0);
+                    self.fit();
+                    return;
+                }
+                // An honest refusal is no crash.
+                Err(e) => { log::warn!("{name} 不能用：{e}"); why += &format!("{name}：{e}\n") }
+            }
+        }
+        log::error!("这台设备上没有可用的图形接口\n{why}");
+        self.failed = Some(why);
+        el.exit();
+    }
+    fn wake(&mut self, on: bool) {
+        if on == self.awake { return }
+        self.awake = on;
+        self.last = None;
+        let e = if on { Event::Show } else { Event::Hide };
+        if let Some(a) = &mut self.app { a.event(e) }
+        if on { self.voice.borrow_mut().wake() } else { self.release(); self.voice.borrow_mut().rest(); self.files.borrow().flush() }
+    }
+    /// Lets go of every key, because their release will be told to another window.
+    fn release(&mut self) { for key in std::mem::take(&mut self.keys) { if let Some(a) = &mut self.app { a.event(Event::Key { key, down: false }) } } }
+    fn letters(&mut self, t: &str) { if let Some(a) = &mut self.app { for c in t.chars() { a.event(Event::Char(if c == '\r' { '\n' } else { c })) } } }
+    fn key(&mut self, el: &ActiveEventLoop, e: winit::event::KeyEvent) {
+        let down = e.state == ElementState::Pressed;
+        let back = matches!(e.logical_key.as_ref(), winit::keyboard::Key::Named(NamedKey::BrowserBack | NamedKey::GoBack));
+        if back { if down && !e.repeat { self.back(el) } return }
+        let PhysicalKey::Code(code) = e.physical_key else { return };
+        let with = self.mods.control_key() || self.mods.super_key();
+        if down && !e.repeat && (code == KeyCode::F11 || code == KeyCode::Enter && self.mods.alt_key()) { self.wishes.borrow_mut().full ^= true; return }
+        if down && with {
+            if code == KeyCode::KeyV && let Some(t) = os::paste() { if self.app.as_ref().is_some_and(|a| a.writing()) { self.letters(&t.replace("\r\n", "\n")) } else { post(Mail::Open(t)) } }
+            return;
+        }
+        if let Some(key) = Key::named(&format!("{code:?}")) {
+            if down { self.keys.insert(key); } else { self.keys.remove(&key); }
+            if let Some(a) = &mut self.app { a.event(Event::Key { key, down }) }
+        }
+        if down && !self.mods.alt_key() && let Some(t) = &e.text { let t: String = t.chars().filter(|c| !c.is_control()).collect(); self.letters(&t) }
+    }
+    /// The way out of whatever is open, and in the end out of the game.
+    fn back(&mut self, el: &ActiveEventLoop) { match &mut self.app { Some(a) if a.screen() != "home" || a.writing() => a.event(Event::Back), _ => el.exit() } }
+    fn pointer(&mut self, e: Event) {
+        let Some(a) = &mut self.app else { return };
+        let up = matches!(e, Event::Up { .. });
+        a.event(e);
+        if up { a.react() }
+    }
+    fn draw(&mut self, el: &ActiveEventLoop) {
+        let Some(window) = self.window.clone() else { return };
+        let (w, h) = Self::size(&window);
+        // Nothing can be seen of a window without size.
+        self.wake(w > 0 && h > 0);
+        if !self.awake { return }
+        for m in host::mail() {
+            match m {
+                Mail::Game(Event::Back) => self.back(el),
+                Mail::Game(e) => if let Some(a) = &mut self.app { a.event(e) },
+                Mail::Open(t) => if let Some(a) = &mut self.app { let ok = host::code(&t).is_some_and(|c| a.link(c)); if !ok { log::info!("这不是一个世界的地址") } },
+                Mail::Safe(s) => { self.safe = s; self.fit() }
+            }
+        }
+        let now = Instant::now();
+        let dt = self.last.map_or(1.0 / 60.0, |l| (now - l).as_secs_f32());
+        self.last = Some(now);
+        let Some(a) = &mut self.app else { return };
+        a.frame(dt.min(0.3));
+        self.frames += 1;
+        self.slow = self.slow.max(if self.frames > 30 { dt } else { 0.0 });
+        if self.frames == 120 && self.trust.failures(self.kind) > 0 { self.trust.note(self.kind, 0); self.files.borrow_mut().save("graphics", Some(&self.trust.write())) }
+        let writes = a.writing() && !cfg!(any(target_os = "android", target_os = "ios"));
+        if writes != self.writes { self.writes = writes; window.set_ime_allowed(writes) }
+        if std::mem::take(&mut self.wishes.borrow_mut().full) { window.set_fullscreen(if window.fullscreen().is_some() { None } else { Some(Fullscreen::Borderless(None)) }) }
+        // The loudspeaker may come back, or another one.
+        self.deaf += dt;
+        if self.deaf > 2.0 { self.deaf = 0.0; if self.voice.borrow().lost() { self.voice.borrow_mut().wake() } }
+        if a.r.gpu.lost() { log::warn!("图形设备丢失，重新开始"); a.event(Event::Hide); self.app = None; self.instance = None; self.again = true; self.build(el); self.awake = false; self.wake(true) }
+        if self.plan.stop.is_some_and(|s| self.from.elapsed().as_secs_f32() > s) { self.finish(); el.exit() }
+    }
+    /// The end of a test: how it went, and a picture.
+    fn finish(&mut self) {
+        let Some(a) = &mut self.app else { return };
+        let s = self.from.elapsed().as_secs_f32();
+        log::info!("窗口：{} 帧，{:.1} 秒，平均每秒 {:.1} 帧，最长 {:.0} 毫秒，{} / {}，声音「{}」", self.frames, s, self.frames as f32 / s, self.slow * 1000.0, a.r.gpu.caps.backend, a.r.gpu.caps.name, self.voice.borrow().name);
+        if let Some(dir) = self.plan.out.take() {
+            let t = a.picture();
+            let px = a.r.gpu.read(&t);
+            let p = dir.join("window.png");
+            match host::png(t.width(), t.height(), &px).map_err(|e| e.to_string()).and_then(|d| std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&p, d)).map_err(|e| e.to_string())) { Ok(()) => log::info!("写入 {}", p.display()), Err(e) => log::warn!("没有写成 {}：{e}", p.display()) }
+        }
+    }
+}
+fn icon() -> Option<winit::window::Icon> {
+    let mut r = png::Decoder::new(std::io::Cursor::new(&include_bytes!("../../../assets/icon/icon-128.png")[..])).read_info().ok()?;
+    let mut px = vec![0; r.output_buffer_size()?];
+    let i = r.next_frame(&mut px).ok()?;
+    winit::window::Icon::from_rgba(px, i.width, i.height).ok()
+}
+
+impl ApplicationHandler for Shell {
+    /// There is something to draw into: at the start, and on phones whenever the game comes back.
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        if self.window.is_none() {
+            let mut a = Window::default_attributes().with_title(TITLE).with_theme(Some(Theme::Dark));
+            if cfg!(not(any(target_os = "android", target_os = "ios"))) { a = a.with_inner_size(LogicalSize::new(1200.0, 760.0)).with_min_inner_size(LogicalSize::new(320.0, 320.0)).with_window_icon(icon()) }
+            #[cfg(target_os = "ios")]
+            { use winit::platform::ios::{ScreenEdge, WindowAttributesExtIOS}; a = a.with_prefers_status_bar_hidden(true).with_prefers_home_indicator_hidden(true).with_preferred_screen_edges_deferring_system_gestures(ScreenEdge::ALL) }
+            match el.create_window(a) { Ok(w) => self.window = Some(Arc::new(w)), Err(e) => { self.failed = Some(e.to_string()); el.exit(); return } }
+        }
+        let window = self.window.clone().expect("a window");
+        let (w, h) = Self::size(&window);
+        if let (Some(a), Some(i)) = (&mut self.app, &self.instance) && a.r.gpu.surface.is_none() && let Err(e) = i.create_surface(window.clone()).map_err(|e| e.to_string()).and_then(|s| a.r.gpu.attach(s, w, h)) {
+            log::warn!("旧的图形设备不能用于新的窗口：{e}");
+            self.app = None;
+            self.again = true;
+        }
+        if self.app.is_none() { self.build(el) }
+        self.fit();
+        self.wake(true);
+        el.set_control_flow(ControlFlow::Poll);
+        window.request_redraw();
+    }
+    fn suspended(&mut self, el: &ActiveEventLoop) {
+        self.wake(false);
+        // Android destroys the window after this.
+        if cfg!(target_os = "android") && let Some(a) = &mut self.app { a.r.gpu.detach() }
+        el.set_control_flow(ControlFlow::Wait);
+    }
+    fn exiting(&mut self, _: &ActiveEventLoop) { self.wake(false); self.files.borrow().flush() }
+    fn memory_warning(&mut self, _: &ActiveEventLoop) { log::warn!("系统内存不足"); if let Some(a) = &mut self.app { a.gov.choose(0); a.gov.auto = true; let q = a.gov.quality(); a.r.set_quality(q) } }
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        if self.failed.is_some() { return }
+        if self.awake { if let Some(w) = &self.window { w.request_redraw() } } else if self.window.is_some() && cfg!(not(any(target_os = "android", target_os = "ios"))) { el.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(200))); if let Some(w) = &self.window { w.request_redraw() } }
+    }
+    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
+        let k = self.window.as_ref().map_or(1.0, |w| w.scale_factor()) as f32;
+        let at = |p: winit::dpi::PhysicalPosition<f64>| [p.x as f32 / k, p.y as f32 / k];
+        match e {
+            WindowEvent::RedrawRequested => { if self.awake { el.set_control_flow(ControlFlow::Poll) } self.draw(el) }
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => self.fit(),
+            WindowEvent::CloseRequested | WindowEvent::Destroyed => el.exit(),
+            WindowEvent::Focused(false) => self.release(),
+            WindowEvent::Occluded(hidden) if cfg!(target_os = "ios") => self.wake(!hidden),
+            WindowEvent::DroppedFile(p) => { #[cfg(any(windows, target_os = "macos", target_os = "linux"))] os::read(&p); #[cfg(any(target_os = "android", target_os = "ios"))] let _ = p; }
+            WindowEvent::ModifiersChanged(m) => self.mods = m.state(),
+            WindowEvent::KeyboardInput { event, is_synthetic, .. } => if !(is_synthetic && event.state == ElementState::Pressed) { self.key(el, event) },
+            WindowEvent::Ime(Ime::Commit(t)) => self.letters(&t),
+            WindowEvent::CursorMoved { position, .. } => { self.mouse = at(position); let [x, y] = self.mouse; self.pointer(Event::Move { id: -1, x, y }) }
+            WindowEvent::MouseInput { state, button, .. } => {
+                let [x, y] = self.mouse;
+                let b = match button { MouseButton::Left => 0, MouseButton::Middle => 1, MouseButton::Right => 2, MouseButton::Back => { if state == ElementState::Pressed { self.pointer(Event::Back) } return } _ => return };
+                // Buttons pressed on top of another one belong to the same touch, as in browsers.
+                if state == ElementState::Pressed { if self.buttons == 0 { self.pointer(Event::Down { id: -1, x, y, mouse: true, button: b }) } self.buttons |= 1 << b } else { self.buttons &= !(1 << b); if self.buttons == 0 { self.pointer(Event::Up { id: -1, x, y }) } }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let by = match delta { MouseScrollDelta::LineDelta(x, y) => [-x * 100.0, -y * 100.0], MouseScrollDelta::PixelDelta(p) => at(p).map(|v| -v) };
+                let ([x, y], pinch) = (self.mouse, self.mods.control_key());
+                self.pointer(Event::Wheel { x, y, by, pinch })
+            }
+            WindowEvent::PinchGesture { delta, .. } => { let [x, y] = self.mouse; self.pointer(Event::Wheel { x, y, by: [0.0, -100.0 * delta as f32], pinch: true }) }
+            WindowEvent::Touch(t) => {
+                let ([x, y], id) = (at(t.location), (t.id & i64::MAX as u64) as i64);
+                self.pointer(match t.phase { TouchPhase::Started => Event::Down { id, x, y, mouse: false, button: 0 }, TouchPhase::Moved => Event::Move { id, x, y }, TouchPhase::Ended => Event::Up { id, x, y }, TouchPhase::Cancelled => Event::Cancel { id } })
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Runs the game until it is closed. Returns what went wrong, if anything did.
+pub fn run(el: EventLoop<()>, dir: PathBuf, plan: Plan) -> Result<(), String> {
+    let mut s = Shell::new(dir, plan);
+    el.run_app(&mut s).map_err(|e| e.to_string())?;
+    s.files.borrow().flush();
+    match s.failed { Some(e) => Err(e), None => Ok(()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn graphics_that_crashed_twice_are_left_alone() {
+        let all: Vec<Kind> = vec![("dx12", Backends::DX12), ("vulkan", Backends::VULKAN)];
+        let mut t = Trust::read(None);
+        for n in 1..=2 { assert_eq!(t.order(&all)[0].0, "dx12"); t.note("dx12", n); t = Trust::read(Some(t.write())) }
+        assert_eq!(t.order(&all).iter().map(|k| k.0).collect::<Vec<_>>(), ["vulkan"]);
+        t.note("vulkan", 1);
+        t.note("vulkan", 0);
+        assert_eq!((t.failures("vulkan"), t.failures("dx12")), (0, 2));
+        t.note("vulkan", 2);
+        assert_eq!(t.order(&all).len(), 2);
+        assert_eq!(Trust::read(Some(b"0.0.0\ndx12 2\n".to_vec())).failures("dx12"), 0);
+    }
+    #[test] fn keys_have_the_names_that_browsers_give_them() {
+        for (c, k) in [(KeyCode::KeyW, Key::W), (KeyCode::Digit7, Key::Digit(7)), (KeyCode::ArrowLeft, Key::Left), (KeyCode::NumpadEnter, Key::Enter), (KeyCode::ShiftRight, Key::Shift), (KeyCode::Space, Key::Space), (KeyCode::Escape, Key::Escape), (KeyCode::Backspace, Key::Backspace), (KeyCode::NumpadSubtract, Key::Minus)] { assert_eq!(Key::named(&format!("{c:?}")), Some(k)) }
+    }
+}

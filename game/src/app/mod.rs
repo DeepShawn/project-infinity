@@ -3,6 +3,7 @@
 //! A platform shell creates an [`App`], hands it [`Event`]s, and calls [`App::frame`] once per
 //! picture. Everything it has to provide is in [`Host`].
 
+pub mod ask;
 pub mod atlas;
 pub mod explore;
 pub mod home;
@@ -43,9 +44,15 @@ pub trait Host {
     fn link(&self, code: &str) -> String { code.into() }
     /// Asks for a line of text, or for a `long` one; the answer comes as [`Event::Text`].
     fn ask(&mut self, _title: &str, _text: &str, _long: bool) {}
+    /// A question that this system cannot put by itself; the game does it then.
+    fn asked(&mut self) -> Option<ask::Question> { None }
+    /// Text that another program has copied.
+    fn paste(&mut self) -> Option<String> { None }
     fn export(&mut self, _name: &str, _data: &[u8]) -> bool { false }
-    /// Keeps the picture of the frame that has just been drawn.
+    /// Keeps the picture of the frame that has just been drawn, if this system can look at its own
+    /// window. Otherwise the game hands over the picture itself.
     fn photo(&mut self, _name: &str) -> bool { false }
+    fn picture(&mut self, _name: &str, _w: u32, _h: u32, _rgba: Vec<u8>) {}
     /// Lets the player choose a file, which comes as [`Event::File`].
     fn import(&mut self) {}
     /// Asks for permission to feel how the device is held.
@@ -71,6 +78,8 @@ pub trait Screen {
     fn done(&mut self, _cx: &mut Cx, _id: u64, _d: &mut Done) -> bool { false }
     /// The game may be gone after this: keep what matters.
     fn hide(&mut self, _cx: &mut Cx) {}
+    /// Whether someone is writing, and a keyboard should offer all it can.
+    fn writing(&self) -> bool { false }
     /// Another screen that lay on top has closed.
     fn back(&mut self, _cx: &mut Cx, _r: &Reply) {}
 }
@@ -79,7 +88,7 @@ pub trait Screen {
 pub struct Cx<'a> {
     pub r: &'a mut Renderer, pub touch: &'a mut Touch, pub sound: &'a mut Vec<Cmd>, pub host: &'a mut dyn Host, pub profile: &'a mut Profile,
     pub dt: f32, pub time: f64, pub w: f32, pub h: f32, pub safe: [f32; 4], pub u: f32, /** 0 clear … 1 covered, between screens. */ pub veil: f32, pub gov: &'a mut Governor,
-    draw: bool, out: Option<&'a wgpu::TextureView>, next_task: &'a mut u64, dirty: &'a mut bool, shown: bool,
+    draw: bool, out: Option<&'a wgpu::TextureView>, next_task: &'a mut u64, dirty: &'a mut bool, shown: bool, ask: Option<ask::Ask>, film: Option<String>,
 }
 impl Cx<'_> {
     pub fn pen(&mut self) -> Pen<'_> { Pen { ui: &mut self.r.ui, gpu: &self.r.gpu, glyphs: &mut self.r.text, touch: self.touch, sound: self.sound, dt: self.dt, time: self.time, w: self.w, h: self.h, safe: self.safe, u: self.u } }
@@ -87,13 +96,20 @@ impl Cx<'_> {
     pub fn submit(&mut self, t: Task) -> u64 { *self.next_task += 1; self.host.submit(*self.next_task, t); *self.next_task }
     /// Remember the profile soon.
     pub fn keep(&mut self) { *self.dirty = true }
+    /// Keeps the next picture that is shown.
+    pub fn photo(&mut self, name: String) { self.film = Some(name) }
     /// Draws the frame: a world, and the interface on top.
     pub fn show(&mut self, layers: &[Layer], look: Look, mirror: bool) {
         self.shown = true;
+        if let Some(mut a) = self.ask.take() { a.draw(&mut self.pen()); self.ask = Some(a) }
         if !self.draw { return }
         if self.veil > 0.0 { let (w, h) = (self.w, self.h); self.r.ui.alpha = 1.0; self.r.ui.rect(-2.0, -2.0, w + 4.0, h + 4.0, 0.0, of(INK, self.veil)) }
         let f = Frame { layers, look, mirror };
         match self.out { Some(v) => self.r.render_to(&f, v), None => { self.r.render(&f); } }
+        if let Some(n) = self.film.take() && !self.host.photo(&n) {
+            #[cfg(not(target_arch = "wasm32"))]
+            { let t = self.r.gpu.canvas(); self.r.render_to(&f, &t.create_view(&Default::default())); let px = self.r.gpu.read(&t); self.host.picture(&n, t.width(), t.height(), px) }
+        }
     }
 }
 
@@ -149,6 +165,7 @@ pub struct App {
     time: f64, size: [f32; 3], safe: [f32; 4], pub gov: Governor, task: u64, dirty: bool, kept: f32, answers: Vec<Event>, started: bool, hidden: bool,
     /// Draws into this instead of the window.
     pub out: Option<wgpu::TextureView>,
+    ask: Option<ask::Ask>,
 }
 impl App {
     pub fn new(gpu: Gpu, font: &[u8], host: Box<dyn Host>) -> Result<App, String> {
@@ -159,7 +176,7 @@ impl App {
         r.text.fallback = Some(Box::new(|c, px| Some(dotted(c, px))));
         let (w, h) = (r.gpu.config.width as f32, r.gpu.config.height as f32);
         let home = home::Home::new(profile.seed);
-        Ok(App { r, host, touch: Touch::default(), profile, sound: vec![], stack: vec![Box::new(home)], next: None, veil: 1.0, time: 0.0, size: [w, h, 1.0], safe: [0.0; 4], gov, task: 0, dirty: false, kept: 0.0, answers: vec![], started: false, hidden: false, out: None })
+        Ok(App { r, host, touch: Touch::default(), profile, sound: vec![], stack: vec![Box::new(home)], next: None, veil: 1.0, time: 0.0, size: [w, h, 1.0], safe: [0.0; 4], gov, task: 0, dirty: false, kept: 0.0, answers: vec![], started: false, hidden: false, out: None, ask: None })
     }
     /// The window changed: size in points, pixels per point, and what is covered at its edges.
     pub fn resize(&mut self, w: f32, h: f32, dpr: f32, safe: [f32; 4]) {
@@ -192,6 +209,8 @@ impl App {
             _ => false,
         }
     }
+    /// Whether someone is writing.
+    pub fn writing(&self) -> bool { self.ask.is_some() || self.stack.last().is_some_and(|s| s.writing()) }
     /// Goes on where the system interrupted the game.
     pub fn resume(&mut self) { if let Some(p) = self.host.load("visit").and_then(|b| play::resume(&b)) { self.open(Box::new(p)) } }
     /// Opens something on top of what is shown.
@@ -206,7 +225,7 @@ impl App {
     fn cx(&mut self, dt: f32, draw: bool) -> Cx<'_> {
         let [w, h, _] = self.size;
         let u = (w.min(h) / 390.0).clamp(0.82, 1.45);
-        Cx { r: &mut self.r, touch: &mut self.touch, sound: &mut self.sound, host: self.host.as_mut(), profile: &mut self.profile, dt, time: self.time, w, h, safe: self.safe, u, veil: self.veil, gov: &mut self.gov, draw, out: self.out.as_ref(), next_task: &mut self.task, dirty: &mut self.dirty, shown: false }
+        Cx { r: &mut self.r, touch: &mut self.touch, sound: &mut self.sound, host: self.host.as_mut(), profile: &mut self.profile, dt, time: self.time, w, h, safe: self.safe, u, veil: self.veil, gov: &mut self.gov, draw, out: self.out.as_ref(), next_task: &mut self.task, dirty: &mut self.dirty, shown: false, ask: None, film: None }
     }
     /// Reacts to touches right away, without drawing: some things a browser allows only while it
     /// is handling a touch.
@@ -252,18 +271,27 @@ impl App {
             self.gov.reset();
             self.dirty = true;
         }
+        if self.ask.is_none() { self.ask = self.host.asked().map(|q| ask::Ask::new(q, true)) }
+        if let Some(a) = &mut self.ask { a.listen(&mut self.touch) }
         let mut stack = std::mem::take(&mut self.stack);
         let answers = std::mem::take(&mut self.answers);
         let mut done = vec![];
         for _ in 0..4 { let Some(d) = self.host.poll() else { break }; done.push(d) }
         let busy = self.next.is_some();
+        let ask = self.ask.take();
         let mut cx = self.cx(dt, draw);
+        cx.ask = ask;
         for (id, mut d) in done { for s in stack.iter_mut().rev() { if s.done(&mut cx, id, &mut d) { break } } }
         let s = stack.last_mut().expect("there is always a screen");
         for e in &answers { s.event(&mut cx, e) }
         let go = s.frame(&mut cx);
         if !cx.shown { cx.show(&[], Look::default(), false) }
+        self.ask = cx.ask.take();
         self.stack = stack;
+        if let Some(a) = &mut self.ask {
+            if std::mem::take(&mut a.wants_paste) && let Some(t) = self.host.paste() { a.write(&t) }
+            if let Some(t) = a.answer() { self.ask = None; self.answers.push(Event::Text(t)) }
+        }
         if !busy && !matches!(go, Go::Stay) { self.next = Some(go) }
         self.touch.end();
         let cmds = std::mem::take(&mut self.sound);

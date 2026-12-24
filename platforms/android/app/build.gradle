@@ -1,0 +1,34 @@
+plugins { id 'com.android.application' }
+
+// One version for all platforms: the one of the Rust workspace.
+def version = (new File(rootDir, '../../Cargo.toml').text =~ /(?m)^version = "(\d+)\.(\d+)\.(\d+)"/)[0]
+// The number of a CI run makes every build newer than the last.
+def number = version[1].toInteger() * 100_000_000 + version[2].toInteger() * 1_000_000 + (System.getenv('INFINITY_NUMBER') ?: '1').toInteger()
+// The key for releases never comes near this repository: CI takes it from its secrets.
+def key = System.getenv('INFINITY_KEYSTORE')
+
+android {
+    namespace 'io.github.deepshawn.infinity'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'io.github.deepshawn.infinity'
+        minSdk 26
+        targetSdk 36
+        versionCode number
+        versionName "${version[1]}.${version[2]}.${version[3]}"
+    }
+    signingConfigs {
+        if (key) release { storeFile file(key); storePassword System.getenv('INFINITY_KEYSTORE_PASSWORD'); keyAlias System.getenv('INFINITY_KEY_ALIAS'); keyPassword System.getenv('INFINITY_KEY_PASSWORD') }
+    }
+    buildTypes {
+        debug { applicationIdSuffix '.debug'; versionNameSuffix '-debug' }
+        release { minifyEnabled false; if (key) signingConfig signingConfigs.release }
+    }
+    // Every processor for which tools/build-android.sh has compiled the engine gets its own small
+    // package, and there is one for all of them. The store cuts bundles by itself.
+    splits { abi { enable !gradle.startParameter.taskNames.any { it.toLowerCase().contains('bundle') }; reset(); include(*(file('src/main/jniLibs').list() ?: ['arm64-v8a'])); universalApk true } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    // The libraries are loaded straight from the package. Cargo has stripped them already.
+    packagingOptions { jniLibs { useLegacyPackaging false; keepDebugSymbols += '**/*.so' } }
+    lint { abortOnError true; checkReleaseBuilds true; disable 'OldTargetApi', 'GradleDependency', 'AndroidGradlePluginVersion' }
+}

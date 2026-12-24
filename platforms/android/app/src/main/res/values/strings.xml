@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="name">掌中无限</string>
+    <string name="yes">确定</string>
+    <string name="no">取消</string>
+    <string name="kept">已存入相册</string>
+    <string name="written">已经写入文件</string>
+    <string name="failed">没有成功</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the player has made moves to a new phone. Which graphics work is a matter of the old one. -->
+<data-extraction-rules>
+    <cloud-backup><include domain="file" path="." /><exclude domain="file" path="graphics.save" /></cloud-backup>
+    <device-transfer><include domain="file" path="." /><exclude domain="file" path="graphics.save" /></device-transfer>
+</data-extraction-rules>

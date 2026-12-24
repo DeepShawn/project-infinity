@@ -17,13 +17,17 @@ pub struct Caps { /** Colour format of the scene: half floats where possible. */
 pub struct Gpu {
     pub device: Device, pub queue: Queue,
     pub surface: Option<Surface<'static>>, pub config: SurfaceConfiguration,
-    pub caps: Caps, lost: Arc<AtomicBool>,
+    pub caps: Caps, lost: Arc<AtomicBool>, adapter: Adapter,
 }
 impl Gpu {
     /// Whether the system has taken the device away. Nothing can be drawn with it any more.
     pub fn lost(&self) -> bool { self.lost.load(Ordering::Relaxed) }
     pub async fn new(instance: &Instance, surface: Option<Surface<'static>>, w: u32, h: u32) -> Result<Gpu, String> {
         let adapter = instance.request_adapter(&RequestAdapterOptions { compatible_surface: surface.as_ref(), power_preference: PowerPreference::HighPerformance, ..Default::default() }).await.map_err(|e| format!("没有可用的图形适配器：{e}"))?;
+        Gpu::with(adapter, surface, w, h).await
+    }
+    /// The same on a chip that has been chosen already.
+    pub async fn with(adapter: Adapter, surface: Option<Surface<'static>>, w: u32, h: u32) -> Result<Gpu, String> {
         let info = adapter.get_info();
         let gl = info.backend == Backend::Gl;
         let base = if gl { Limits::downlevel_webgl2_defaults() } else { Limits::downlevel_defaults() };
@@ -50,7 +54,17 @@ impl Gpu {
             s.configure(&device, &config);
         }
         log::info!("图形：{} / {} / 画布 {:?} / 场景 {:?}", caps.backend, caps.name, config.format, hdr);
-        Ok(Gpu { device, queue, surface, config, caps, lost })
+        Ok(Gpu { device, queue, surface, config, caps, lost, adapter })
+    }
+    /// The window goes away for a while, as when a phone shows another program. All else stays.
+    pub fn detach(&mut self) { self.surface = None }
+    /// Another window takes the place of the old one.
+    pub fn attach(&mut self, s: Surface<'static>, w: u32, h: u32) -> Result<(), String> {
+        if !s.get_capabilities(&self.adapter).formats.contains(&self.config.format) { return Err("新的窗口不能用原来的格式".into()) }
+        (self.config.width, self.config.height) = (w.clamp(1, self.caps.max_texture), h.clamp(1, self.caps.max_texture));
+        s.configure(&self.device, &self.config);
+        self.surface = Some(s);
+        Ok(())
     }
     /// A device without a window, for tests and screenshots.
     pub async fn headless(w: u32, h: u32) -> Result<Gpu, String> {
