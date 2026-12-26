@@ -1,7 +1,8 @@
 //! A second, independent journey. Its immutable base is replaced in one
 //! storage write, then ordinary per-document saves shadow that base. A new
 //! import never reuses a previous overlay, including tombstones.
-use super::{Host, Profile, explore, studio::SLOTS};
+use super::{Host, Profile, explore, play, studio::SLOTS};
+use crate::session::reel::{Reel, Source};
 use crate::{
     courier::Letter,
     draft::Plan,
@@ -18,7 +19,7 @@ mod view;
 pub(super) use view::Passage;
 
 // These names are private to the engine. No untrusted file chooses a storage key.
-const FILES: [(&str, &[u8; 4]); 10] = [
+const FILES: [(&str, &[u8; 4]); 11] = [
     ("profile", b"PROF"),
     ("explore", b"EXPL"),
     ("annals", b"ANNA"),
@@ -29,9 +30,11 @@ const FILES: [(&str, &[u8; 4]); 10] = [
     (SLOTS[1], b"DRF2"),
     (SLOTS[2], b"DRF3"),
     ("notebook", b"NOTE"),
+    ("visit", b"RLY1"),
 ];
 const PASS: &[u8; 4] = b"PASS";
-const VERSION: u16 = 1;
+const V1: u16 = 1;
+const WITH_VISIT: u16 = 2;
 const LIMIT: usize = 24 << 20;
 const INDEX: &str = "transfer_index";
 const BASE: &str = "transfer_base";
@@ -69,6 +72,8 @@ struct Summary {
     digest: u64,
     explore: bool,
     cities: usize,
+    visit: Option<(String, u64)>,
+    omitted: bool,
 }
 
 fn tag_for(key: &str) -> Option<&'static [u8; 4]> {
@@ -76,8 +81,7 @@ fn tag_for(key: &str) -> Option<&'static [u8; 4]> {
 }
 
 fn overlay(key: &str) -> String {
-    // The three transient slots (an interrupted room, a received drawing,
-    // a guest sandbox) are isolated too, but never copied to another player.
+    // Received drawings and guest sandboxes remain isolated on this device.
     format!("transfer_data_{key}")
 }
 
@@ -187,14 +191,24 @@ impl Pack {
     /// never silently written if an entry is too large or unreadable.
     fn collect(h: &dyn Host, player: &Profile) -> Option<Self> {
         let mut s = Save::new(Kind::Profile);
-        s.put(PASS, &VERSION);
+        let mut omitted = false;
+        s.put(PASS, &V1);
         let mut size: usize = 64;
         for (key, t) in FILES {
             let data = if key == "profile" {
                 portable(player)
             } else {
                 let Some(d) = h.load(key) else { continue };
-                d
+                if key == "visit" {
+                    let Some(replay) = play::portable_visit(&d) else {
+                        omitted = true;
+                        continue;
+                    };
+                    s.put(PASS, &WITH_VISIT);
+                    replay
+                } else {
+                    d
+                }
             };
             size = size.checked_add(data.len() + 16)?;
             if size > LIMIT {
@@ -202,7 +216,9 @@ impl Pack {
             }
             s.chunks.push((tag(t), data));
         }
-        Self::inspect(s)
+        let mut pack = Self::inspect(s)?;
+        pack.info.omitted = omitted;
+        Some(pack)
     }
 
     fn read(bytes: &[u8]) -> Option<Self> {
@@ -214,7 +230,12 @@ impl Pack {
 
     fn inspect(mut s: Save) -> Option<Self> {
         if s.kind != Kind::Profile
-            || s.get::<u16>(PASS).ok()?? != VERSION
+            || s.get::<u16>(PASS).ok()??
+                != if s.raw(b"RLY1").is_some() {
+                    WITH_VISIT
+                } else {
+                    V1
+                }
             || s.chunks
                 .iter()
                 .any(|(t, _)| *t != tag(PASS) && !FILES.iter().any(|(_, k)| tag(k) == *t))
@@ -241,6 +262,15 @@ impl Pack {
             hours: p.played / 3600.,
             ..Default::default()
         };
+        if let Some(d) = s.raw(b"RLY1") {
+            // Never call Session::restore here. The end state is a claim until
+            // a player chooses to resume and all inputs have been replayed.
+            let r = Reel::read(d)?;
+            if r.claimed_win() || matches!(r.source(), Source::Drawing(_)) {
+                return None;
+            }
+            info.visit = Some((r.source().level()?.name, r.moment()));
+        }
         if let Some(d) = s.raw(b"EXPL") {
             if d.len() > (64 << 10) || !Address::from_bytes(d).ok()?.sane() {
                 return None;
@@ -358,7 +388,7 @@ fn switch(h: &mut dyn Host, player: &mut Profile, incoming: Option<Pack>) -> boo
         for key in FILES
             .iter()
             .map(|(key, _)| *key)
-            .chain(["visit", "received", "parcel"])
+            .chain(["received", "parcel"])
         {
             h.write_disk(&overlay(key), None);
         }

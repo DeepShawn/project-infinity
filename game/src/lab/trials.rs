@@ -32,6 +32,7 @@ pub const TRIALS: &[Trial] = &[
     Trial { id: "rewind", group: TIME, name: "倒流", about: "让三体世界走三千步，途中不断有人插手。然后随便回到其中两百个时刻，每一位都要和当时一样。", run: rewind },
     Trial { id: "fork", group: TIME, name: "分岔", about: "在过去改动一件事。新的历史要不一样，旧的历史一位也不能动。", run: fork },
     Trial { id: "revise", group: TIME, name: "改律即改史", about: "把律文里的一个数改掉，让同样的手指再活一遍；改回来，必须回到原来的那段历史。", run: revise },
+    Trial { id: "relay", group: TIME, name: "一室双钟", about: "踏进平行空间，退到它诞生之前。逐拍重演同一段操作，在第 49 拍反向走，核对两条路线的终点。", run: relay::trial },
     Trial { id: "bots", group: TIME, name: "机器人解谜", about: "不带答案地解开四间房：折叠空间、四维钥匙、与过去的自己合作、向未来借东西。", run: bots },
     Trial { id: "systems", group: WORLDS, name: "从种子到恒星系", about: "两百个恒星系，只从种子长出来。同一个种子，永远是同一片天空。", run: systems },
     Trial { id: "land", group: WORLDS, name: "从行星到脚下", about: "同一片地面，从一千公里到一米逐层长出细节。相邻的地块之间不能有缝。", run: land },
@@ -545,6 +546,7 @@ pub(super) fn township() -> (Land, Gifts) {
 }
 
 mod courier;
+mod relay;
 
 fn streets() -> Report {
     use inf_life::town::Town;

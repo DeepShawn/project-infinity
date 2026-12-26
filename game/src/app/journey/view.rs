@@ -72,7 +72,7 @@ impl Screen for Passage {
         let empty = Summary::default();
         let s = self.pack.as_ref().map_or(&empty, |p| &p.info);
         format!(
-            r#"{{"preview":{},"confirm":{},"exportable":{},"tick":{},"bodies":{},"hash":"{:016x}","rooms":{},"marks":{},"drafts":{},"scripts":{},"courier":{},"cities":{}}}"#,
+            r#"{{"preview":{},"confirm":{},"exportable":{},"tick":{},"bodies":{},"hash":"{:016x}","rooms":{},"marks":{},"drafts":{},"scripts":{},"courier":{},"cities":{},"visit":{},"omitted":{}}}"#,
             self.incoming,
             self.confirm,
             self.pack.is_some(),
@@ -84,7 +84,9 @@ impl Screen for Passage {
             s.drafts,
             s.scripts,
             s.courier,
-            s.cities
+            s.cities,
+            s.visit.as_ref().map_or(0, |v| v.1),
+            s.omitted
         )
     }
     fn frame(&mut self, cx: &mut Cx) -> Go {
@@ -208,7 +210,7 @@ impl Screen for Passage {
                 let empty = Summary::default();
                 let s = self.pack.as_ref().map_or(&empty, |q| &q.info);
                 let detail = if self.pack.is_some() {
-                    [
+                    vec![
                         ("足迹", format!("{} 道谜题 · {} 处坐标", s.rooms, s.marks)),
                         (
                             "探索",
@@ -235,10 +237,15 @@ impl Screen for Passage {
                         ),
                     ]
                 } else {
-                    std::array::from_fn(|_| ("", "".to_string()))
+                    vec![]
                 };
+                let mut detail = detail;
+                if let Some((name, tick)) = &s.visit {
+                    detail.push(("续行", format!("{name} · 第 {tick} 拍")));
+                }
+                let stride = (104. * u + 0.2 * dy) / (detail.len().saturating_sub(1).max(1) as f32);
                 for (i, (label, value)) in detail.iter().enumerate() {
-                    let yy = y0 + (26. * u + 0.05 * dy) * i as f32;
+                    let yy = y0 + stride * i as f32;
                     p.text(
                         cx - 128. * u,
                         yy,
@@ -250,7 +257,7 @@ impl Screen for Passage {
                     p.text(
                         cx + 128. * u,
                         yy,
-                        14. * u,
+                        (14. * u).min(196. * u / value.chars().count().max(1) as f32),
                         value,
                         Align::Right,
                         of(IVORY, 0.94),
@@ -267,10 +274,12 @@ impl Screen for Passage {
                 let yy = y0 + 139. * u + 0.2 * dy;
                 let line = if !self.note.is_empty() {
                     self.note.to_string()
+                } else if s.omitted {
+                    "记录不全或非内置房间 · 未随行".to_string()
                 } else if self.incoming {
                     format!("{} · 保留本机旅程", duration(s.hours))
                 } else {
-                    format!("{} · 不含临时房间和来信", duration(s.hours))
+                    format!("{} · 来信留在本机", duration(s.hours))
                 };
                 p.text(
                     cx,

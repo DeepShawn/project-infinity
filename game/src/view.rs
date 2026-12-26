@@ -53,7 +53,14 @@ fn blend(a: &M4, b: &M4, t: f64) -> M4 { let mut c = [V4::ZERO; 4]; for i in 0..
 
 /// The eye between two ticks: space, position, axes, size.
 pub fn eye(s: &Session, k: f64) -> (u16, V4, M4, f64) {
-    let me = s.me().expect("somebody is watching");
+    // The returned actor materialises at the start of the *next* physics
+    // tick. A screen may still draw the exact instant between the two steps.
+    let Some(me) = s.me() else {
+        let pending = &s.now().lives.last().expect("each room has a starting life").actor;
+        let space = if s.now().sheet_of(pending.space) < s.now().sheets.len() { pending.space }
+            else { s.now().local(pending.space) as u16 };
+        return (space, pending.eye(), pending.view(), pending.size);
+    };
     let now = (me.space, me.eye(), me.view(), me.size);
     let Some(p) = s.before.as_ref().and_then(|b| b.actors.iter().find(|a| a.life == me.life)) else { return now };
     let net = &s.now().ar.net;

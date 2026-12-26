@@ -31,7 +31,11 @@ export class Game {
       if (s && w.rest?.[0] === now && time > w.rest[1] + 0.09) return [...s]
       if (w.rest?.[0] !== now) w.rest = [now, time]
       return null
-    }, name)
+    }, name, { timeout: 60_000 }).catch(async (error: unknown) => {
+      const where = await this.screen().catch(() => 'unavailable')
+      const state = await this.peek().catch(() => ({}))
+      throw new Error(`找不到控件 ${name}，当前画面 ${where} ${JSON.stringify(state)}`, { cause: error })
+    })
     const [x, y, w, k] = (await h.jsonValue()) as number[]
     return { x: x!, y: y!, w: w!, h: k! }
   }

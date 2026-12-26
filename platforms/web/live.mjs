@@ -89,7 +89,7 @@ try {
   assert.equal(lab?.status(), 200)
   await page.waitForFunction(() => window.lab?.done, undefined, { timeout: 180000 })
   result.trials = await page.evaluate(() => window.lab.outcomes.map(t => ({ id: t.id, ok: t.ok, same: t.same, hash: t.hash })))
-  assert.ok(result.trials.length >= 29 && result.trials.every(t => t.ok && t.same))
+  assert.ok(result.trials.length >= 30 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])

@@ -152,7 +152,7 @@ jobs:
         env:
           INFINITY_DESKTOP: ${{ github.workspace }}/target/debug/infinity
         working-directory: platforms/web
-        run: npx playwright test --project=phone-webgl --workers=1 --retries=0 --grep @travel tests/journey.spec.ts
+        run: npx playwright test --project=phone-webgl --workers=1 --retries=0 --grep @travel tests/journey.spec.ts tests/relay.spec.ts
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: web-travel, path: platforms/web/test-results, if-no-files-found: error }

@@ -74,9 +74,9 @@ class Plate {
     this.ms.textContent = `${brief(a.ms!)} 毫秒`
     this.facts.replaceChildren(...o.facts.map(([k, v]) => { const d = make('div'); d.append(make('dt', '', k), make('dd', '', v)); return d }))
     this.print.textContent = o.hash.replace(/(.{4})(?=.)/g, '$1 ')
-    const good = o.ok && o.same !== false
+    const good = o.ok && o.same === true
     this.box.dataset.state = good ? 'good' : 'bad'
-    this.state.textContent = !o.ok ? '没有成立' : o.same === false ? '成立，但指纹与原生不同' : '成立，指纹与原生相同'
+    this.state.textContent = !o.ok ? '没有成立' : o.same === null ? '成立，等待原生指纹核验' : o.same === false ? '成立，但指纹与原生不同' : '成立，指纹与原生相同'
     if (o.plot) {
       if (!this.chart) {
         const c = make('canvas')
@@ -285,7 +285,7 @@ function report(): void {
     const what = run.kind === 'roll' ? '放映' : `耐久（计划 ${run.requestedMinutes} 分钟）`
     l.push(`${what} · ${labels[run.state]}${run.elapsed ? ' · ' + (run.elapsed / 1000).toFixed(1) + ' 秒' : ''}${run.detail ? ' · ' + run.detail : ''}`)
   }
-  const odd = done.filter((p) => !p.outcome!.ok || p.outcome!.same === false)
+  const odd = done.filter((p) => !p.outcome!.ok || p.outcome!.same !== true)
   if (odd.length) l.push(`没有通过：${odd.map((p) => `${p.t.id} ${p.outcome!.hash}`).join('，')}`)
   if (speeds.size) l.push(`速度：${benches.filter((b) => speeds.has(b.id)).map((b) => `${b.name} ${brief(speeds.get(b.id)!)} ${b.unit}`).join('；')}`)
   if (paces.size) l.push(`画面（${drawn}）：`, ...views.map((v, i) => `  ${v.name}：${TIERS.flatMap((n, k) => { const p = paces.get(`${i} ${k}`); return p ? [`${n} ${p.fps.toFixed(1)}`] : [] }).join(' / ')}`))

@@ -2,6 +2,8 @@
 
 use super::{Cx, Go, Reply, Screen, pen::*, touch::*, work::{Done, Task}};
 use crate::{bot::Deed, chamber::*, level::*, levels, session::Session, view};
+use crate::{draft::Plan, session::reel::{self, Reel, Source}};
+use super::relay::Relay;
 use inf_audio::{Cmd as Snd, Hit, Kind};
 use inf_core::{M4, V4, clock::FixedClock, m};
 use inf_renderer::{Align, Layer, Look, chamber::Figure};
@@ -18,6 +20,7 @@ struct Guide { s: Session, deeds: VecDeque<Deed>, acc: f32, start: Level, all: V
 
 pub struct Play {
     pub s: Session, scene: view::Scene, clock: FixedClock, pub origin: Origin,
+    source: Option<Source>, visitor: bool,
     stick: Option<(i64, [f32; 2])>, look: [f64; 2], turn: f64, acts: VecDeque<(Act, [i16; 2])>, cmds: Vec<Cmd>,
     sheet: Sheet, fork: bool, back_for: f32, drag: bool,
     tilt: [f32; 2], sensor: bool, zero: Option<[f32; 2]>, twist: bool,
@@ -53,12 +56,55 @@ impl Play {
     pub fn new(level: Level, origin: Origin) -> Play { Play::of(Session::new(level), origin) }
     pub fn of(s: Session, origin: Origin) -> Play {
         let laws = s.now().laws;
-        Play { s, scene: Default::default(), clock: FixedClock::new(60.0), origin, stick: None, look: [0.0; 2], turn: 0.0, acts: VecDeque::new(), cmds: vec![], sheet: Sheet::None, fork: false, back_for: 0.0, drag: false, tilt: [0.0; 2], sensor: false, zero: None, twist: false, age: 0.0, over: None, said: None, hint_at: 0.0, guide: None, asked: None, flash: 0.0, shake: 0.0, laws, moved: false, first: true, still: 0.0 }
+        let source = match &origin {
+            Origin::Stage(i) => Source::stage(*i, None),
+            Origin::Law { law, stage } => Source::stage(*stage, u8::try_from(*law).ok()),
+            Origin::Maze { seed, run } => Some(Source::Maze { seed: *seed, run: *run }),
+            _ => None,
+        };
+        Play { s, source, visitor: false, scene: Default::default(), clock: FixedClock::new(60.0), origin, stick: None, look: [0.0; 2], turn: 0.0, acts: VecDeque::new(), cmds: vec![], sheet: Sheet::None, fork: false, back_for: 0.0, drag: false, tilt: [0.0; 2], sensor: false, zero: None, twist: false, age: 0.0, over: None, said: None, hint_at: 0.0, guide: None, asked: None, flash: 0.0, shake: 0.0, laws, moved: false, first: true, still: 0.0 }
     }
     pub fn stage(i: usize) -> Play { Play::new(levels::build(&levels::STAGES[i]), Origin::Stage(i)) }
     pub fn maze(seed: u64, run: u32) -> Play {
-        let size = match run { 0 => [3, 3, 2], 1 => [4, 3, 2], 2 => [4, 4, 2], 3 => [4, 4, 3], 4 => [5, 4, 3], 5..8 => [5, 5, 3], _ => [6, 6, 4] };
-        Play::new(levels::maze_level(seed, size).0, Origin::Maze { seed, run })
+        Play::new(reel::maze(seed, run), Origin::Maze { seed, run })
+    }
+    pub(super) fn drawing(mut self, plan: Plan) -> Self {
+        self.source = Some(Source::Drawing(Box::new(plan)));
+        self
+    }
+    fn restart(&mut self) {
+        let mut fresh = Self::new(self.s.level().clone(), self.origin.clone());
+        fresh.source = self.source.take();
+        fresh.visitor = self.visitor;
+        *self = fresh;
+    }
+    fn relay(&self) -> Go {
+        let Some(reel) = self.source.as_ref().and_then(|src| Reel::capture(&self.s, src.clone())) else { return Go::Stay };
+        Relay::local(reel).map_or(Go::Stay, |r| Go::Push(Box::new(r)))
+    }
+    fn resumed(s: Session, origin: Origin) -> Self {
+        let mut p = Self::of(s, origin);
+        p.age = 10.0;
+        p.moved = true;
+        p
+    }
+    pub(super) fn takeover(s: Session, source: Source, resume: bool) -> Self {
+        // A file preview never grants progress. Only a fully reconstructed
+        // interrupted game in a separate journey can restore its own origin.
+        let own = resume.then(|| match source {
+            Source::Stage { law, .. } => source.number().map(|stage| match law {
+                Some(l) => Origin::Law { stage, law: l as usize },
+                None => Origin::Stage(stage),
+            }),
+            Source::Maze { seed, run } => Some(Origin::Maze { seed, run }),
+            Source::Drawing(_) => None,
+        }).flatten();
+        let guest = own.is_none();
+        let mut p = Self::resumed(s, own.unwrap_or_else(|| Origin::Other("你写下了另一种结局".into())));
+        p.sheet = Sheet::Menu;
+        p.source = Some(source);
+        p.visitor = guest;
+        p
     }
     fn allowed(&self, p: u32) -> bool { self.s.level().powers & p != 0 }
 
@@ -153,7 +199,9 @@ impl Play {
         if self.allowed(power::REWIND) {
             let full = lives.0 >= lives.1;
             let q = p.orb(id("glass"), right, row, r, Icon::Hourglass, if full { 0.0 } else { 0.6 });
-            if (q.fresh && q.down) || p.touch.struck(Key::R) {
+            // A short tap can start and finish before the device draws
+            // another frame. Long presses still enter exactly once.
+            if (q.fresh && (q.down || q.clicked)) || p.touch.struck(Key::R) {
                 if full { p.play(Kind::Deny, 1.0, 1.0); self.hint("已经没有多余的人生了。重来一次吧。") }
                 else if self.s.leave(self.fork) { self.back_for = 0.0; self.sheet = Sheet::None; p.play(Kind::Turn, 0.8, 0.7) }
             }
@@ -325,7 +373,7 @@ impl Play {
         let glass = p.touch.held(id("glass")) || p.touch.key(Key::R);
         let mut to = now;
         if glass { self.back_for += p.dt; let v = (1.2 + self.back_for * 1.5).min(14.0); to = now.saturating_sub((v * p.dt * 60.0).ceil() as u64) }
-        if q.down { self.drag = true; to = ((q.at[0] - x0) / (x1 - x0) * from as f32).clamp(0.0, from as f32) as u64 }
+        if q.down || q.clicked { self.drag = true; to = ((q.at[0] - x0) / (x1 - x0) * from as f32).clamp(0.0, from as f32) as u64 }
         let step = (p.touch.wheel[1] * 0.2) as i64 + if p.touch.key(Key::Left) || p.touch.key(Key::A) { -2 } else if p.touch.key(Key::Right) || p.touch.key(Key::D) { 2 } else { 0 };
         if step != 0 { to = (now as i64 + step).clamp(0, from as i64) as u64 }
         for (i, (a, b)) in lives.iter().enumerate() {
@@ -404,16 +452,33 @@ impl Play {
         let guiding = self.guide.is_some();
         let tilts = self.allowed(power::TILT) || self.allowed(power::TURN);
         let mut p = cx.pen();
-        let (w, h, u) = (p.w, p.h, p.u);
-        p.dim(id("menu"), 0.66);
-        let y0 = 0.5 * h - 150.0 * u;
+        let [l, top, r, b] = p.safe;
+        let (w, h, u) = (p.w - l - r, p.h - top - b, p.u);
+        p.dim(id("menu"), 0.72);
+        let relay = self.source.is_some() && self.s.outside.is_none();
+        let rows = 3.0 + (ask || guiding) as u8 as f32 + tilts as u8 as f32 + relay as u8 as f32;
+        let side = w > 475.0 * u && h < 480.0 * u;
+        let compact = !side && h < (152.0 + rows * 46.0) * u;
+        let hx = l + w * if side { 0.25 } else { 0.5 };
+        let x = l + w * if side { 0.72 } else { 0.5 };
+        let head = if side { 0.0 } else if compact { 56.0 * u } else { 146.0 * u };
+        let step = ((h - head - 4.0 * u) / rows).min(48.0 * u);
+        let y0 = top + (h - step * rows - head) * 0.5;
+        let title = if side { top + h * 0.5 + 56.0 * u }
+            else if compact { y0 + 32.0 * u } else { y0 + 114.0 * u };
         let t = p.time as f32 * 0.4;
-        p.sphere(0.5 * w, y0, 46.0 * u, 0.8, t);
-        p.spaced(0.5 * w, y0 + 92.0 * u, 22.0 * u, 0.3, &name, Align::Center, of(IVORY, 1.0));
-        let mut y = y0 + 140.0 * u;
-        let mut item = |p: &mut Pen, k: &str, s: &str| { let r = p.word(id(k), 0.5 * w, y, 17.0 * u, 0.22, s, of(IVORY, 0.92)); y += 43.0 * u; r };
+        if !compact { p.sphere(hx, title - 73.0 * u, 38.0 * u, 0.8, t) }
+        let width = if side { 0.41 * w } else { 0.88 * w };
+        let px = (22.0 * u).min(width / (name.chars().count().max(1) as f32 * 1.23));
+        p.spaced(hx, title, px, 0.22, &name, Align::Center, of(IVORY, 1.0));
+        if self.visitor { p.text(hx, title + 19.0 * u, 12.0 * u, "接力 · 独立尝试", Align::Center, of(BRASS, 0.98)); }
+        let mut y = y0 + head + 0.5 * step + 5.0 * u;
+        let mut item = |p: &mut Pen, k: &str, s: &str| {
+            let color = if k == "relay" { BRASS } else { IVORY };
+            let r = p.word(id(k), x, y, 17.0 * u, 0.22, s, of(color, 0.96)); y += step; r
+        };
         if item(&mut p, "m0", "继续") || p.touch.struck(Key::Escape) || p.touch.back { self.sheet = Sheet::None }
-        if item(&mut p, "m1", "重新开始") { let l = self.s.level().clone(); *self = Play::new(l, self.origin.clone()); return Go::Stay }
+        if item(&mut p, "m1", "重新开始") { self.restart(); return Go::Stay }
         if (ask || guiding) && item(&mut p, "m2", if guiding { "送走先知" } else { "请先知带路" }) {
             self.sheet = Sheet::None;
             if guiding {
@@ -429,7 +494,16 @@ impl Play {
             else { self.sensor = self.allowed(power::TILT); self.twist = self.allowed(power::TURN); self.zero = None; cx.host.want_motion() }
             return Go::Stay;
         } }
-        if item(&mut p, "m4", "离开") { go = Go::Pop(Reply::Left) }
+        if relay {
+            if Reel::available(&self.s) {
+                if item(&mut p, "relay", "房间接力") { return self.relay() }
+            } else {
+                let hint = if self.s.now().tick == 0 { "走一步再接力" } else { "记录不完整 · 重新开始可接力" };
+                p.text(x, y, 12.0 * u, hint, Align::Center, of(BRASS, 0.8));
+                y += step;
+            }
+        }
+        if p.word(id("m4"), x, y, 17.0 * u, 0.22, "离开", of(IVORY, 0.92)) { go = Go::Pop(Reply::Left) }
         go
     }
 
@@ -446,12 +520,16 @@ impl Play {
         let level = self.s.level().clone();
         let cx_solved: Vec<String> = cx.profile.solved.iter().map(|s| s.id.clone()).collect();
         let mut p = cx.pen();
-        let (w, h, u) = (p.w, p.h, p.u);
+        let [sl, top, sr, bot] = p.safe;
+        let (w, h, u) = (p.w - sl - sr, p.h - top - bot, p.u);
+        let x = sl + 0.5 * w;
         p.dim(id("over"), 0.55 * k);
         p.ui.alpha = k;
-        let y = 0.40 * h;
+        let offer = self.source.is_some() && Reel::available(&self.s);
+        let short = h < (if offer { 436.0 } else { 390.0 }) * u;
+        let y = top + if short { 0.5 * h - if offer { 119.0 } else { 98.0 } * u } else { 0.5 * h - if offer { 66.0 } else { 42.0 } * u };
         let turn = p.time as f32 * 0.6;
-        p.sphere(0.5 * w, y - 70.0 * u, 58.0 * u, 0.95, turn);
+        if !short { p.sphere(x, y - 68.0 * u, 51.0 * u, 0.95, turn) }
         let (title, sub, next) = match &origin {
             Origin::Stage(i) => (levels::STAGES[*i].name.to_string(), format!("你领会了「{}」", levels::STAGES[*i].about), if i + 1 < levels::STAGES.len() { "下一间" } else { "回到宇宙" }),
             Origin::Law { law, .. } => { let l = &crate::explore::quest::LAWS[*law]; let left = l.rooms.iter().filter(|r| cx_solved.iter().all(|s| s != levels::STAGES[**r].id)).count(); if left > 0 { (level.name.clone(), format!("{}之核还有 {left} 道门", l.name), "下一道门") } else { (format!("你领会了{}", l.name), format!("从此你可以{}", l.gift), "回到宇宙") } }
@@ -460,12 +538,14 @@ impl Play {
             Origin::Courier => (level.name.clone(), "希安收到了你的回信".into(), "收下回信章"),
             Origin::Draft => (level.name.clone(), "它可以被解开".into(), "继续创作"),
         };
-        p.spaced(0.5 * w, y + 22.0 * u, 26.0 * u, 0.35, &title, Align::Center, of(IVORY, 1.0));
-        p.text(0.5 * w, y + 54.0 * u, 14.5 * u, &sub, Align::Center, of(BRASS, 0.95));
-        p.text(0.5 * w, y + 82.0 * u, 13.0 * u, &line, Align::Center, of(IVORY, 0.65));
+        let size = (26.0 * u).min(w * 0.89 / (1.35 * title.chars().count().max(1) as f32));
+        p.spaced(x, y + 22.0 * u, size, 0.35, &title, Align::Center, of(IVORY, 1.0));
+        p.text(x, y + 54.0 * u, 14.5 * u, &sub, Align::Center, of(BRASS, 0.95));
+        p.text(x, y + 82.0 * u, 13.0 * u, &line, Align::Center, of(IVORY, 0.75));
         let mut go = Go::Stay;
         if t > 1.9 {
-            if p.word(id("next"), 0.5 * w, y + 150.0 * u, 20.0 * u, 0.3, next, of(IVORY, 1.0)) || p.touch.struck(Key::Enter) {
+            let action = y + if short { 129.0 } else { 144.0 } * u;
+            if p.word(id("next"), x, action, 20.0 * u, 0.3, next, of(IVORY, 1.0)) || p.touch.struck(Key::Enter) {
                 go = match &origin {
                     Origin::Stage(i) if i + 1 < levels::STAGES.len() => Go::Swap(Box::new(Play::stage(i + 1))),
                     Origin::Law { law, .. } if let Some(i) = crate::explore::quest::LAWS[*law].rooms.iter().copied().find(|r| cx_solved.iter().all(|s| s != levels::STAGES[*r].id)) => Go::Swap(Box::new(Play::new(levels::build(&levels::STAGES[i]), Origin::Law { law: *law, stage: i }))),
@@ -473,8 +553,9 @@ impl Play {
                     _ => Go::Pop(Reply::Solved),
                 };
             }
-            if p.word(id("again"), 0.5 * w - 62.0 * u, y + 206.0 * u, 14.0 * u, 0.2, "再来一次", of(IVORY, 0.75)) { *self = Play::new(level, origin.clone()); return Go::Stay }
-            if p.word(id("leave"), 0.5 * w + 62.0 * u, y + 206.0 * u, 14.0 * u, 0.2, "离开", of(IVORY, 0.75)) { go = Go::Pop(Reply::Solved) }
+            if p.word(id("again"), x - 62.0 * u, action + 48.0 * u, 14.0 * u, 0.2, "再来一次", of(IVORY, 0.75)) { self.restart(); return Go::Stay }
+            if p.word(id("leave"), x + 62.0 * u, action + 48.0 * u, 14.0 * u, 0.2, "离开", of(IVORY, 0.75)) { go = Go::Pop(Reply::Solved) }
+            if offer && p.word(id("relay"), x, action + 94.0 * u, 15.0 * u, 0.18, "房间接力", of(BRASS, 0.98)) { return self.relay() }
         }
         go
     }
@@ -545,11 +626,13 @@ impl Play {
 
 impl Screen for Play {
     fn name(&self) -> &'static str { "chamber" }
-    fn checkpoint(&self) -> Option<&'static str> { (!matches!(self.origin, Origin::Draft | Origin::Courier)).then_some(self.name()) }
+    fn guest_attempt(&self) -> bool { self.visitor }
+    fn handoff_measure(&self) -> Option<String> { Some(super::relay::measure(&self.s, self.visitor, self.sheet==Sheet::Menu, false)) }
+    fn checkpoint(&self) -> Option<&'static str> { (!self.visitor && !matches!(self.origin, Origin::Draft | Origin::Courier)).then_some(self.name()) }
     fn peek(&self) -> String {
         let c = self.s.now();
         let (p, w, held) = self.s.me().map_or((V4::ZERO, 0.0, false), |a| (a.feet, a.frame.c[3].w, a.held.is_some()));
-        format!("{{\"level\":{},\"guide\":{},\"guideTick\":{},\"tick\":{},\"x\":{:.4},\"y\":{:.4},\"z\":{:.4},\"w\":{:.4},\"hidden\":{:.4},\"held\":{},\"lives\":{},\"done\":{},\"outside\":{},\"hash\":\"{:016x}\"}}", inf_core::codec::quoted(&c.level.name), self.guide.is_some(), self.guide.as_ref().map_or(0, |g| g.s.now().tick), c.tick, p.x, p.y, p.z, p.w, w, held, c.lives.len(), c.done, self.s.outside.is_some(), inf_spacetime::World::hash(c))
+        format!("{{\"level\":{},\"guide\":{},\"guideTick\":{},\"tick\":{},\"x\":{:.4},\"y\":{:.4},\"z\":{:.4},\"w\":{:.4},\"hidden\":{:.4},\"held\":{},\"lives\":{},\"done\":{},\"outside\":{},\"guest\":{},\"paused\":{},\"hash\":\"{:016x}\"}}", inf_core::codec::quoted(&c.level.name), self.guide.is_some(), self.guide.as_ref().map_or(0, |g| g.s.now().tick), c.tick, p.x, p.y, p.z, p.w, w, held, c.lives.len(), c.done, self.s.outside.is_some(), self.visitor, self.sheet == Sheet::Menu, inf_spacetime::World::hash(c))
     }
     fn frame(&mut self, cx: &mut Cx) -> Go {
         let tan = lens(cx.w, cx.h);
@@ -567,13 +650,15 @@ impl Screen for Play {
         let mut walk = [0.0; 2];
         let over = self.over.is_some();
         let e = view::eye(&self.s, self.clock.alpha());
-        if outside { self.loom(cx) } else if !over {
-            self.marks(cx, &e, tan);
-            walk = self.controls(cx, tan);
-            if self.s.outside.is_some() { walk = [0.0; 2] }
-            if self.sheet == Sheet::Laws { self.laws_sheet(cx) }
+        if self.sheet != Sheet::Menu {
+            if outside { self.loom(cx) } else if !over {
+                self.marks(cx, &e, tan);
+                walk = self.controls(cx, tan);
+                if self.s.outside.is_some() { walk = [0.0; 2] }
+                if self.sheet == Sheet::Laws { self.laws_sheet(cx) }
+            }
+            self.words(cx);
         }
-        self.words(cx);
         {
             let mut p = cx.pen();
             let [sl, st, _, _] = p.safe;
@@ -583,7 +668,9 @@ impl Screen for Play {
         if self.sheet == Sheet::Menu { go = self.menu(cx) }
         if !matches!(go, Go::Stay) { return go }
         // Time goes on only for someone who is in it.
-        let paused = self.sheet == Sheet::Menu || self.s.outside.is_some() || cx.dt == 0.0;
+        // The completion screen is an exact handoff point. A slow frame
+        // or time spent reading the title must not change the finish time.
+        let paused = over || self.sheet == Sheet::Menu || self.s.outside.is_some() || cx.dt == 0.0;
         if !paused {
             for _ in 0..self.clock.advance(cx.dt as f64) {
                 let q = |v: &mut f64, lim: f64| { let k = (v.clamp(-lim, lim) / ANGLE).round(); *v -= k * ANGLE; if v.abs() > 0.5 { *v = 0.0 } k as i16 };
@@ -596,6 +683,7 @@ impl Screen for Play {
                 if self.s.now().tick % 60 == 0 { self.still = 0.0 }
                 self.s.step(i);
                 self.hear(cx);
+                if self.s.now().done { break }
             }
             if self.s.now().done && self.over.is_none() {
                 self.over = Some(0.0);
@@ -640,7 +728,7 @@ impl Screen for Play {
         true
     }
     fn hide(&mut self, cx: &mut Cx) {
-        if self.over.is_none() && self.s.now().tick > 120 && !matches!(self.origin, Origin::Draft | Origin::Courier) {
+        if self.checkpoint().is_some() && self.over.is_none() && self.s.now().tick > 120 {
             if self.s.outside.is_some() { self.s.give_up() }
             let mut s = self.s.store();
             let o = match &self.origin { Origin::Stage(i) => (0u8, *i as u64, String::new()), Origin::Law { law, stage } => (4, *stage as u64, law.to_string()), Origin::Maze { seed, run } => (1, *seed, run.to_string()), Origin::Other(t) => (2, 0, t.clone()), Origin::Draft | Origin::Courier => (3, 0, String::new()) };
@@ -652,12 +740,27 @@ impl Screen for Play {
 /// Goes on with a visit that was interrupted by the system.
 pub fn resume(b: &[u8]) -> Option<Play> {
     let s = inf_core::save::Save::decode(b, &[]).ok()?;
+    if s.kind != inf_core::save::Kind::Replay || s.raw(b"REEL").is_some() { return None }
     let (k, n, t): (u8, u64, String) = s.get(b"FROM").ok()??;
     let o = match k { 0 if (n as usize) < levels::STAGES.len() => Origin::Stage(n as usize), 1 => Origin::Maze { seed: n, run: t.parse().ok()? }, 2 => Origin::Other(t), 4 if (n as usize) < levels::STAGES.len() => Origin::Law { law: t.parse().ok().filter(|l| *l < 7)?, stage: n as usize }, _ => return None };
-    let mut p = Play::of(Session::restore(&s).ok()?, o);
-    p.age = 10.0;
-    p.moved = true;
-    Some(p)
+    Some(Play::resumed(Session::restore(&s).ok()?, o))
+}
+
+/// Only locally stored visits may use the fast full-state loader. A
+/// portable one has to rebuild its actual history before it can continue.
+pub(super) fn interrupted(b: &[u8]) -> Option<Box<dyn Screen>> {
+    if let Some(r) = Relay::resume(b) { return Some(Box::new(r)) }
+    Some(Box::new(resume(b)?))
+}
+
+/// The caller is our local exporter, never an external document reader.
+pub(super) fn portable_visit(b: &[u8]) -> Option<Vec<u8>> {
+    if let Some(r) = Reel::read(b) {
+        return (!r.claimed_win() && !matches!(r.source(), Source::Drawing(_))).then(|| b.to_vec())
+    }
+    let game = resume(b)?;
+    if game.s.now().done { return None }
+    Reel::capture(&game.s, game.source?)?.encode()
 }
 
 #[cfg(test)]

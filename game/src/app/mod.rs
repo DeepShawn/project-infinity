@@ -19,6 +19,7 @@ pub mod sandbox;
 pub mod scribe;
 pub mod profile;
 pub mod journey;
+mod relay;
 pub mod settings;
 pub mod studio;
 pub mod touch;
@@ -82,15 +83,23 @@ pub trait Host {
 
 pub enum Reply { Left, Solved }
 /// Where to go after this frame.
-pub enum Go { Stay, Push(Box<dyn Screen>), Swap(Box<dyn Screen>), Pop(Reply), /** All the way back to the first screen. */ Home }
+pub enum Go { Stay, Push(Box<dyn Screen>), Swap(Box<dyn Screen>), /** Transfer the selected simulation once covered. */ HandOff, Pop(Reply), /** All the way back to the first screen. */ Home }
 pub trait Screen {
     fn name(&self) -> &'static str;
     /// What can be restored after a graphics reset. A transient overlay may
     /// defer to the document immediately under it.
     fn checkpoint(&self) -> Option<&'static str> { Some(self.name()) }
     fn frame(&mut self, cx: &mut Cx) -> Go;
+    /// Move a running simulation without cloning its entire timeline.
+    fn hand_off(&mut self, _host: &mut dyn Host) -> Option<Box<dyn Screen>> { None }
+    /// Guest-on-guest handoffs replace the previous attempt. This also
+    /// applies if a new file arrived from the operating system mid-game.
+    fn guest_attempt(&self) -> bool { false }
     /// What is going on, as JSON, for tests.
     fn peek(&self) -> String { "{}".into() }
+    /// Numeric observations for cross-device testing; never include a
+    /// room name, a player-authored title or any contents of a file.
+    fn handoff_measure(&self) -> Option<String> { None }
     /// Answers to questions, and files.
     fn event(&mut self, _cx: &mut Cx, _e: &Event) {}
     /// Work that was submitted is done. Returns whether it was meant for this screen.
@@ -149,7 +158,7 @@ pub struct App {
     time: f64, size: [f32; 3], safe: [f32; 4], pub gov: Governor, task: u64, dirty: bool, kept: f32, answers: Vec<Event>, started: bool, hidden: bool,
     /// A file sent by another app may arrive during a fade. Keep just the
     /// latest preview until the active screen has settled.
-    incoming: Option<Box<journey::Passage>>,
+    incoming: Option<Box<dyn Screen>>,
     /// Draws into this instead of the window.
     pub out: Option<wgpu::TextureView>,
     ask: Option<ask::Ask>, /** The name of the photo that the next picture will be. */ film: Option<String>,
@@ -182,7 +191,7 @@ impl App {
         if let Event::Up { id, x, y } = e { self.touch.event(&Event::Move { id, x, y }); if self.touch.unseen(id) { self.run(0.0, false); self.touch.now = at } }
         self.touch.event(&e);
         match e {
-            Event::Hide => { self.hidden = true; self.each(|s, cx| s.hide(cx)); self.remember(); self.host.sound(vec![Cmd::Level(0.0, 0.0)]) }
+            Event::Hide => { self.hidden = true; self.preserve(); self.host.sound(vec![Cmd::Level(0.0, 0.0)]) }
             Event::Show => {
                 self.hidden = false;
                 self.debt = 0.0;
@@ -191,9 +200,9 @@ impl App {
                 self.gov.reset();
                 self.volume()
             }
-            Event::File { ref data, .. } if (self.screen() != "home" || self.next.is_some()) && data.starts_with("∞P".as_bytes()) => {
-                if let Some(p) = journey::Passage::incoming(data) {
-                    self.incoming = Some(Box::new(p))
+            Event::File { ref data, .. } if (self.screen() != "home" || self.next.is_some()) && inbox::is_preview(data) => {
+                if let Some(p) = inbox::preview(data) {
+                    self.incoming = Some(p)
                 } else {
                     self.answers.push(e)
                 }
@@ -220,10 +229,24 @@ impl App {
 
     pub fn volume(&mut self) { self.sound.push(Cmd::Level(self.profile.sound, self.profile.music)) }
     fn remember(&mut self) { self.host.save("profile", Some(&self.profile.store())); self.dirty = false }
+    /// A relay can be laid over a paused room, drawing or universe. Save
+    /// the owner of the document, never a playback position in its place.
+    /// A journey preview already saved its previous owner on entry.
+    fn preserve(&mut self) {
+        let mut stack = std::mem::take(&mut self.stack);
+        let mut cx = self.cx(0.0, false);
+        for s in stack.iter_mut().rev() {
+            s.hide(&mut cx);
+            if s.name() != "relay" && !s.guest_attempt() { break }
+        }
+        self.stack = stack;
+        self.remember();
+    }
     /// Where a control is on the screen: `name`, or `name:3` for one of a row.
     pub fn spot(&self, name: &str) -> Option<[f32; 4]> { let (n, i) = name.split_once(':').map_or((name, None), |(n, i)| (n, i.parse().ok())); self.touch.find(i.map_or(touch::id(n), |i| touch::nth(touch::id(n), i))) }
     pub fn probe(&mut self, what: &str) -> bool { let mut done = false; self.each(|s, cx| done |= s.probe(cx, what)); done }
     pub fn peek(&self) -> String { self.stack.last().map_or("{}".into(), |s| s.peek()) }
+    pub fn handoff_measure(&self) -> Option<String> { self.stack.last()?.handoff_measure() }
     pub fn screen(&self) -> &'static str { self.stack.last().map_or("", |s| s.name()) }
     pub fn checkpoint(&self) -> &'static str { self.stack.iter().rev().find_map(|s| s.checkpoint()).unwrap_or("home") }
     /// Opens what someone has shared.
@@ -248,8 +271,8 @@ impl App {
             "atlas" => Box::new(atlas::Atlas::new(&self.profile)),
             "studio" | "received" => Box::new(studio::Studio::resume(self.host.as_ref(), screen == "received")),
             "chamber" => {
-                let Some(p) = self.host.load("visit").and_then(|b| play::resume(&b)) else { return };
-                Box::new(p)
+                let Some(p) = self.host.load("visit").and_then(|b| play::interrupted(&b)) else { return };
+                p
             }
             _ => return,
         };
@@ -323,7 +346,7 @@ impl App {
         self.touch.now = self.host.clock();
         self.touch.begin(dt);
         if self.next.is_none() && self.ask.is_none() && let Some(preview) = self.incoming.take() {
-            self.next = Some(if self.screen() == "journey" { Go::Swap(preview) } else { Go::Push(preview) });
+            self.next = Some(if matches!(self.screen(), "journey" | "relay") { Go::Swap(preview) } else { Go::Push(preview) });
         }
         // Between screens the picture goes dark for a moment.
         let to = if self.next.is_some() { 1.0 } else { 0.0 };
@@ -338,12 +361,23 @@ impl App {
                     // Preserve the active world at the last step before a
                     // system file preview. Cancelling resumes this exact stack.
                     if s.name() == "journey" && self.screen() != "home" {
-                        self.each(|active, cx| active.hide(cx));
-                        self.remember();
+                        self.preserve();
                     }
                     self.stack.push(s)
                 }
-                Some(Go::Swap(s)) => { self.stack.pop(); self.stack.push(s) }
+                Some(Go::Swap(s)) => {
+                    if s.name() == "journey" && self.screen() == "relay" {
+                        self.preserve();
+                    }
+                    self.stack.pop(); self.stack.push(s)
+                }
+                Some(Go::HandOff) => {
+                    if let Some(s) = self.stack.last_mut().and_then(|p| p.hand_off(self.host.as_mut())) {
+                        self.stack.pop();
+                        if self.stack.last().is_some_and(|previous| previous.guest_attempt()) { self.stack.pop(); }
+                        self.stack.push(s)
+                    }
+                }
                 Some(Go::Home) => { self.stack.truncate(1); self.each(|s, cx| s.back(cx, &Reply::Left)) }
                 Some(Go::Pop(r)) => { if self.stack.len() > 1 { self.stack.pop(); } self.each(|s, cx| s.back(cx, &r)) }
                 _ => {}

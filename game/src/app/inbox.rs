@@ -44,10 +44,17 @@ pub(super) fn letter(code: &str, tier: usize) -> Option<Box<dyn Screen>> {
     let body = text.split_once("#w=").map_or(text, |x| x.1).split('&').next()?;
     open(&Save::from_code(body, &[]).ok()?, tier, false)
 }
-fn file(bytes: &[u8], tier: usize) -> Option<Box<dyn Screen>> {
+pub(super) fn is_preview(bytes: &[u8]) -> bool {
+    bytes.starts_with("∞P".as_bytes()) || bytes.starts_with("∞R".as_bytes())
+}
+pub(super) fn preview(bytes: &[u8]) -> Option<Box<dyn Screen>> {
     if bytes.starts_with("∞P".as_bytes()) {
         return super::journey::Passage::incoming(bytes).map(|s| Box::new(s) as Box<dyn Screen>)
     }
+    super::relay::Relay::file(bytes).map(|s| Box::new(s) as Box<dyn Screen>)
+}
+fn file(bytes: &[u8], tier: usize) -> Option<Box<dyn Screen>> {
+    if is_preview(bytes) { return preview(bytes) }
     if bytes.len() > 64 << 20 {
         return None;
     }

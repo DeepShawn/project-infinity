@@ -8,10 +8,45 @@ import unittest
 from zipfile import ZipFile
 
 from tools.apple_profile import BUNDLE, options
-from tools.evidence import android_packages, endurance, hashes, round_trip, version, web
+from tools.evidence import android_packages, endurance, hashes, relay_trip, round_trip, version, web
 
 
 class TravelReportTests(unittest.TestCase):
+    def test_relay_requires_real_displacement_and_unchanged_evidence(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            folder = root / "travel"
+            (folder / "native").mkdir(parents=True)
+            path = folder / "relay-trip.json"
+            room = dict(tick=91, hash="1212121212121212", lives=2, guest=True,
+                        paused=True, x=1, y=0, z=3, w=0)
+            moved = dict(room, tick=140, hash="bbbbbbbbbbbbbbbb", x=3)
+            steps = []
+            for name in ("start", "checked", "handoff", "walk", "changed", "send"):
+                evidence = name.encode()
+                (folder / "native" / (name + ".png")).write_bytes(evidence)
+                steps.append(dict(name=name, sha256=hashlib.sha256(evidence).hexdigest()))
+            report = dict(web=room, verified=dict(room, verified=True), take=room, edited=moved,
+                          reopened=dict(moved, verified=True, turns=1, forks=1), distance=2, steps=steps)
+            path.write_text(json.dumps(report))
+            self.assertIn(moved["hash"], relay_trip(root, root)[-1])
+            for key, field, value, why in [
+                ("verified", "verified", False, "原生重演"),
+                ("take", "tick", 92, "原生重演"),
+                ("take", "guest", False, "原生重演"),
+                ("edited", "x", 1, "真实位移"),
+                ("reopened", "forks", 0, "返回网页"),
+                ("reopened", "hash", room["hash"], "返回网页"),
+            ]:
+                bad = {**report, key: {**report[key], field: value}}
+                path.write_text(json.dumps(bad))
+                with self.subTest(key=key), self.assertRaisesRegex(ValueError, why):
+                    relay_trip(root, root)
+            path.write_text(json.dumps(report))
+            (folder / "native" / "handoff.png").write_bytes(b"edited")
+            with self.assertRaisesRegex(ValueError, "窗口截图不匹配"):
+                relay_trip(root, root)
+
     def test_cannot_certify_a_partial_trip_or_a_different_world(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

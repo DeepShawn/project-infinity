@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -105,6 +106,34 @@ def round_trip(folder, out):
             f"手机视口复读后世界摘要均为 `{snapshot['hash']}`。详见 [状态记录](round-trip.json)。"]
 
 
+def relay_trip(folder, out):
+    reports = list((folder / "travel").rglob("relay-trip.json"))
+    require(len(reports) == 1, "缺少跨设备接力记录")
+    data = json.loads(reports[0].read_text())
+    web, native, hand, changed, back = (data[k] for k in ("web", "verified", "take", "edited", "reopened"))
+    require(web["paused"] and web["lives"] == 2 and web["tick"] > 0
+            and re.fullmatch("[0-9a-f]{16}", web["hash"]), "缺少暂停的平行时间线")
+    require(native["verified"] and hand["paused"] and hand["guest"]
+            and all(web[k] == native[k] == hand[k] for k in ("tick", "lives", "hash")), "原生重演或接手偏离")
+    dist = math.dist([hand[k] for k in "xyzw"], [changed[k] for k in "xyzw"])
+    require(math.isfinite(dist) and dist > 0.1 and math.isclose(dist, data["distance"])
+            and changed["paused"] and changed["guest"] and changed["tick"] > web["tick"]
+            and changed["hash"] != web["hash"], "原生接手后没有真实位移")
+    require(back["turns"] == back["forks"] == 1 and back["verified"] and back["lives"] == 2
+            and all(back[k] == changed[k] for k in ("tick", "lives", "hash")), "返回网页的接力偏离")
+    steps = data["steps"]
+    require([s["name"] for s in steps] == ["start", "checked", "handoff", "walk", "changed", "send"],
+            "接力操作不完整")
+    for s in steps:
+        path = reports[0].parent / "native" / (s["name"] + ".png")
+        require(path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == s["sha256"],
+                "接力窗口截图不匹配 " + s["name"])
+    shutil.copyfile(reports[0], out / "relay-trip.json")
+    return ["", "## 两台设备走一条平行线", "",
+            f"手机视口在第 {web['tick']} 拍交接，Linux 重演至同一时刻，接手后移动 {dist:.2f} 米。"
+            f"网页复读第 {back['tick']} 拍，摘要为 `{back['hash']}`。详见 [接力记录](relay-trip.json)。"]
+
+
 ANDROID_TARGETS = {"arm64-v8a": (2, 183), "armeabi-v7a": (1, 40), "x86_64": (2, 62)}
 
 
@@ -192,6 +221,7 @@ def collect(kind, folder, out):
     if kind == "web":
         summary += endurance(folder, out, v, sha)
         summary += round_trip(folder, out)
+        summary += relay_trip(folder, out)
     (out / "TEST-REPORT.md").write_text("\n".join(summary) + "\n")
     for src in ["CHANGELOG.md", "docs/review/devices.md", "assets/fonts/OFL.txt"]:
         shutil.copyfile(ROOT / src, out / Path(src).name)

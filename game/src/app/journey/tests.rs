@@ -88,8 +88,15 @@ fn only_portable_documents_and_progress_travel() {
     let (tick, bodies) = trip.info.world.unwrap();
     assert!(tick > 0 && bodies == 3);
     preferences(&mut p, &Profile::default());
-    assert_eq!(Profile::load(trip.base.raw(b"PROF").unwrap()), Some(p));
+    assert_eq!(
+        Profile::load(trip.base.raw(b"PROF").unwrap()),
+        Some(p.clone())
+    );
     for (key, tag) in &FILES[1..] {
+        if *key == "visit" {
+            assert!(trip.base.raw(tag).is_none());
+            continue;
+        }
         if *key == SLOTS[0] {
             let draft = Save::decode(trip.base.raw(tag).unwrap(), &[]).unwrap();
             assert!(draft.raw(b"DONE").is_none());
@@ -99,7 +106,9 @@ fn only_portable_documents_and_progress_travel() {
         }
         assert_eq!(trip.base.raw(tag), h.load(key).as_deref());
     }
-    assert_eq!(trip.base.chunks.len(), FILES.len() + 1);
+    assert_eq!(trip.base.chunks.len(), FILES.len());
+    assert_eq!(trip.base.get::<u16>(PASS), Ok(Some(V1)));
+    assert!(Pack::collect(&h, &p).unwrap().info.omitted);
 }
 
 #[test]
@@ -216,4 +225,66 @@ fn refuse_future_versions_unowned_keys_and_invalid_inner_documents() {
     p.solved.pop();
     h.save("explore", Some(b""));
     assert!(Pack::collect(&h, &p).is_none());
+}
+
+#[test]
+fn a_portable_interruption_only_brings_the_recipe() {
+    use crate::chamber::Input;
+    use inf_spacetime::World as _;
+    let (mut h, mut p) = sample();
+    let mut play = play::Play::stage(0);
+    for _ in 0..145 {
+        play.s.step(Input {
+            walk: [45, 0],
+            ..Default::default()
+        });
+    }
+    let mut raw = play.s.store();
+    raw.put(b"FROM", &(0u8, 0u64, String::new()));
+    h.save("visit", Some(&raw.encode()));
+    let send = Pack::collect(&h, &p).unwrap();
+    assert_eq!(send.base.get::<u16>(PASS), Ok(Some(WITH_VISIT)));
+    assert!(!send.info.omitted);
+    assert_eq!(send.info.visit, Some((play.s.level().name.clone(), 145)));
+    let pack = Pack::read(&send.encode().unwrap()).unwrap();
+    let data = pack.base.raw(b"RLY1").unwrap().to_vec();
+    let recipe = Save::decode(&data, &[]).unwrap();
+    for tag in [b"LEVL", b"NOW_", b"LIVE", b"FROM"] {
+        assert!(recipe.raw(tag).is_none());
+    }
+    assert!(play::resume(&data).is_none());
+    assert_eq!(play::interrupted(&data).unwrap().name(), "relay");
+    let mut f = Reel::read(&data).unwrap().start().unwrap();
+    assert!(f.advance(200).unwrap());
+    assert_eq!(f.session().now().hash(), play.s.now().hash());
+    assert!(switch(&mut h, &mut p, Some(pack)));
+    assert_eq!(h.load("visit").as_ref(), Some(&data));
+    assert_eq!(
+        Pack::collect(&h, &p).unwrap().base.raw(b"RLY1"),
+        Some(data.as_slice())
+    );
+    h.save("visit", None);
+    assert!(h.load("visit").is_none());
+    assert!(switch(&mut h, &mut p, None));
+    assert_eq!(h.load("visit").unwrap(), raw.encode());
+    for raw_data in [
+        raw.encode(),
+        vec![],
+        recipe.raw(b"TAKE").unwrap().to_owned(),
+    ] {
+        let mut broken = send.base.clone();
+        broken
+            .chunks
+            .iter_mut()
+            .find(|(t, _)| *t == tag(b"RLY1"))
+            .unwrap()
+            .1 = raw_data;
+        assert!(Pack::read(&broken.encode()).is_none());
+    }
+    let mut downgrade = send.base.clone();
+    downgrade.put(PASS, &V1);
+    assert!(Pack::read(&downgrade.encode()).is_none());
+    downgrade.put(PASS, &WITH_VISIT);
+    downgrade.chunks.retain(|(t, _)| *t != tag(b"RLY1"));
+    assert!(Pack::read(&downgrade.encode()).is_none());
 }

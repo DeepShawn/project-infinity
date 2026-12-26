@@ -262,7 +262,7 @@ impl Studio {
                     self.say(self.plan.issue().unwrap_or("无法建造这个房间"));
                     return Go::Stay;
                 };
-                let play = Box::new(Play::new(level, Origin::Draft));
+                let play = Box::new(Play::new(level, Origin::Draft).drawing(self.plan.clone()));
                 if matches!(action, Action::Look) {
                     self.preview = Some(play)
                 } else {

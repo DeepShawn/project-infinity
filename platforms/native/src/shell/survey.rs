@@ -38,6 +38,10 @@ impl Survey {
             "home" if self.travel => "table",
             "journey" if self.travel && app.spot("carry").is_some() => "carry",
             "journey" if self.travel => "pack",
+            "relay" if self.travel && app.spot("export-reel").is_some() => "export-reel",
+            "relay" if self.travel && app.spot("relay-start").is_some() => "take",
+            "relay" if self.travel => "relay-end",
+            "chamber" if self.travel && app.spot("m0").is_some() => "m0",
             "sandbox" | "studio" if self.travel => "back",
             "home" => "letter",
             "letter" if app.spot("add-layer").is_some() => "add-layer",
@@ -63,9 +67,13 @@ impl Survey {
                 if view == "journey" {
                     log::info!("PROBE journey {}", app.peek());
                 } else {
+                    if let Some(measure) = app.handoff_measure() {
+                        log::info!("PROBE measure {measure}");
+                    }
                     let extras: &[&str] = match (view, control) {
                         ("home", "table") => &["inbox", "studio"],
                         ("studio", "back") => &["echo"],
+                        ("chamber", "m0") => &["relay"],
                         _ => &[],
                     };
                     for extra in extras {
