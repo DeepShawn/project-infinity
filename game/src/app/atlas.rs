@@ -24,6 +24,7 @@ impl Screen for Atlas {
         let mazes = cx.profile.mazes;
         let dark = self.dark;
         let mut go = Go::Stay;
+        let mut open_loom = false;
         {
             let mut p = cx.pen();
             let (w, h, u) = (p.w, p.h, p.u);
@@ -87,9 +88,9 @@ impl Screen for Atlas {
             if let Some(n) = rows.checked_mul(cols).and_then(|k| k.checked_sub(STAGES.len())).filter(|&n| n >= 2) {
                 let center = if rows % 2 == 1 { x0 + cw - step_x * n as f32 * 0.5 } else { x0 + step_x * n as f32 * 0.5 };
                 let bottom = y0 + ch - step_y * 0.5;
-                let measured = done[crate::levels::LAW_ROOMS..].iter().flatten().count();
-                p.spaced(center,bottom-2.0*u,11.5*u,0.16,"测量手记",Align::Center,of(BRASS,0.95));
-                p.text(center,bottom+15.0*u,11.0*u,&format!("{measured} / {}",STAGES.len()-crate::levels::LAW_ROOMS),Align::Center,of(IVORY,0.70));
+                let width = (step_x * n as f32 - 8.0 * u).min(144.0 * u);
+                let height = (step_y - 6.0 * u).min(41.0 * u);
+                open_loom = p.pill(id("loom"), center - width * 0.5, bottom - height * 0.5, width, height, "折光工坊", true);
             }
             let by = if tall || short { h - sb - 34.0 * u } else { h - sb - 26.0 * u };
             let (b0, b1) = if tall || short { (sl + 0.27 * aw, sl + 0.69 * aw) } else { (x0 + 0.25 * cw, x0 + 0.72 * cw) };
@@ -97,6 +98,9 @@ impl Screen for Atlas {
             let label = if mazes > 0 { format!("无尽迷宫 · {mazes}") } else { "无尽迷宫".into() };
             if p.word(id("maze"), b1, by, 16.0 * u, 0.2, &label, of(IVORY, 0.85)) { let seed = (p.time * 1000.0) as u64 ^ 0x4d; go = Go::Push(Box::new(Play::maze(seed, 0))) }
             if p.orb(id("back"), sl + 30.0 * u, st + 30.0 * u, 18.0 * u, Icon::Back, 0.0).clicked || p.touch.struck(Key::Escape) || p.touch.back { go = Go::Pop(Reply::Left) }
+        }
+        if open_loom && matches!(&go, Go::Stay) {
+            go = Go::Push(Box::new(super::loom::Desk::author(cx.host)));
         }
         let warm = smooth(self.enter);
         if let Some(r) = &mut self.room { r.preview(cx, Look { exposure: 0.85 * warm, vignette: 0.5, ..Look::default() }) }

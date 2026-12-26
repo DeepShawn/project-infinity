@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { Game } from './game'
+import { walk } from './walk'
 
 type Reading = {
   station:number; kind:string; ratio:number; period:number; horizon:number | null
@@ -23,29 +24,6 @@ async function room(g:Game, n:number) {
   await expect.poll(async()=> (await state(g)).tick).toBeGreaterThan(4)
   await g.tap('ruler')
   await g.spot('ruler-back')
-}
-
-async function walk(g:Game, touch:boolean) {
-  await expect.poll(async()=> (await state(g)).meter).toBeNull()
-  if(!touch) {
-    await g.page.keyboard.down('w')
-    try { await expect.poll(async()=> (await state(g)).done).toBe(true) }
-    finally { await g.page.keyboard.up('w') }
-    return
-  }
-  const {width,height}=g.page.viewportSize()!
-  const channel=await g.page.context().newCDPSession(g.page)
-  const stick=(type:'touchStart'|'touchMove'|'touchEnd',y:number)=>channel.send('Input.dispatchTouchEvent',{
-    type,touchPoints:type==='touchEnd'?[]:[{id:1,x:width*0.21,y:height*y}],
-  })
-  await stick('touchStart',0.78)
-  try {
-    await stick('touchMove',0.60)
-    await expect.poll(async()=> (await state(g)).done).toBe(true)
-  } finally {
-    await stick('touchEnd',0)
-    await channel.detach()
-  }
 }
 
 test('量尺拨圈、前后测站和脚下的光心 @gpu',async({page,browserName},info)=>{

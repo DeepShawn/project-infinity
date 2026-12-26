@@ -7,6 +7,7 @@ use inf_dimension::maze::{Cell, Maze};
 
 type Try = Result<(), String>;
 mod optics;
+pub mod loom;
 /// Rooms tied to the original seven laws. New field studies are optional.
 pub const LAW_ROOMS: usize = 16;
 pub struct Stage { pub id: &'static str, pub name: &'static str, /** What is learned here. */ pub about: &'static str, pub make: fn() -> Level, pub solve: fn(&mut Bot) -> Try }

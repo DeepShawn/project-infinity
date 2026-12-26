@@ -54,6 +54,7 @@ impl Host for Browser {
     fn import(&mut self) { self.page.imports() }
     fn want_motion(&mut self) { self.page.want_motion() }
     fn fullscreen(&mut self) { self.page.fullscreen() }
+    fn lab(&mut self) { self.page.lab() }
     fn submit(&mut self, id: u64, t: Task) { if !self.page.submit(id as f64, Uint8Array::from(&t.to_bytes()[..])) { self.here.submit(id, t) } }
     fn poll(&mut self) -> Option<(u64, Done)> { let d = self.done.borrow_mut().pop_front(); d.or_else(|| self.here.poll()) }
     fn clock(&self) -> f64 { self.page.clock() }

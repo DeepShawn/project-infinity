@@ -28,6 +28,8 @@ fn open(save: &Save, tier: usize, file: bool) -> Option<Box<dyn Screen>> {
             }
             Some(Box::new(Explore::visit(&a, save.get(b"FOLK").ok()?, save.get(b"FORK").ok()?)))
         }
+        Kind2::Chamber if save.raw(crate::levels::loom::KEY).is_some() =>
+            Some(Box::new(super::loom::Desk::guest(crate::levels::loom::Card::read(save)?))),
         Kind2::Chamber if save.raw(b"PLAN").is_some() => Some(Box::new(Studio::guest(Plan::read(save)?))),
         Kind2::Chamber => {
             if save.raw(b"LEVL")?.len() > 1024 * 1024 {
@@ -51,10 +53,15 @@ fn flight_card(bytes: &[u8]) -> Option<crate::harbor::Card> {
     if bytes.len()>128 || !bytes.starts_with("∞W".as_bytes()) {return None}
     crate::harbor::Card::read(&Save::bounded(bytes,&[],128).ok()?)
 }
+fn puzzle(bytes: &[u8]) -> Option<crate::levels::loom::Card> {
+    if bytes.len() > 64 || !bytes.starts_with("∞C".as_bytes()) { return None }
+    crate::levels::loom::Card::read(&Save::bounded(bytes, &[], 64).ok()?)
+}
 pub(super) fn is_preview(bytes: &[u8]) -> bool {
-    bytes.starts_with("∞P".as_bytes()) || bytes.starts_with("∞R".as_bytes()) || flight_card(bytes).is_some()
+    bytes.starts_with("∞P".as_bytes()) || bytes.starts_with("∞R".as_bytes()) || flight_card(bytes).is_some() || puzzle(bytes).is_some()
 }
 pub(super) fn preview(bytes: &[u8]) -> Option<Box<dyn Screen>> {
+    if let Some(c) = puzzle(bytes) { return Some(Box::new(super::loom::Desk::guest(c))) }
     if let Some(c)=flight_card(bytes) { return Some(Box::new(super::harbor::Harbor::letter(c)?)) }
     if bytes.starts_with("∞P".as_bytes()) {
         return super::journey::Passage::incoming(bytes).map(|s| Box::new(s) as Box<dyn Screen>)

@@ -2,7 +2,7 @@
 //! collision arena. Neither station number nor gate order encodes an answer.
 use super::*;
 
-fn gallery(l: &mut Level, space: u16, z: f64, free: bool, colors: [u8; 2]) {
+pub(super) fn gallery(l: &mut Level, space: u16, z: f64, free: bool, colors: [u8; 2]) {
     let stone = if space == 0 { Ivory } else { Ink };
     l.room(
         space,

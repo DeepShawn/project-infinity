@@ -101,3 +101,13 @@ test('没有网络也能打开', async ({ page, context, browserName }, info) =>
   await context.setOffline(false)
   g.clean()
 })
+
+test('从游戏设置打开技术实验室并运行实验', async ({ page }, info) => {
+  const g = await new Game(page, info).open()
+  await g.tap('set')
+  await g.reaches('settings')
+  await g.tap('lab')
+  await expect(page).toHaveURL(/\/project-infinity\/lab\.html$/, { timeout: 20_000 })
+  await expect(page.locator('#score')).toContainText('全部成立', { timeout: 90_000 })
+  g.clean()
+})

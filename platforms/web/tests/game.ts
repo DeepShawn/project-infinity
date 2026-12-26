@@ -128,8 +128,33 @@ export class Game {
   async fits(fields: string[]) {
     const v = this.page.viewportSize()!
     const previous: { name: string, x: number,y: number,w: number,h: number }[] = []
-    for (const name of fields) {
-      const r = await this.spot(name)
+    // Compare targets from the same frame. Sequential spot() calls can
+    // compare a target before a slide with a neighbour after that slide.
+    const rects = await this.page.waitForFunction(names => {
+      const engine = (window as Hooks).infinity!.game
+      const now = names.map(name => {
+        const r = engine.spot(name)
+        return r && { name, x:r[0]!, y:r[1]!, w:r[2]!, h:r[3]! }
+      })
+      const host = window as Hooks & { layoutCheck?: [string, number] }
+      if (!now.every(r => r !== undefined)) { delete host.layoutCheck; return null }
+      const signature = JSON.stringify(now, (_, v: unknown) => typeof v === 'number' ? Math.round(v) : v)
+      const time = (JSON.parse(engine.stats()) as { time: number }).time
+      if (host.layoutCheck?.[0] !== signature) host.layoutCheck = [signature,time]
+      if (time <= host.layoutCheck[1] + 0.09) return null
+      delete host.layoutCheck
+      return now
+    }, fields, { timeout: 60_000 }).catch(async (error: unknown) => {
+      const missing = await this.page.evaluate(names =>
+        names.filter(key => !(window as Hooks).infinity?.game.spot(key)), fields).catch(() => fields)
+      throw new Error('控件未同时就绪 ' + (missing.length ? missing : fields).join('、'), { cause: error })
+    })
+    const packed = await rects.jsonValue()
+    await rects.dispose()
+    if (!packed) throw new Error('画面控件未稳定')
+    expect(packed).toHaveLength(fields.length)
+    for (const r of packed) {
+      const { name } = r
       expect(r.x, name).toBeGreaterThanOrEqual(-1)
       expect(r.y, name).toBeGreaterThanOrEqual(-1)
       expect(r.x+r.w, name).toBeLessThanOrEqual(v.width+1)
@@ -140,7 +165,7 @@ export class Game {
         const dy = Math.min(r.y+r.h, b.y+b.h)-Math.max(r.y,b.y)
         expect(Math.min(dx,dy),name+' / '+b.name).toBeLessThan(1)
       }
-      previous.push({name,...r})
+      previous.push(r)
     }
   }
   clean(): void { expect(this.errors).toEqual([]) }

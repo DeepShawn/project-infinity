@@ -253,6 +253,54 @@ def ferry_trip(folder, out):
             "详见[航行记录](ferry-trip.json)。"]
 
 
+def loom_trip(folder, out):
+    import base64
+    reports = list((folder / "travel").rglob("loom-trip.json"))
+    require(len(reports) == 1, "缺少三重廊原生求解记录")
+    root = reports[0].parent
+    data = json.loads(reports[0].read_text())
+    record = data["record"]
+    expected = 5 + (7 + 10 / 2 + 5 / 4) * 8 / 7
+    for desk in [data["tested"], data["returned"], record["desk"], record["result"]]:
+        require(desk["lengths"] == [5, 7, 10] and abs(desk["goal"] - expected) <= 0.000005, "题面不一致")
+    require(data["tested"]["tested"] and not data["tested"]["guest"], "出题人未试走")
+    require(record["result"]["guest"] and record["result"]["tested"], "原生窗口未完成解题")
+    for incoming in (data["returned"], record["desk"]):
+        require(incoming["guest"] and not incoming["tested"] and "wire" not in incoming
+                and "solutions" not in incoming, "题笺带入了接线或通关记录")
+    for start in (data["start"], record["start"]):
+        require(start["links"] == [1, 0, 3, 2, 5, 4] and start["horizon"] == 15
+                and not start["stamped"] and not start["met"], "未从独立的三座长廊开始")
+    require([r["selected"] for r in record["readings"]] == [0, -1, 2, -1, 4, -1], "缺少逐对接线")
+    solved = record["readings"][-1]
+    require(not solved["stamped"] and not data["web"]["stamped"] and record["marked"]["stamped"],
+            "留印前后的顺序不符")
+    for loop in (data["web"], solved, record["marked"]):
+        require(loop["links"] == [3, 4, 5, 0, 1, 2] and loop["path"] == [0, 2, 4, 0]
+                and loop["met"] and loop["period"] == 3 and loop["ratio"] == 8
+                and len(loop["parts"]) == 4
+                and all(abs(a-b) < 1e-8 for a, b in zip(loop["parts"], [5, 7, 5, 1.25]))
+                and abs(loop["horizon"] - expected) < 1e-8, "原生与网页须复现相同的光路")
+    card = root / "three-halls.infinity"
+    posted = card.read_bytes()
+    require(0 < len(posted) <= 64 and posted == (root / "native" / card.name).read_bytes()
+            and b"WEFT" in posted and b"WARP" not in posted
+            and hashlib.sha256(posted).hexdigest() == data["sha256"]
+            and base64.urlsafe_b64encode(posted).decode().rstrip("=") == data["code"], "题面在传递中改变")
+    names = ["card", "enter"] + [f"gate-{i}" for i in (0, 3, 2, 5, 4, 1)]
+    names += ["loop", "mark", "walk", "solved", "back", "copy"]
+    require([s["name"] for s in record["steps"]] == names, "原生窗口操作不全")
+    for s in record["steps"]:
+        shot = root / "native" / (s["name"] + ".png")
+        require(hashlib.sha256(shot.read_bytes()).hexdigest() == s["sha256"], "工坊截图不符 " + s["name"])
+    shutil.copyfile(reports[0], out / "loom-trip.json")
+    shutil.copyfile(card, out / card.name)
+    return ["", "## 三座长廊，共用一个尽头", "",
+            f"[题笺](three-halls.infinity)共 {len(posted)} 字节。三条长廊为 10、14、20 米，"
+            f"两端测到的尽头都是 {expected:.6f} 米。原生窗口逐对接线、留印、步行再导出。"
+            "网页重开时仍从三条独立闭路开始。详见[测量记录](loom-trip.json)。"]
+
+
 def android_packages(paths):
     """Check packaged machine code, including the AAB delivered to stores."""
     expected = {(mode, abi) for mode in ("debug", "release") for abi in (*ANDROID_TARGETS, "universal")}
@@ -343,6 +391,7 @@ def collect(kind, folder, out):
         summary += round_trip(folder, out)
         summary += relay_trip(folder, out)
         summary += ferry_trip(folder, out)
+        summary += loom_trip(folder, out)
     (out / "TEST-REPORT.md").write_text("\n".join(summary) + "\n")
     for src in ["CHANGELOG.md", "docs/review/devices.md", "assets/fonts/OFL.txt"]:
         shutil.copyfile(ROOT / src, out / Path(src).name)

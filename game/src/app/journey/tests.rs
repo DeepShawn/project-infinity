@@ -93,7 +93,7 @@ fn only_portable_documents_and_progress_travel() {
         Some(p.clone())
     );
     for (key, tag) in &FILES[1..] {
-        if matches!(*key, "visit" | "charts") {
+        if matches!(*key, "visit" | "charts" | "loom") {
             assert!(trip.base.raw(tag).is_none());
             continue;
         }
@@ -106,7 +106,7 @@ fn only_portable_documents_and_progress_travel() {
         }
         assert_eq!(trip.base.raw(tag), h.load(key).as_deref());
     }
-    assert_eq!(trip.base.chunks.len() + 1, FILES.len());
+    assert_eq!(trip.base.chunks.len() + 2, FILES.len());
     assert_eq!(trip.base.get::<u16>(PASS), Ok(Some(V1)));
     assert!(Pack::collect(&h, &p).unwrap().info.omitted);
 }
@@ -328,4 +328,36 @@ fn only_completed_charts_upgrade_the_pack_and_are_isolated() {
             .get::<u16>(PASS),
         Ok(Some(V1))
     );
+}
+
+#[test]
+fn a_private_workshop_travels_as_an_unproven_copy() {
+    use levels::loom::{
+        Catalog, DEFAULT, FIRST,
+        paper::{Drawing, SLOT},
+    };
+    let mut sender = Quiet::default();
+    let mut profile = Profile::default();
+    let mut page = Drawing::default();
+    page.tested = Catalog::new(DEFAULT).unwrap().card(FIRST);
+    assert!(page.tested.is_some());
+    sender.save(SLOT, Some(&page.encode()));
+    let pack = Pack::collect(&sender, &profile).unwrap();
+    assert_eq!(pack.base.get::<u16>(PASS), Ok(Some(WITH_LOOM)));
+    assert_eq!(pack.info.drafts, 1);
+    assert_eq!(
+        pack.base.raw(b"WEAV"),
+        Some(Drawing::default().encode().as_slice())
+    );
+    let mut old = pack.base.clone();
+    old.put(PASS, &WITH_CHARTS);
+    assert!(Pack::inspect(old).is_none());
+    let mut invalid = pack.base.clone();
+    invalid.put(b"WEAV", &false);
+    assert!(Pack::inspect(invalid).is_none());
+    assert!(switch(&mut sender, &mut profile, Some(pack)));
+    assert_eq!(sender.load(SLOT), Some(Drawing::default().encode()));
+    sender.save(SLOT, None);
+    assert!(switch(&mut sender, &mut profile, None));
+    assert_eq!(sender.load(SLOT), Some(page.encode()));
 }

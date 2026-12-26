@@ -13,6 +13,8 @@ mod governor;
 mod harbor;
 pub mod home;
 mod inbox;
+mod loom;
+mod strand;
 mod letter;
 pub mod pen;
 pub mod play;
@@ -82,7 +84,7 @@ pub trait Host {
     fn clock(&self) -> f64 { 0.0 }
 }
 
-pub enum Reply { Left, Solved }
+pub enum Reply { Left, Solved, Weft(crate::levels::loom::Card) }
 /// Where to go after this frame.
 pub enum Go { Stay, Push(Box<dyn Screen>), Swap(Box<dyn Screen>), /** Transfer the selected simulation once covered. */ HandOff, Pop(Reply), /** All the way back to the first screen. */ Home }
 pub trait Screen {
@@ -272,6 +274,11 @@ impl App {
             }
             "sandbox" => Box::new(sandbox::Sandbox::open(self.host.load("sandbox"), self.profile.seed, self.gov.tier)),
             "atlas" => Box::new(atlas::Atlas::new(&self.profile)),
+            "loom" => Box::new(loom::Desk::author(self.host.as_ref())),
+            "weft" => {
+                let Some(guest) = loom::Desk::resume(self.host.as_ref()) else { return };
+                Box::new(guest)
+            }
             "studio" | "received" => Box::new(studio::Studio::resume(self.host.as_ref(), screen == "received")),
             "chamber" => {
                 let Some(p) = self.host.load("visit").and_then(|b| play::interrupted(&b)) else { return };

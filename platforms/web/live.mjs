@@ -1,7 +1,7 @@
 // Exercise the exact URL and its installed offline copy in a clean browser.
 // Only navigate, read and touch. This script neither deploys nor uploads data.
 import { chromium, devices } from '@playwright/test'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 
@@ -218,6 +218,86 @@ try {
   assert.equal(stamped.meter.count, 1)
   result.ruler = { first, cut, closed, stamped }
   await picture('offline-ruler')
+
+  // Compose and mail a new challenge on the installed, disconnected copy.
+  // Reopen it from the address in the same context. Progress must not travel with it.
+  assert.equal((await page.reload())?.fromServiceWorker(), true)
+  await enter('home')
+  await tap('rooms')
+  await enter('atlas')
+  await tap('loom')
+  await enter('loom')
+  await tap('loom-more:0')
+  await watch('goal', 20.14286)
+  const draft = await read()
+  assert.deepEqual(draft.lengths, [5, 7, 10])
+  assert.equal(draft.tested, false)
+  await picture('offline-loom')
+  await tap('loom-play')
+  await enter('chamber')
+  await page.waitForFunction(() => JSON.parse(window.infinity.game.peek()).tick > 4)
+  await tap('ruler')
+  await survey('station', 0)
+  const loose = await read()
+  assert.equal(loose.meter.horizon, 15)
+  for (const [a,b] of [[0,3],[2,5],[4,1]]) {
+    await tap('ruler-port:' + a)
+    await survey('selected', a)
+    await tap('ruler-port:' + b)
+    await page.waitForFunction(([i,j]) => JSON.parse(window.infinity.game.peek()).meter.links[i] === j, [a,b])
+  }
+  await survey('met', true)
+  const loop = await read()
+  assert.equal(loop.tick, loose.tick + 3)
+  assert.deepEqual(loop.meter.path, [0,2,4,0])
+  assert.ok(Math.abs(loop.meter.horizon - 141 / 7) < 1e-8)
+  assert.equal(loop.meter.ratio, 8)
+  await picture('offline-three')
+  await tap('ruler-stamp')
+  await survey('stamped', true)
+  await tap('ruler-stamp')
+  await watch('meter', null)
+  const pad = await context.newCDPSession(page)
+  const stick = (type, y) => pad.send('Input.dispatchTouchEvent', {
+    type, touchPoints: type === 'touchEnd' ? [] : [{id:1, x:76, y}],
+  })
+  await stick('touchStart',562)
+  try {
+    await stick('touchMove',432)
+    await watch('done', true)
+  } finally {
+    await stick('touchEnd',0)
+    await pad.detach()
+  }
+  await tap('next')
+  await enter('loom')
+  await watch('tested', true)
+  const tested = await read()
+  await tap('loom-send')
+  const download = page.waitForEvent('download')
+  await tap('loom-file')
+  const envelope = await download
+  assert.equal(envelope.suggestedFilename(), 'three-halls.infinity')
+  const bytes = await readFile(await envelope.path())
+  assert.equal(bytes.length, 24)
+  const code = bytes.toString('base64url')
+  assert.equal(code, '4oieQwExXjHEDQ0BV0VGVAcBBQcKzvh6')
+  const link = new URL(url)
+  link.hash = 'w=' + code
+  // A fragment-only navigation would stay in the author's document.
+  await page.goto('about:blank')
+  const visit = await page.goto(link.href, { waitUntil: 'domcontentloaded' })
+  assert.equal(visit?.fromServiceWorker(), true)
+  await enter('loom')
+  await watch('guest', true)
+  const guest = await read()
+  assert.equal(guest.tested, false)
+  assert.equal(guest.wire, undefined)
+  assert.equal(guest.goal, draft.goal)
+  assert.deepEqual(guest.lengths, draft.lengths)
+  await page.waitForFunction(() => !!window.infinity.game.spot('loom-play'))
+  result.loom = {draft, loose, loop, tested, code, guest}
+  await picture('offline-guest')
   await context.setOffline(false)
   const lab = await page.goto(new URL('lab.html', url).href)
   assert.equal(lab?.status(), 200)
@@ -227,7 +307,7 @@ try {
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])
-  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影与换尺通过')
+  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺与离线寄题通过')
   result.complete = true
 } catch (e) {
   result.errors.push(String(e))

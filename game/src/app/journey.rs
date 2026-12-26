@@ -19,7 +19,7 @@ mod view;
 pub(super) use view::Passage;
 
 // These names are private to the engine. No untrusted file chooses a storage key.
-const FILES: [(&str, &[u8; 4]); 12] = [
+const FILES: [(&str, &[u8; 4]); 13] = [
     ("profile", b"PROF"),
     ("explore", b"EXPL"),
     ("annals", b"ANNA"),
@@ -32,11 +32,13 @@ const FILES: [(&str, &[u8; 4]); 12] = [
     ("notebook", b"NOTE"),
     ("visit", b"RLY1"),
     (crate::harbor::Folio::SLOT, b"CHRT"),
+    (levels::loom::paper::SLOT, b"WEAV"),
 ];
 const PASS: &[u8; 4] = b"PASS";
 const V1: u16 = 1;
 const WITH_VISIT: u16 = 2;
 const WITH_CHARTS: u16 = 3;
+const WITH_LOOM: u16 = 4;
 const LIMIT: usize = 24 << 20;
 const INDEX: &str = "transfer_index";
 const BASE: &str = "transfer_base";
@@ -222,6 +224,9 @@ impl Pack {
         if s.raw(b"CHRT").is_some() {
             s.put(PASS, &WITH_CHARTS);
         }
+        if s.raw(b"WEAV").is_some() {
+            s.put(PASS, &WITH_LOOM);
+        }
         let mut pack = Self::inspect(s)?;
         pack.info.omitted = omitted;
         Some(pack)
@@ -237,7 +242,9 @@ impl Pack {
     fn inspect(mut s: Save) -> Option<Self> {
         if s.kind != Kind::Profile
             || s.get::<u16>(PASS).ok()??
-                != if s.raw(b"CHRT").is_some() {
+                != if s.raw(b"WEAV").is_some() {
+                    WITH_LOOM
+                } else if s.raw(b"CHRT").is_some() {
                     WITH_CHARTS
                 } else if s.raw(b"RLY1").is_some() {
                     WITH_VISIT
@@ -310,6 +317,10 @@ impl Pack {
             && (d.len() != 1 || d[0] > 2)
         {
             return None;
+        }
+        if let Some((_, d)) = s.chunks.iter_mut().find(|(t, _)| *t == tag(b"WEAV")) {
+            *d = levels::loom::paper::Drawing::portable(d)?;
+            info.drafts += 1;
         }
         for k in SLOTS {
             if let Some(d) = s.raw(tag_for(k)?) {
@@ -399,7 +410,7 @@ fn switch(h: &mut dyn Host, player: &mut Profile, incoming: Option<Pack>) -> boo
         for key in FILES
             .iter()
             .map(|(key, _)| *key)
-            .chain(["received", "parcel"])
+            .chain(["received", "parcel", super::loom::INCOMING])
         {
             h.write_disk(&overlay(key), None);
         }

@@ -10,7 +10,7 @@ use inf_physics::rigid::{
 
 mod panel;
 type Eye = (u16, V4, M4, f64);
-const MARKS: [&str; 8] = ["甲", "乙", "丙", "丁", "戊", "己", "庚", "辛"];
+use crate::app::strand::MARKS;
 
 #[derive(Default)]
 pub(super) struct Meter {

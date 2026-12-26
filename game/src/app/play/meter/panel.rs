@@ -1,8 +1,6 @@
 use super::*;
+use crate::app::strand::{self, BANDS, CORAL, MINT};
 use inf_renderer::ui::Rgba;
-const MINT: [f32; 3] = [0.52, 0.91, 0.78];
-const CORAL: [f32; 3] = [1., 0.57, 0.44];
-const BANDS: [[f32; 3]; 4] = [BRASS, BLUE, MINT, CORAL];
 
 fn text(p: &mut Pen, x: f32, y: f32, w: f32, px: f32, s: &str, color: Rgba) {
     let size = px * (w / p.width(s, px).max(1.)).min(1.);
@@ -252,75 +250,50 @@ impl Meter {
         } else {
             l.y + l.h - 91. * u
         };
+        let mut widths = [0.; 6];
+        for (v, g) in widths.iter_mut().zip(&c.level.portals) {
+            *v = 2. * g.gate.half.x
+        }
         let count = c.level.portals.len();
-        let step = w / count as f32;
-        let center = |i: usize| x + step * (i as f32 + 0.5);
-        for (i, g) in c.level.portals.iter().enumerate() {
-            let j = sh.links[i];
-            let pair = j.map_or(i, |k| i.min(k as usize));
-            let selected = self.selected == Some(i as u16);
-            let color = if selected {
-                IVORY
-            } else if j.is_some() {
-                BANDS[pair % 4]
-            } else {
-                BLUE
-            };
-            if let Some(k) = j
-                && (k as usize) > i
-            {
-                let (a, b) = (center(i), center(k as usize));
-                let dy = if (k as usize) - i > 1 { 14. } else { 6. };
-                let bend = y - 17. * u - dy * u;
-                p.ui.line(a, y - 14. * u, a, bend, 1., of(color, 0.7));
-                p.ui.line(b, y - 14. * u, b, bend, 1., of(color, 0.7));
-                p.ui.line(a, bend, b, bend, 1., of(color, 0.7));
-            }
-            let x = center(i);
-            let q = p.press(
-                nth(id("ruler-port"), i),
-                x - step * 0.5 + 1.,
-                y - 20. * u,
-                step - 2.,
-                40. * u,
-            );
-            let left = x - step * 0.5 + 3. * u;
-            let radius = 7. * u;
-            p.ui.rect(
-                left,
-                y - 15. * u,
-                step - 6. * u,
-                31. * u,
-                radius,
-                of(color, if selected || q.down { 0.28 } else { 0.08 }),
-            );
-            p.ui.stroke(
-                left,
-                y - 15. * u,
-                step - 6. * u,
-                31. * u,
-                radius,
-                1.,
-                of(color, if selected { 1. } else { 0.47 }),
-            );
-            let label = format!("{} {:.2}", MARKS[i], 2. * g.gate.half.x);
-            text(p, x, y, step - 9. * u, 13. * u, &label, of(color, 1.));
-            if q.clicked && cmds.is_empty() {
-                self.warned = false;
-                if let Some(a) = self.selected.take() {
-                    cmds.push(if a == i as u16 {
-                        Cmd::Unsew(a)
-                    } else {
-                        Cmd::Sew(a, i as u16)
-                    });
+        if let Some(i) = strand::handles(
+            p,
+            id("ruler-port"),
+            [x, y, w],
+            &sh.links,
+            &widths[..count],
+            self.selected,
+        ) && cmds.is_empty()
+        {
+            self.warned = false;
+            if let Some(a) = self.selected.take() {
+                cmds.push(if a == i {
+                    Cmd::Unsew(a)
                 } else {
-                    self.selected = Some(i as u16);
-                    p.play(Kind::Tick, 0.75, 1.);
-                }
+                    Cmd::Sew(a, i)
+                });
+            } else {
+                self.selected = Some(i);
+                p.play(Kind::Tick, 0.75, 1.);
             }
         }
+        let galleries;
         let hint = if self.selected.is_some() {
             "再点一门连通 · 同门断开"
+        } else if count == 6
+            && c.level
+                .portals
+                .chunks_exact(2)
+                .all(|g| g[0].gate.space == g[1].gate.space)
+        {
+            let gates = &c.level.portals;
+            let length = |i: usize| distance((gates[i].gate.pos - gates[i + 1].gate.pos).len());
+            galleries = format!(
+                "点两门接线 · 廊长 {} / {} / {} 米",
+                length(0),
+                length(2),
+                length(4)
+            );
+            &galleries
         } else {
             "点两门接线 · 数字是门宽（米）"
         };
@@ -558,7 +531,7 @@ impl Meter {
         let mount = self.mounted(s);
         let wire = mount.is_some()
             && c.level.powers & power::FOLD != 0
-            && (2..=4).contains(&c.level.portals.len())
+            && (2..=6).contains(&c.level.portals.len())
             && c.level.portals.iter().all(|q| q.free);
         let mut p = cx.pen();
         if self.help {

@@ -11,7 +11,7 @@ use std::collections::VecDeque;
 
 /// Where a chamber comes from, which decides what happens after it.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Origin { Stage(usize), /** Guards a law of the universe. */ Law { law: usize, stage: usize }, Maze { seed: u64, run: u32 }, /** Found in the world, or sent by someone. */ Other(String), /** Being built. */ Draft, /** Returning a city imprint. */ Courier }
+pub enum Origin { Stage(usize), /** Guards a law of the universe. */ Law { law: usize, stage: usize }, Maze { seed: u64, run: u32 }, /** Found in the world, or sent by someone. */ Other(String), /** Being built. */ Draft, /** Returning a city imprint. */ Courier, Weft { card: levels::loom::Card, guest: bool } }
 impl Origin { /** The built-in chamber this is, if it is one. */ pub fn stage(&self) -> Option<usize> { match self { Origin::Stage(i) | Origin::Law { stage: i, .. } => Some(*i), _ => None } } }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sheet { None, Menu, Laws, Meter }
@@ -537,8 +537,10 @@ impl Play {
             Origin::Maze { run, .. } => ("迷宫".into(), format!("已连破 {} 座四维迷宫", run + 1), "下一座"),
             Origin::Other(s) => (level.name.clone(), s.clone(), "离开"),
             Origin::Courier => (level.name.clone(), "希安收到了你的回信".into(), "收下回信章"),
+            Origin::Weft { guest, .. } => (level.name.clone(), "三座长廊，共用一个尽头".into(), if *guest { "收下题笺" } else { "继续创作" }),
             Origin::Draft => (level.name.clone(), "它可以被解开".into(), "继续创作"),
         };
+        let solved = || match &origin { Origin::Weft { card, .. } => Reply::Weft(*card), _ => Reply::Solved };
         let size = (26.0 * u).min(w * 0.89 / (1.35 * title.chars().count().max(1) as f32));
         p.spaced(x, y + 22.0 * u, size, 0.35, &title, Align::Center, of(IVORY, 1.0));
         p.text(x, y + 54.0 * u, 14.5 * u, &sub, Align::Center, of(BRASS, 0.95));
@@ -551,11 +553,11 @@ impl Play {
                     Origin::Stage(i) if i + 1 < levels::STAGES.len() => Go::Swap(Box::new(Play::stage(i + 1))),
                     Origin::Law { law, .. } if let Some(i) = crate::explore::quest::LAWS[*law].rooms.iter().copied().find(|r| cx_solved.iter().all(|s| s != levels::STAGES[*r].id)) => Go::Swap(Box::new(Play::new(levels::build(&levels::STAGES[i]), Origin::Law { law: *law, stage: i }))),
                     Origin::Maze { seed, run } => Go::Swap(Box::new(Play::maze(inf_core::hash::seed(*seed, *run as u64 + 1), run + 1))),
-                    _ => Go::Pop(Reply::Solved),
+                    _ => Go::Pop(solved()),
                 };
             }
             if p.word(id("again"), x - 62.0 * u, action + 48.0 * u, 14.0 * u, 0.2, "再来一次", of(IVORY, 0.75)) { self.restart(); return Go::Stay }
-            if p.word(id("leave"), x + 62.0 * u, action + 48.0 * u, 14.0 * u, 0.2, "离开", of(IVORY, 0.75)) { go = Go::Pop(Reply::Solved) }
+            if p.word(id("leave"), x + 62.0 * u, action + 48.0 * u, 14.0 * u, 0.2, "离开", of(IVORY, 0.75)) { go = Go::Pop(solved()) }
             if offer && p.word(id("relay"), x, action + 94.0 * u, 15.0 * u, 0.18, "房间接力", of(BRASS, 0.98)) { return self.relay() }
         }
         go
@@ -610,16 +612,25 @@ impl Play {
     }
     /// Draws the room without anyone being able to touch it, for the chart of chambers.
     pub fn preview(&mut self, cx: &mut Cx, look: Look) {
+        self.preview_at(cx, [0.; 2], look)
+    }
+    /// Place the centre of the viewed doorway in the uncovered part of a
+    /// full-bleed preview. Moving the camera frame also moves nested views.
+    pub(super) fn preview_at(&mut self, cx: &mut Cx, focus: [f64; 2], look: Look) {
         let tan = lens(cx.w, cx.h);
         let t = cx.time;
         if self.s.now().tick < 40 { self.s.step(Input::default()); }
         self.scene.update(&self.s, 1.0, t);
         let mut e = view::eye(&self.s, 1.0);
-        let sway = 0.16 * m::sin(t * 0.17);
-        let (s, c) = m::sincos(sway);
-        let (r, b) = (e.2.c[0], e.2.c[2]);
-        e.2.c[0] = r * c + b * s;
-        e.2.c[2] = b * c - r * s;
+        let sway = if cx.profile.calm { 0. } else if focus==[0.;2]{0.16}else{0.037};
+        let (sy, cy) = m::sincos(m::atan2(focus[1]*tan[1],1.));
+        let pan = m::atan2(-focus[0]*tan[0]*cy,1.) + sway*m::sin(t*0.17);
+        let (s, c) = m::sincos(pan);
+        let (r, up, b) = (e.2.c[0], e.2.c[1], e.2.c[2]);
+        let back=b*c-r*s;
+        e.2.c[0] = r*c+b*s;
+        e.2.c[1] = up*cy-back*sy;
+        e.2.c[2] = back*cy+up*sy;
         let room = self.scene.room(self.s.now(), e, tan, t);
         cx.show(&[Layer::Room(room, false)], Look { ao: 0.9, tan: tan.map(|v| v as f32), ..look }, false);
     }
@@ -628,8 +639,13 @@ impl Play {
 impl Screen for Play {
     fn name(&self) -> &'static str { "chamber" }
     fn guest_attempt(&self) -> bool { self.visitor }
-    fn handoff_measure(&self) -> Option<String> { Some(super::relay::measure(&self.s, self.visitor, self.sheet==Sheet::Menu, false)) }
-    fn checkpoint(&self) -> Option<&'static str> { (!self.visitor && !matches!(self.origin, Origin::Draft | Origin::Courier)).then_some(self.name()) }
+    fn handoff_measure(&self) -> Option<String> {
+        if matches!(self.origin, Origin::Weft { .. }) {
+            return (self.sheet == Sheet::Meter).then(|| self.meter.peek(&self.s))
+        }
+        Some(super::relay::measure(&self.s, self.visitor, self.sheet==Sheet::Menu, false))
+    }
+    fn checkpoint(&self) -> Option<&'static str> { (!self.visitor && !matches!(self.origin, Origin::Draft | Origin::Courier | Origin::Weft { .. })).then_some(self.name()) }
     fn peek(&self) -> String {
         let c = self.s.now();
         let (p, w, held) = self.s.me().map_or((V4::ZERO, 0.0, false), |a| (a.feet, a.frame.c[3].w, a.held.is_some()));
@@ -755,7 +771,7 @@ impl Screen for Play {
         if self.checkpoint().is_some() && self.over.is_none() && self.s.now().tick > 120 {
             if self.s.outside.is_some() { self.s.give_up() }
             let mut s = self.s.store();
-            let o = match &self.origin { Origin::Stage(i) => (0u8, *i as u64, String::new()), Origin::Law { law, stage } => (4, *stage as u64, law.to_string()), Origin::Maze { seed, run } => (1, *seed, run.to_string()), Origin::Other(t) => (2, 0, t.clone()), Origin::Draft | Origin::Courier => (3, 0, String::new()) };
+            let o = match &self.origin { Origin::Stage(i) => (0u8, *i as u64, String::new()), Origin::Law { law, stage } => (4, *stage as u64, law.to_string()), Origin::Maze { seed, run } => (1, *seed, run.to_string()), Origin::Other(t) => (2, 0, t.clone()), Origin::Draft | Origin::Courier | Origin::Weft { .. } => (3, 0, String::new()) };
             s.put(b"FROM", &o);
             cx.host.save("visit", Some(&s.encode()));
         }

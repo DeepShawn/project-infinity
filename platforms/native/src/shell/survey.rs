@@ -8,6 +8,7 @@ pub(super) struct Survey {
     since: Option<f64>,
     travel: bool,
     ferry: bool,
+    loom: bool,
 }
 
 #[derive(PartialEq)]
@@ -24,6 +25,7 @@ impl Survey {
         (plan.stop.is_some() || std::env::var_os("INFINITY_SURVEY").is_some() || std::env::var_os("INFINITY_SELFTEST").is_some() || std::env::args().any(|v| v == "--selftest"))
             .then(|| Self {
                 travel: plan.stop.is_some() && std::env::var_os("INFINITY_TRAVEL_TEST").is_some(),
+                loom: plan.stop.is_some() && std::env::var_os("INFINITY_LOOM_TEST").is_some(),
                 ferry: plan.stop.is_some() && std::env::var_os("INFINITY_FERRY_TEST").is_some(),
                 ..Self::default()
             })
@@ -37,6 +39,11 @@ impl Survey {
         crate::simulator::submitted(app.r.presented);
         let view = app.screen();
         let control = match view {
+            "loom" if self.loom && app.spot("loom-file").is_some() => "loom-file",
+            "loom" if self.loom => "loom-play",
+            "chamber" if self.loom && app.spot("next").is_some() => "next",
+            "chamber" if self.loom && app.spot("ruler-stamp").is_some() => "ruler-stamp",
+            "chamber" if self.loom => "ruler",
             "harbor" if self.ferry && app.spot("ferry-next").is_some() => "ferry-world",
             "harbor" if self.ferry && app.spot("ferry-retry").is_some() => "ferry-retry",
             "harbor" if self.ferry => "ferry-launch",
@@ -66,7 +73,12 @@ impl Survey {
         let Some(at) = center(rect, size, scale) else { return };
         // The ferry observation contains only the numeric dial, time,
         // navigation and validation fields. It runs in timed checks only.
-        let flight=(self.ferry && matches!(view,"harbor"|"postlight")).then(||app.peek());
+        let flight = match view {
+            "loom" if self.loom => Some(app.peek()),
+            "chamber" if self.loom && control=="ruler-stamp" => app.handoff_measure(),
+            "harbor" | "postlight" if self.ferry => Some(app.peek()),
+            _ => None,
+        };
         let next = Layout { view, size, control, at, flight };
         if self.last.as_ref() != Some(&next) {
             self.last = Some(next);
@@ -77,6 +89,21 @@ impl Survey {
             self.since = None;
             // Explicit timed travel checks report the numeric preview and
             // another touch target. Never print player text or file contents.
+            if self.loom {
+                if let Some(value) = next.flight.as_ref() {
+                    log::info!("PROBE weave {value}");
+                }
+                let extras:&[&str]=match control {
+                    "loom-play"=>&["loom-send"],
+                    "ruler-stamp"=>&["ruler-port:0","ruler-port:3","ruler-port:2","ruler-port:5","ruler-port:4","ruler-port:1"],
+                    _=> &[],
+                };
+                for extra in extras {
+                    if let Some(pt)=app.spot(extra).and_then(|r| center(r,size,scale)) {
+                        log::info!("PROBE hit {view} {extra} {} {} {} {}",pt[0],pt[1],size.0,size.1);
+                    }
+                }
+            }
             if self.ferry {
                 if let Some(value) = next.flight.as_ref() {
                     let name=if view=="postlight" {"post"} else {"ferry"};
