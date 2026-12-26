@@ -13,6 +13,12 @@ pub struct Set { pub mesh: u64, pub from: u32, pub many: u32 }
 /// A shadow map and what casts shadows into it.
 #[derive(Clone, Copy, Debug)]
 pub struct Cast<'a> { /** Changes whenever anything else here does: the map is drawn only then. */ pub rev: u64, /** Its middle in metres from the planet's centre; items are placed relative to it. */ pub at: V3, /** Towards the sun. */ pub sun: V3, pub range: f64, pub items: &'a [Prop], pub sets: &'a [Set] }
+/// A town plan in its local tangent plane. All distances are in metres.
+#[derive(Clone, Copy, Debug)]
+pub struct Streets {
+    pub centre: V3, pub x: V3, pub z: V3, pub radius: f64,
+    pub first: f64, pub pitch: f64, pub age: usize,
+}
 #[derive(Clone, Copy, Debug)]
 pub struct WildView<'a> {
     /// Placed relative to the eye.
@@ -25,6 +31,7 @@ pub struct WildView<'a> {
     pub herd: Option<Herd<'a>>,
     /// Whatever grows between the eye and this ball, relative to the eye, makes room for the view.
     pub open: Option<(V3, f64)>,
+    pub streets: Option<Streets>,
 }
 /// Animals: every one has a row of bones, and `size[3]` of its item says which.
 #[derive(Clone, Copy, Debug)]
@@ -108,10 +115,10 @@ impl Wild {
                 r.jobs.push(Job { layer: i, off, items: if c.items.is_empty() { 0 } else { s.stream.push(c.items) }, sets, moving: false });
             }
         }
-        if let Some(h) = v.herd.as_ref().filter(|h| !h.items.is_empty() && h.bones.len() >= ROW) {
+        if let Some(h) = v.herd.as_ref().filter(|h| h.bones.len() >= ROW) {
             self.pose(g, s, h.bones);
             let known = |v: &[Set]| -> Vec<Set> { v.iter().filter(|q| q.many > 0 && self.has(q.mesh)).copied().collect() };
-            r.herd = (s.stream.push(h.items), known(h.sets));
+            if !h.items.is_empty() { r.herd = (s.stream.push(h.items), known(h.sets)) }
             if let Some(c) = h.cast.filter(|_| v.side > 0) { let off = uniform(s, Place::Cast(CASTS)); r.jobs.push(Job { layer: CASTS, off, items: if c.items.is_empty() { 0 } else { s.stream.push(c.items) }, sets: known(c.sets), moving: true }) }
         }
         for (id, near) in v.turf.iter().map(|t| (t, near(t))) {

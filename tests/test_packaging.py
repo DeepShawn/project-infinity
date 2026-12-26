@@ -1,0 +1,109 @@
+"""Release guardrails using inert fixtures. Actual signing requires an Apple runner."""
+import datetime as dt
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from tools.apple_profile import BUNDLE, options
+from tools.evidence import hashes, version, web
+
+
+class AppleProfileTests(unittest.TestCase):
+    def setUp(self):
+        self.now = dt.datetime(2026, 1, 15)
+        self.team = "TEST000001"
+        self.meta = {
+            "ApplicationIdentifierPrefix": [self.team],
+            "TeamIdentifier": [self.team],
+            "UUID": "11111111-2222-3333-4444-555555555555",
+            "Platform": ["iOS"],
+            "CreationDate": self.now - dt.timedelta(days=1),
+            "ExpirationDate": self.now + dt.timedelta(days=1),
+            "Entitlements": {
+                "application-identifier": self.team + "." + BUNDLE,
+                "com.apple.developer.team-identifier": self.team,
+            },
+            "DeveloperCertificates": [b"metadata fixture, no private key"],
+        }
+        self.cert = hashlib.sha1(self.meta["DeveloperCertificates"][0], usedforsecurity=False).hexdigest().upper()
+        self.identities = f'  1) {self.cert} "fixture"\n'
+
+    def check(self):
+        return options(self.meta, self.identities, self.now)
+
+    def test_local_export_only(self):
+        _, uuid, chosen, opts = self.check()
+        self.assertEqual(self.cert, chosen)
+        self.assertEqual(opts["destination"], "export")
+        self.assertEqual(opts["method"], "app-store-connect")
+        self.assertEqual(opts["provisioningProfiles"], {BUNDLE: uuid})
+        self.meta["ProvisionedDevices"] = ["one"]
+        self.assertEqual(self.check()[3]["method"], "release-testing")
+        self.meta["ProvisionsAllDevices"] = True
+        self.assertEqual(self.check()[3]["method"], "enterprise")
+
+    def test_expired_or_early_rejected(self):
+        for change in (-1, 1):
+            with self.assertRaises(ValueError):
+                options(self.meta, self.identities, self.now + dt.timedelta(days=change * 2))
+
+    def test_development_or_wrong_app_rejected(self):
+        self.meta["Entitlements"]["get-task-allow"] = True
+        with self.assertRaises(ValueError):
+            self.check()
+        self.meta["Entitlements"]["get-task-allow"] = False
+        self.meta["Entitlements"]["application-identifier"] = self.team + ".other"
+        with self.assertRaises(ValueError):
+            self.check()
+
+    def test_missing_certificate_rejected(self):
+        self.identities = "0 valid identities found"
+        with self.assertRaises(ValueError):
+            self.check()
+
+    def test_no_data_from_profile_is_a_path(self):
+        self.meta["UUID"] = "../../other"
+        with self.assertRaises(ValueError):
+            self.check()
+
+
+class EvidenceTests(unittest.TestCase):
+    def test_versions_agree(self):
+        self.assertRegex(version(), r"^\d+\.\d+\.\d+$")
+
+    def test_files_hashed_in_sorted_order(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d)
+            (p / "z").write_bytes(b"z")
+            (p / "a").write_bytes(b"world")
+            files = hashes(p)
+            self.assertEqual(list(files), ["a", "z"])
+            self.assertEqual(files["a"], {"bytes": 5, "sha256": hashlib.sha256(b"world").hexdigest()})
+            (p / "unexpected.p12").touch()
+            with self.assertRaises(ValueError):
+                hashes(p)
+
+    def test_report_must_include_all_shards_and_cannot_hide_failures(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            out = root / "reports"
+            out.mkdir()
+            for name in ("index.html", "lab.html", "sw.js", "manifest.webmanifest", "wasm/audio.wasm", "assets/engine.wasm"):
+                f = root / "web" / name
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.touch()
+            for i, browser in enumerate(["chromium"] * 3 + ["webkit"]):
+                with self.assertRaises(ValueError):
+                    web(root, out)
+                folder = root / f"browser-{browser}-{i}"
+                folder.mkdir()
+                stats = dict(unexpected=0, expected=1, skipped=2, flaky=0)
+                (folder / "report.json").write_text(json.dumps({"stats": stats}))
+                (folder / "report.xml").touch()
+            self.assertIn("browser-webkit-3", "".join(web(root, out)))
+            stats["unexpected"] = 1
+            (folder / "report.json").write_text(json.dumps({"stats": stats}))
+            with self.assertRaises(ValueError):
+                web(root, out)

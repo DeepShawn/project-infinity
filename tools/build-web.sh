@@ -8,7 +8,7 @@ OPT=${WASM_OPT:-wasm-opt}
 FAST=${FAST:-}
 PROFILE=${PROFILE:-web}
 OUT=platforms/web/src/wasm
-cargo build --quiet --profile "$PROFILE" --target wasm32-unknown-unknown -p inf-web -p inf-worklet
+cargo build --locked --quiet --profile "$PROFILE" --target wasm32-unknown-unknown -p inf-web -p inf-worklet
 DIR=target/wasm32-unknown-unknown/$PROFILE
 mkdir -p "$OUT" platforms/web/public/wasm
 "$BINDGEN" --target web --no-typescript --out-dir "$OUT" --out-name infinity "$DIR/inf_web.wasm"

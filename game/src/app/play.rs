@@ -514,6 +514,7 @@ impl Play {
 
 impl Screen for Play {
     fn name(&self) -> &'static str { "chamber" }
+    fn checkpoint(&self) -> Option<&'static str> { (!matches!(self.origin, Origin::Draft)).then_some(self.name()) }
     fn peek(&self) -> String {
         let c = self.s.now();
         let (p, w, held) = self.s.me().map_or((V4::ZERO, 0.0, false), |a| (a.feet, a.frame.c[3].w, a.held.is_some()));

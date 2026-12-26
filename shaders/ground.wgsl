@@ -8,13 +8,16 @@ struct U {
     look: vec4<f32>,   // seed, kind of sea (0 none, 1 water, 2 lava), height of clouds, opacity of the ground
     sky: vec4<f32>,    // orientation of the painted sky
     plant: vec4<f32>,  // colour of plants; w: whether the life map is loaded
-    more: vec4<f32>,   // brightness of the painted sky, steps for the sky, distance at which grass ends, whether shadows are drawn
+    more: vec4<f32>,   // brightness of the painted sky, steps for the sky, distance at which grass ends, local age
     shift: vec4<f32>,  // where the things that are drawn have their origin, relative to the eye; w: strength of the wind
     base: vec4<f32>,   // the same relative to the planet, repeated every 512 m
     wind: vec4<f32>,   // direction of the wind; w: brightness of lamps
     casts: vec4<f32>,  // how many shadow maps, size of a texel in each of them, side of a map
     herd: vec4<f32>,   // the map of all that moves: size of a texel, 0 without one
     open: vec4<f32>,   // the middle of what must stay visible, relative to the eye, and its radius; 0: nothing
+    town: vec4<f32>,   // centre relative to the eye; w: outer street radius, 0 for no settlement
+    east: vec4<f32>,   // the first avenue; w: radius of the first row of houses
+    south: vec4<f32>,  // the other avenue; w: row spacing
     shade: array<mat4x4<f32>, 3>,
 };
 @group(0) @binding(0) var<uniform> u: U;
@@ -50,6 +53,32 @@ fn daylight(c: f32) -> vec3<f32> {
     // Light of the open sky: bluish by day, faint and warm at dusk.
     let k = smoothstep(-0.22, 0.35, c);
     return (u.air.beta.rgb * 0.55 + u.air.beta.w * 0.6) * u.air.color.rgb * u.air.size.w * 0.25 * k + vec3(0.0060, 0.0085, 0.0140);
+}
+// A town has four avenues. The nearest lamp is on the right shoulder of one
+// avenue, every other block. Work in the settlement frame, even at night.
+fn lantern(q: vec3<f32>, mu: f32) -> vec3<f32> {
+    if (mu >= 0.10 || u.town.w == 0.0 || u.more.w < 0.5) { return vec3(0.0); }
+    let d = q - u.town.xyz;
+    let p = vec2(dot(d, u.east.xyz), dot(d, u.south.xyz));
+    let h = dot(d, cross(u.south.xyz, u.east.xyz));
+    let night = 1.0 - smoothstep(-0.09, 0.10, mu);
+    var warm = 0.0;
+    if (u.more.w < 1.5) {
+        // A single fire in the square.
+        let s = vec3(p, h - 0.85);
+        warm = (0.42 + 0.04 * sin(7.0 * u.c.back.w)) / (1.0 + dot(s,s));
+    } else if (u.more.w >= 7.0) {
+        let a = select(p * sign(p.y), vec2(-p.y, p.x) * sign(p.x), abs(p.x) > abs(p.y));
+        let row = u.east.w - 0.5 * u.south.w;
+        let spacing = 2.0 * u.south.w;
+        let z = row + spacing * round((a.y - row) / spacing);
+        if (z <= u.town.w - 2.0) {
+            let v = vec3(a - vec2(3.3, z), h - 3.72);
+            let r2 = dot(v, v);
+            warm = 1.9 * (1.0 - smoothstep(24.0, 115.0, r2)) / (1.0 + r2);
+        }
+    }
+    return vec3(1.0, 0.56, 0.22) * warm * night;
 }
 fn heaven(d: vec3<f32>) -> vec3<f32> { return textureSampleLevel(t_sky, s_clamp, turn(u.sky, d), 0.0).rgb * u.more.x; }
 

@@ -1,0 +1,49 @@
+# 构建、签名和交付
+
+先确认 [版本记录](../../CHANGELOG.md)、[真机范围](../review/devices.md)、工作区版本、Web 包版本和 Xcode 版本一致。生成的包只对应打包它的提交。GitHub Actions 的 [网页工作流](../../.github/workflows/ci.yml) 和 [原生工作流](../../.github/workflows/native.yml) 是可执行的构建说明。
+
+## Web
+
+1. 根目录用 `tools/build-web.sh` 编译同源游戏和音频工作线程。在 `platforms/web` 运行 `npm ci` 和 `npm run build`。Vite 生成相对资源路径、离线清单、字体与两个页面。校验脚本检查静态引用和体积预算。
+2. Playwright 使用 `/project-infinity/` 子路径运行 Chromium 的三个分片及 WebKit。各 JSON 与 JUnit 报告随对应任务保存。脚本按报告分别列出首过、重试后通过、跳过与失败。
+3. 默认分支还会检查 Pages 是否启用且源为 GitHub Actions。条件满足时部署实际通过测试的工件。未启用时会标注跳过，不能用整个工作流的绿色状态判断是否上线。
+4. 发布后运行 `node tools/verify-pages.mjs dist https://站点/项目路径/` 核对实际响应。Service Worker 使用部署范围及内容版本标记缓存，同源多个仓库互不清理。重要内容不要只放在浏览器缓存里。
+
+## Android
+
+使用 JDK 21、Android SDK 36、Build Tools 36.0.0、NDK 29.0.14206865，并设置 `ANDROID_HOME`。编译器、Gradle 配置和程序入口分别见 `tools/build-android.sh`、`platforms/android/` 以及 `platforms/native/`。
+
+```bash
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+tools/build-android.sh engine
+tools/build-android.sh debug
+tools/release-android.sh
+```
+
+任何核心代码变动后都要重新执行 engine 步骤。检查各 ABI 的 ELF 段和 APK 文件对齐。产物在 `platforms/android/app/build/outputs`。Debug 用调试签名，Release 在缺少凭据时显式标记 unsigned。AAB 用于分发流程，无法当作 APK 直接安装。
+
+如需发行签名，在可控的 GitHub Secrets 中设置二进制密钥库的 Base64 文本 `INFINITY_KEYSTORE_BASE64`、`INFINITY_KEYSTORE_PASSWORD`、`INFINITY_KEY_ALIAS`、`INFINITY_KEY_PASSWORD`。脚本只在临时目录解码，退出时清理。签名成功路径对 APK 运行 apksigner，对 AAB 运行 jarsigner 验证。
+
+## iOS 与 iPadOS
+
+使用有对应平台 SDK 的 Apple Silicon Mac、Xcode 和 XcodeGen。平台壳将同源静态库链接到应用，使用 Metal。首次先生成工程，再构建模拟器或设备归档。
+
+```bash
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+cd platforms/ios
+xcodegen generate
+xcodebuild build -project Infinity.xcodeproj -scheme Infinity -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath build/derived
+cd ../..
+tools/test-ios.sh platforms/ios/build/derived/Build/Products/Debug-iphonesimulator/Infinity.app target/proof/ios
+tools/archive-ios.sh
+```
+
+缺少签名材料时只在 `platforms/ios/build/delivery` 输出待签名的设备归档。合法分发需要 `INFINITY_IOS_P12` 和 `INFINITY_IOS_PROFILE` 分别保存 p12 证书与 mobileprovision 的 Base64 内容，并由 `INFINITY_IOS_PASSWORD` 提供导出密码。脚本检查应用标识 `io.github.deepshawn.infinity`、证书身份、团队、期限与分发类型。临时钥匙串在退出时移除。仅上传归档或导出的 IPA。取得合法签名后还要验证实际渠道的安装与启动。工作流不会自动提交应用商店。
+
+## 桌面与测试证据
+
+Windows 使用 MSVC，Linux 使用 GNU，macOS 使用 Apple Silicon。分别构建 Debug 和 Release，Windows 分开上传两个 EXE。Release 用 `--selftest` 做状态摘要、模拟基准和图形接口读回，用 `--window 12` 运行窗口。模拟器测试把游戏自己的报告和截屏取回。原生设备、模拟器、软件光栅器、浏览器视口应分栏解释。
+
+签名 Secrets 只对受控的默认分支和受保护的版本标签开放，PR 和普通开发分支无法获取。凭据不应出现在代码、命令记录、日志及测试目录中。配置不全会失败。使用签名作业前由仓库所有者检查工作流和分支保护。
+
+`tools/evidence.py` 读取同一运行的构建文件和报告，核对平台集合、版本、测试及签名标记。网页和原生各自生成 `TEST-REPORT.md`、`release.json`、`SHA256SUMS`、更新记录、字体许可与设备限制。按各自的 Actions 制品名将包解压到并列目录，在其父目录运行 `sha256sum -c 发行记录目录/SHA256SUMS`。校验值对应解压后的文件。

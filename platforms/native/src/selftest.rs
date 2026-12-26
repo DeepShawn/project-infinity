@@ -7,6 +7,8 @@ use inf_game::{app::{App, Caps, Quiet}, lab};
 use inf_renderer::{Gpu, wgpu::{DeviceType, Instance, InstanceDescriptor, PollType}};
 use std::{fmt::Write, path::Path, time::Instant};
 
+mod notebook;
+
 pub fn version() -> String { format!("掌中无限 {}（{} {}，{}）", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH, option_env!("INFINITY_BUILD").unwrap_or("本地构建")) }
 /// Size of the pictures.
 const W: u32 = 960;
@@ -24,7 +26,7 @@ fn alive(px: &[u8]) -> (f64, usize) {
     ((q / n - (s / n).powi(2)).max(0.0).sqrt(), seen.iter().filter(|s| **s).count())
 }
 
-/// Opens the four views of the laboratory in the whole game, as if someone had sent them.
+/// Opens the views of the laboratory in the whole game, as if someone had sent them.
 fn pictures(gpu: Gpu, tag: &str, dir: &Path, note: &mut String) -> Result<bool, String> {
     let mut app = App::new(gpu, FONT, Box::new(Quiet { caps: Caps { platform: "selftest".into(), mouse: true, ..Caps::default() }, ..Quiet::default() }))?;
     app.resize(W as f32, H as f32, 1.0, [0.0; 4]);
@@ -38,6 +40,10 @@ fn pictures(gpu: Gpu, tag: &str, dir: &Path, note: &mut String) -> Result<bool, 
         }
         // Lands and webs grow while time passes.
         for _ in 0..150 { app.live(1.0 / 30.0) }
+        if let Some(control) = lab::ready(name) {
+            for _ in 0..240 { if app.spot(control).is_some() { break } app.live(1.0 / 30.0) }
+            if app.spot(control).is_none() { return Err(format!("{name} 没有加载到街道")) }
+        }
         for _ in 0..4 { app.frame(1.0 / 60.0) }
         let wait = |a: &App| a.r.gpu.device.poll(PollType::wait_indefinitely()).map_err(|e| e.to_string());
         wait(&app)?;
@@ -56,6 +62,7 @@ fn pictures(gpu: Gpu, tag: &str, dir: &Path, note: &mut String) -> Result<bool, 
         app.home();
         for _ in 0..60 { app.live(1.0 / 30.0); if app.screen() == "home" { break } }
     }
+    all &= notebook::proof(&mut app, &canvas, dir, tag, note)?;
     Ok(all)
 }
 
@@ -90,7 +97,7 @@ pub fn run(dir: &Path) -> bool {
         log::info!("{}：{v:.1} {}", b.name, b.unit);
         let _ = writeln!(md, "| {} | {v:.1} | {} |", b.name, b.unit);
     }
-    let _ = write!(md, "\n## 图形\n\n同一个游戏在每一种图形接口上打开四个场景，{W}×{H}。\n");
+    let _ = write!(md, "\n## 图形\n\n同一个游戏在每一种图形接口上打开五个场景，{W}×{H}。\n");
     let mut drawn = 0;
     for (kind, backends) in kinds() {
         let mut d = InstanceDescriptor::new_without_display_handle();

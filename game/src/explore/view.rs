@@ -17,6 +17,7 @@ pub struct Atom { /** Share of the excited state. */ pub mix: f64, pub phase: f6
 
 #[derive(Default)]
 pub struct Canvas {
+    terrain: Option<u64>,
     asked: HashMap<u64, Ask>, busy: HashSet<u64>, wanted: HashSet<TileId>,
     charts: Vec<(u64, u64)>, sky: Option<(u64, bool)>, /** The frame in which the sky was finished: it does not appear at once. */ lit: u64, frame: u64,
     pub(super) field: Vec<Option<(StarId, f64, Vec<Point>)>>, orbits: Option<(u64, Vec<Vec<V3>>)>, belt: Option<(u64, Vec<[f64; 4]>)>,
@@ -47,7 +48,7 @@ impl Canvas {
         if let Ask::Folk(w) = a { match std::mem::replace(d, Done::Nothing) { Done::Folk(h, m) => self.folk.came(x, w, h, m), _ => self.folk.lost() } return true }
         match (a, d) {
             (Ask::Web(s), Done::Web(w)) => { self.busy.remove(&s); r.deep.add_web(&r.gpu, s, w); self.learn(x, r) }
-            (Ask::Tiles(ids), Done::Tiles(t)) => { for i in &ids { self.wanted.remove(i); } if let Some(l) = &x.here.land { let key = l.seed; if ids.len() == t.len() { for (t, turf) in t { r.land.add(&r.gpu, key, t); r.land.wild.sow(&r.gpu, key, t.id, turf) } } } }
+            (Ask::Tiles(ids), Done::Tiles(t)) => { for i in &ids { self.wanted.remove(i); } if let Some(l) = &x.here.land && self.terrain == Some(l.seed) { let key = l.seed; if ids.len() == t.len() { for (t, turf) in t { r.land.add(&r.gpu, key, t); r.land.wild.sow(&r.gpu, key, t.id, turf) } } } }
             (Ask::Wild(w, e), Done::Flora(g)) => self.wild.grown(r, w, e, g),
             (Ask::Wild(w, e), Done::Grove(v)) => { if let Some(l) = x.here.land.as_ref().filter(|l| l.seed == w) { self.wild.planted(l, e, v) } }
             (Ask::Wild(_, e), _) => self.wild.lost(e),
@@ -76,6 +77,15 @@ impl Canvas {
     /// Fetches what is missing. `submit` hands a task to a worker and returns its number.
     /// Tiles of the ground that are in the picture.
     pub fn around(&self) -> &[TileId] { &self.tiles }
+    /// The microscopic pass has its own depth buffer. A wall or a passer-by
+    /// between the observer and the crystal must hide it in both drawing and picking.
+    pub fn crystal_visible(&self, x: &Explorer) -> bool {
+        if x.stoop() > 0.0 { return true }
+        let (Some(v), Some(s)) = (&self.wild.town, x.seed) else { return true };
+        let eye = x.land_eye();
+        let to = s.at - s.turn.rot(V3::splat(UNIT)) - eye;
+        v.pick(eye, to.norm(), 0.0).is_none_or(|(_,d)| d + UNIT >= to.len())
+    }
     pub fn tend(&mut self, x: &mut Explorer, r: &mut Renderer, tier: usize, tan: [f64; 2], submit: &mut dyn FnMut(Task) -> u64) {
         self.frame += 1;
         let q = &SCOPES[tier.min(3)];
@@ -127,6 +137,16 @@ impl Canvas {
         if let Some(t) = self.folk.tend(x, tier, || { let (s, (planet, moon)) = (x.here.system.as_ref()?, to(body?)); Some(Ground { system: s.seed, rules: x.here.rules, planet, moon, sites: vec![] }) }) { let id = submit(t); self.asked.insert(id, Ask::Folk(self.folk.world())); }
         self.folk.paint(r);
         // ---- ground ----
+        let terrain = x.here.land.as_ref().map(|l| l.seed);
+        let changed = self.wild.settle(x, r, &self.folk);
+        if self.terrain != terrain || changed {
+            // Tile numbers repeat on every planet. Retire outstanding work from a
+            // previous planet or from before the foundations here were levelled.
+            self.asked.retain(|_, a| !matches!(a, Ask::Tiles(_) | Ask::Wild(_, wild::Errand::Wood(_) | wild::Errand::Under(_))));
+            self.wanted.clear();
+            self.wild.cancel_patches();
+            self.terrain = terrain;
+        }
         r.land.begin();
         self.tiles.clear();
         self.solid = false;
@@ -149,7 +169,10 @@ impl Canvas {
     }
 
     /// Lets what lives around the traveller live for so many seconds; less than none takes it back.
-    pub fn live(&mut self, x: &Explorer, dt: f64) { self.beasts.live(x, &self.wild, dt) }
+    pub fn live(&mut self, x: &Explorer, dt: f64) {
+        self.beasts.live(x, &self.wild, dt);
+        if let Some(v) = &mut self.wild.town { v.clock += dt }
+    }
     /// The layers of this frame, farthest first.
     pub fn layers(&mut self, x: &Explorer, r: &Renderer, tier: usize, tan: [f64; 2], time: f64) -> (Vec<Layer<'_>>, Look) {
         let q = &SCOPES[tier.min(3)];
@@ -207,6 +230,9 @@ impl Canvas {
             let to = x.spin().conj().rot((sys.place(Where::Star(sys.sun() as u8), x.years, &place.rules) - sys.place(b, x.years, &place.rules)).norm());
             self.wild.look(x, tier, x.land_eye(), x.land_axes(), tan, to, &self.shown);
             self.beasts.look(x, tier, x.land_eye(), x.land_axes(), tan, to);
+            if let Some(town) = &self.wild.town {
+                self.beasts.crowd(town, x, tier, tan, to);
+            }
         }
         // Everything is in place; from here on nothing changes, so layers may borrow.
         let s = &*self;
@@ -245,7 +271,7 @@ impl Canvas {
             look.adapt = 0.68 * down(2.2, 4.4) * up(-1.6, -0.9);
         }
         // ---- the crystal, and matter ----
-        if (x.seed.is_some() && lg < 1.3 || lg < -0.3) && lg > -9.0 {
+        if (x.seed.is_some() && lg < 1.3 || lg < -0.3) && lg > -9.0 && s.crystal_visible(x) {
             let (eye, a) = x.crystal();
             let big = 1.0 / x.seed.map_or(1.0, |s| s.grown).max(0.05);
             let fade = up(-8.95, -8.45);

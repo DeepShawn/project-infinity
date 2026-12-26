@@ -1,7 +1,7 @@
 //! The animals of the world one stands on: their evolution is done by a worker, their lives are
 //! led here, and every picture shows them as they are at that moment.
 
-use super::{Explorer, ride::Ride, wild::{Wild, conditions, seen}};
+use super::{Explorer, ride::Ride, town::{Visit, walker_key}, wild::{Wild, conditions, seen}};
 use crate::app::work::{Ground, Task};
 use inf_core::{Quat, V3, hash, m, mesh::{Mesh, Prop, f16}, smoothstep, v3};
 use inf_life::{body::{Frame, LODS}, fauna::Fauna, herd::{Beast, Cry, Guest, Habit, Herd, Mood, Posts, Scene}};
@@ -143,6 +143,51 @@ impl Beasts {
         flat(cast, &mut self.lit, &mut self.lots);
         if !self.lit.is_empty() { self.cast = Some((foot, sun, near)) }
     }
+    /// The town shares the moving shadow map and the bone texture, but never the
+    /// list of animals that can be followed or ridden.
+    pub(super) fn crowd(&mut self, town: &Visit, x: &Explorer, tier: usize, tan: [f64; 2], sun: V3) {
+        if town.walkers.is_empty() { return }
+        let (Some(l), Some(f)) = (&x.here.land, &x.feet) else { return };
+        let (eye, axes) = (x.land_eye(), x.land_axes());
+        let foot = f.dir * (l.radius + f.ground);
+        let q = &SCOPES[tier.min(3)];
+        let near = if f.dir.dot(sun) > -0.02 && (eye - foot).len() < 1.6 * q.shade { q.shade } else { 0.0 };
+        let mut main: [Vec<Prop>; 2] = Default::default();
+        let first = self.lit.len();
+        let up = town.frame.rot(V3::Y);
+        for w in &town.walkers {
+            let at = town.world(w.at);
+            let c = at + up * (0.90 * w.height) - eye;
+            let d = c.len();
+            let shown = d < 145.0 && seen(c, 1.15, &axes, &tan);
+            let casts = near > 0.0 && (at - foot).len() < 1.25 * near;
+            if !shown && !casts { continue }
+            let n = self.bones.len() / ROW;
+            for (rgb, tag) in [(w.cloth, 0.0), (w.skin, 1.0)] {
+                let [r, g, b] = rgb.map(|v| m::pow(v, 2.2) as f32);
+                self.bones.push([r, g, b, tag]);
+            }
+            self.bones.extend([[0.0; 4], [0.0, 0.0, 1.0, 0.0]]);
+            for (r, t) in w.pose() {
+                self.bones.push([r.x, r.y, r.z, r.w].map(|v| v as f32));
+                self.bones.push([t.x as f32, t.y as f32, t.z as f32, 1.0]);
+            }
+            self.bones.resize((n + 1) * ROW, [0.0; 4]);
+            let fade = 1.0 - smoothstep(115.0, 145.0, d);
+            let mut p = Prop::new(at - eye, town.frame * w.turn, v3(1.0, 1.0, 1.0) * w.height, [128,128,128,(fade*255.0) as u8]);
+            p.size[3] = f16(n as f64);
+            if shown { main[(d < 13.0 * q.fine) as usize].push(p) }
+            if casts { p.pos = (at - foot).f32(); self.lit.push(p) }
+        }
+        for (i, v) in main.into_iter().enumerate().filter(|(_,v)| !v.is_empty()) {
+            self.sets.push(Set { mesh: walker_key(i == 1), from: self.items.len() as u32, many: v.len() as u32 });
+            self.items.extend(v);
+        }
+        if self.lit.len() > first {
+            self.lots.push(Set { mesh: walker_key(false), from: first as u32, many: (self.lit.len() - first) as u32 });
+            self.cast = Some((foot, sun, near));
+        }
+    }
     pub fn view(&self) -> Option<wild::Herd<'_>> {
         if self.items.is_empty() && self.lit.is_empty() { return None }
         Some(wild::Herd { items: &self.items, sets: &self.sets, bones: &self.bones, cast: self.cast.map(|(at, sun, range)| Cast { rev: 0, at, sun, range, items: &self.lit, sets: &self.lots }) })
@@ -152,7 +197,7 @@ impl Beasts {
         self.seen.iter().filter(|(_, c, r)| { let along = c.dot(dir); along > 0.0 && (*c - dir * along).len() < r.max(slack * along) }).min_by(|a, b| a.1.len2().total_cmp(&b.1.len2())).map(|s| s.0)
     }
     /// Animals around, animals in the picture.
-    pub fn count(&self) -> [usize; 2] { [self.herd.as_ref().map_or(0, |h| h.beasts.len()), self.items.len()] }
+    pub fn count(&self) -> [usize; 2] { [self.herd.as_ref().map_or(0, |h| h.beasts.len()), self.seen.len()] }
 }
 /// The first four vectors of a row: what its hide looks like.
 fn hide(out: &mut Vec<[f32; 4]>, f: &Fauna, b: &Beast) {

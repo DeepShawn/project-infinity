@@ -5,10 +5,11 @@ use inf_audio::Cmd;
 use inf_core::{V3, m, v3};
 use inf_renderer::{Align, Layer, Look, deep::{Camera, WebView}};
 
-pub struct Home { seed: u64, asked: bool, ready: bool, t: f32, turn: [f64; 2], spin: f64, far: f64, heard: bool, visit: Option<Vec<u8>> }
-impl Home { pub fn new(seed: u64) -> Home { Home { seed, asked: false, ready: false, t: 0.0, turn: [0.3, 0.25], spin: 0.06, far: 3.4, heard: false, visit: None } } }
+pub struct Home { mail: super::inbox::Inbox, seed: u64, asked: bool, ready: bool, t: f32, turn: [f64; 2], spin: f64, far: f64, heard: bool, visit: Option<Vec<u8>> }
+impl Home { pub fn new(seed: u64) -> Home { Home { mail: Default::default(), seed, asked: false, ready: false, t: 0.0, turn: [0.3, 0.25], spin: 0.06, far: 3.4, heard: false, visit: None } } }
 impl Screen for Home {
     fn name(&self) -> &'static str { "home" }
+    fn event(&mut self, cx: &mut Cx, e: &Event) { self.mail.event(cx, e) }
     fn back(&mut self, cx: &mut Cx, _: &super::Reply) { self.heard = false; self.visit = cx.host.load("visit") }
     fn done(&mut self, cx: &mut Cx, _: u64, d: &mut Done) -> bool { let Done::Web(w) = d else { return false }; cx.r.deep.add_web(&cx.r.gpu, self.seed, w); self.ready = true; self.t = 0.0; cx.gov.reset(); true }
     fn frame(&mut self, cx: &mut Cx) -> Go {
@@ -21,14 +22,15 @@ impl Screen for Home {
         self.turn[0] -= self.spin * cx.dt as f64;
         self.far = (self.far * m::exp(-g.zoom as f64)).clamp(1.6, 6.0);
         let mut go = Go::Stay;
-        let (mut enter, mut table) = (false, false);
+        let mut read = false;
+        let (mut enter, mut table, mut studio) = (false, false, false);
         let ready = self.ready;
         let t = self.t;
         let visit = self.visit.is_some();
         {
             let mut p = cx.pen();
             let (w, h, u) = (p.w, p.h, p.u);
-            let [_, st, sr, sb] = p.safe;
+            let [sl, st, sr, sb] = p.safe;
             let tall = p.portrait();
             if !ready { let a = p.time as f32; p.sphere(0.5 * w, 0.45 * h, 60.0 * u, 0.7, a * 1.4); }
             let a = smooth((t - 0.9) / 1.6);
@@ -42,19 +44,23 @@ impl Screen for Home {
                 p.word(id(k), x, yy, 18.0 * u, 0.25, s, of(IVORY, 0.95 * b))
             };
             if b > 0.05 {
-                if item(&mut p, 0, 3, "explore", "探索") { enter = true }
-                if item(&mut p, 1, 3, "table", "沙盒") { table = true }
-                if item(&mut p, 2, 3, "rooms", "谜题") { go = Go::Push(Box::new(Atlas::new(&super::Profile::default()))) }
+                if item(&mut p, 0, 4, "explore", "探索") { enter = true }
+                if item(&mut p, 1, 4, "table", "沙盒") { table = true }
+                if item(&mut p, 2, 4, "rooms", "谜题") { go = Go::Push(Box::new(Atlas::new(&super::Profile::default()))) }
+                if item(&mut p, 3, 4, "studio", "创作") { studio = true }
                 p.ui.alpha = b;
+                read = p.orb(id("inbox"), sl + 30.0 * u, st + 32.0 * u, 17.0 * u, Icon::Open, 0.0).clicked;
                 if p.orb(id("set"), w - sr - 30.0 * u, st + 32.0 * u, 17.0 * u, Icon::Gear, 0.0).clicked { go = Go::Push(Box::new(Settings::new())) }
                 p.ui.alpha = 1.0;
                 if visit && p.word(id("resume"), 0.5 * w, h - sb - if tall { 124.0 } else { 24.0 } * u, 15.0 * u, 0.2, "继续上次的房间", of(BRASS, 0.95 * b)) { go = Go::Stay; if let Some(q) = self.visit.take().and_then(|v| play::resume(&v)) { go = Go::Push(Box::new(q)) } }
             }
         }
+        if let Some(g) = self.mail.draw(cx, read) { go = g; enter = false; table = false; studio = false }
         if enter { go = Go::Push(Box::new(Explore::new(self.seed, cx.host.load("explore")))) }
         if table { go = Go::Push(Box::new(Sandbox::open(cx.host.load("sandbox"), self.seed, cx.gov.tier))) }
+        if studio { go = Go::Push(Box::new(super::studio::Studio::resume(cx.host, false))) }
         if let Go::Push(s) = &go && s.name() == "atlas" { go = Go::Push(Box::new(Atlas::new(cx.profile))) }
-        if let Go::Push(s) = &go && s.name() == "chamber" { cx.host.save("visit", None) }
+        if let Go::Push(s) = &go && s.name() == "chamber" && self.visit.is_none() { cx.host.save("visit", None) }
         let ty = if cx.h > cx.w { 0.62 } else { 0.42 };
         let tan = [ty * (cx.w / cx.h) as f64, ty];
         let far = self.far * (0.62 / ty) * if cx.h > cx.w { (0.36 / tan[0]).max(1.0) } else { 1.0 };

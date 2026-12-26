@@ -14,7 +14,7 @@ profile=${PROFILE:-release}
 # Xcode sets variables for its own compiler that would mislead the build scripts of crates, which
 # are compiled for the Mac itself.
 env -u SDKROOT -u LIBRARY_PATH IPHONEOS_DEPLOYMENT_TARGET=15.0 \
-  cargo rustc -p inf-native --lib --crate-type staticlib --profile "$profile" --target "$target"
+  cargo rustc --locked -p inf-native --lib --crate-type staticlib --profile "$profile" --target "$target"
 out=platforms/ios/build/engine/$platform
 mkdir -p "$out"
 cp "target/$target/${profile/dev/debug}/libinfinity.a" "$out/"

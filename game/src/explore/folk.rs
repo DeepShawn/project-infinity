@@ -18,7 +18,7 @@ pub const MOST: usize = 12;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Era { pub world: u64, /** Below 0: nobody has chosen one. */ pub year: f64, pub signs: Vec<Sign> }
 codec_struct!(Era { world, year, signs });
-impl Era { pub fn sane(&self) -> bool { self.year.is_finite() && self.year <= YEARS && self.signs.len() <= MOST && self.signs.iter().all(|s| (0.0..YEARS).contains(&s.year) && (s.kind as usize) < SIGNS.len()) } }
+impl Era { pub fn sane(&self) -> bool { (-1.0..=YEARS).contains(&self.year) && self.signs.len() <= MOST && self.signs.iter().all(|s| (0.0..YEARS).contains(&s.year) && s.place < 200 && (s.kind as usize) < SIGNS.len()) } }
 
 /// A name on the globe.
 #[derive(Clone, Debug)]
@@ -30,6 +30,9 @@ pub struct Folk {
     pub tale: Option<Box<History>>, /** The history as it was before the last sign. */ pub before: Option<Box<History>>, atlas: Option<Atlas>,
     /// What is known about the worlds one has been to, the last one at the end.
     pub eras: Vec<Era>, pub changed: bool,
+    /// Only the signs of the other history have to be saved. Rebuild it in the
+    /// background, after the active one. Swapping the two then needs no worker.
+    pub others: Vec<Era>, asked_before: bool,
     now: f64, map: Vec<[u8; 4]>, painted: Option<(usize, u32)>, labels: Vec<Label>, named: Option<(usize, u32)>,
     /// How strongly the lands are coloured on the globe, 0 to 1.
     pub lands: f32,
@@ -37,47 +40,97 @@ pub struct Folk {
 
 impl Folk {
     pub fn world(&self) -> u64 { self.world }
+    pub(super) fn edition(&self) -> u32 { self.edition }
     pub fn year(&self) -> f64 { self.now }
     /// The year in which nobody has moved the hand yet.
     pub fn go(&mut self, year: f64) { let y = year.clamp(0.0, YEARS - 0.01); if y != self.now { self.now = y; if let Some(e) = self.era() { e.year = y; self.changed = true } } }
     fn era(&mut self) -> Option<&mut Era> {
         if self.world == 0 { return None }
-        if let Some(i) = self.eras.iter().position(|e| e.world == self.world) { let e = self.eras.remove(i); self.eras.push(e) } else { self.eras.push(Era { world: self.world, year: -1.0, signs: vec![] }); if self.eras.len() > 60 { self.eras.remove(0); } }
+        if let Some(i) = self.eras.iter().position(|e| e.world == self.world) { let e = self.eras.remove(i); self.eras.push(e) } else { self.eras.push(Era { world: self.world, year: -1.0, signs: vec![] }); }
+        while self.eras.len() > 60 { let old = self.eras.remove(0); self.others.retain(|e| e.world != old.world) }
         self.eras.last_mut()
     }
     pub fn signs(&self) -> &[Sign] { self.eras.iter().find(|e| e.world == self.world).map_or(&[], |e| &e.signs) }
+    pub fn other(&self) -> Option<&Era> { self.others.iter().find(|e| e.world == self.world && e.signs != self.signs()) }
+    fn remember(&mut self) {
+        let Some(t) = &self.tale else { return };
+        if t.signs == self.signs() { return }
+        self.others.retain(|e| e.world != self.world);
+        self.others.push(Era { world: self.world, year: self.now, signs: t.signs.clone() });
+    }
+    pub fn can_switch(&self) -> bool {
+        !self.waits() && self.before.as_ref().is_some_and(|b| b.signs != self.signs())
+    }
+    /// Both histories are seen from exactly the same year and position. The
+    /// history one stepped into is also the one in a saved or shared address.
+    pub fn switch(&mut self) -> bool {
+        if !self.can_switch() { return false }
+        let signs = self.before.as_ref().unwrap().signs.clone();
+        let year = self.now;
+        let Some(e) = self.era() else { return false };
+        (e.year, e.signs) = (year, signs);
+        self.remember();
+        std::mem::swap(&mut self.tale, &mut self.before);
+        self.edition += 1;
+        self.changed = true;
+        true
+    }
     /// Reaches into the world. Its history has to be lived again from there on.
     pub fn sign(&mut self, s: Sign) -> bool {
+        if !(0.0..YEARS).contains(&s.year) || s.kind as usize >= SIGNS.len()
+            || self.tale.as_ref().is_none_or(|t| s.place as usize >= t.places.len()) { return false }
+        let year = self.now;
         let Some(e) = self.era() else { return false };
         if e.signs.len() >= MOST { return false }
+        e.year = year;
         e.signs.push(s);
-        e.signs.sort_by(|a, b| a.year.total_cmp(&b.year));
+        Sign::order(&mut e.signs);
+        self.remember();
         self.changed = true;
         true
     }
     /// Takes a sign back, as if it had never been given.
-    pub fn recall(&mut self, i: usize) { if let Some(e) = self.era() && i < e.signs.len() { e.signs.remove(i); self.changed = true } }
+    pub fn recall(&mut self, i: usize) { if let Some(e) = self.era() && i < e.signs.len() { e.signs.remove(i); self.remember(); self.changed = true } }
     /// Whether a changed history is still being lived.
     pub fn waits(&self) -> bool { self.tale.as_ref().is_none_or(|t| t.signs != self.signs()) }
     /// The laws of the world have changed, or its map was used for something else.
-    pub fn forget(&mut self) { *self = Folk { eras: std::mem::take(&mut self.eras), changed: self.changed, ..Folk::default() } }
+    pub fn forget(&mut self) { *self = Folk { eras: std::mem::take(&mut self.eras), others: std::mem::take(&mut self.others), changed: self.changed, ..Folk::default() } }
     pub fn lent(&mut self) { self.painted = None }
 
     /// Asks for what is missing.
     pub fn tend(&mut self, x: &Explorer, tier: usize, at: impl FnOnce() -> Option<Ground>) -> Option<Task> {
         let l = x.here.land.as_ref().filter(|l| l.climate == Climate::Garden)?;
-        if self.world != l.seed { self.forget(); self.world = l.seed }
+        if self.world != l.seed {
+            self.forget();
+            self.world = l.seed;
+            // Old saves and links can list simultaneous signs in the order of the taps.
+            for e in self.eras.iter_mut().chain(&mut self.others).filter(|e| e.world == l.seed) { Sign::order(&mut e.signs) }
+        }
         if self.asked.is_some() || x.lg > m::log10(l.radius) + 1.5 || x.lg < -2.0 { return None }
         let wide = if tier == 0 { 512 } else { 1024 };
         let map = if self.wide == wide { 0 } else { wide };
-        if map == 0 && !self.waits() { return None }
+        let other = map == 0 && !self.waits();
+        let signs = if other {
+            if self.before.is_some() { return None }
+            self.other()?.signs.clone()
+        } else { self.signs().to_vec() };
         let at = at()?;
-        self.asked = Some(self.signs().to_vec());
-        Some(Task::Folk { at, signs: self.signs().to_vec(), map })
+        self.asked_before = other;
+        self.asked = Some(signs.clone());
+        Some(Task::Folk { at, signs, map })
     }
     pub fn came(&mut self, x: &Explorer, world: u64, h: Box<History>, a: Option<Atlas>) {
-        if world != self.world { return }
+        if world != self.world || self.asked.as_ref() != Some(&h.signs) { return }
         self.asked = None;
+        if self.asked_before {
+            if !self.waits() && self.other().is_some_and(|e| e.signs == h.signs) {
+                self.before = Some(h);
+                self.edition += 1;
+            }
+            return
+        }
+        // A second touch may already have undone the first while its work was in flight.
+        if h.signs != self.signs() { return }
         if let Some(a) = a { self.wide = a.wide; self.atlas = Some(a) }
         let new = self.tale.as_ref().is_none_or(|t| t.signs != h.signs);
         if new { self.before = self.tale.replace(h) }
@@ -178,7 +231,7 @@ pub fn brief(t: &History, e: &Event) -> String {
 /// People, given in thousands.
 pub fn people(k: f64) -> String {
     let n = k * 1000.0;
-    if n >= 1e8 { format!("{:.1} 亿人", n / 1e8) } else if n >= 1e5 { format!("{:.0} 万人", n / 1e4) } else if n >= 1e4 { format!("{:.1} 万人", n / 1e4) } else if n >= 1000.0 { format!("{:.0} 百人", n / 100.0) } else if n > 0.0 { format!("{:.0} 人", (n / 10.0).round().max(1.0) * 10.0) } else { "没有人".into() }
+    if n >= 1e8 { format!("{:.1} 亿人", n / 1e8) } else if n >= 1e5 { format!("{:.0} 万人", n / 1e4) } else if n >= 1e4 { format!("{:.1} 万人", n / 1e4) } else if n >= 1000.0 { format!("{:.0} 人", (n / 100.0).round() * 100.0) } else if n >= 10.0 { format!("{:.0} 人", (n / 10.0).round() * 10.0) } else if n > 0.0 { format!("{:.0} 人", n.round().max(1.0)) } else { "没有人".into() }
 }
 
 #[cfg(test)]
@@ -242,5 +295,58 @@ mod tests {
         // Strangers may send anything.
         let e = f.eras[0].clone();
         assert!(e.sane() && !Era { year: f64::NAN, ..e.clone() }.sane() && !Era { signs: vec![e.signs[0]; MOST + 1], ..e.clone() }.sane() && !Era { signs: vec![Sign { kind: 9, ..e.signs[0] }], ..e }.sane());
+    }
+    #[test] fn simultaneous_signs_settle_once_even_in_an_old_link() {
+        let x = over(7);
+        let mut f = Folk::default();
+        assert!(work(&mut f, &x));
+        let year = f.year();
+        for (place, kind) in [(2, 2), (0, 4), (0, 1)] {
+            assert!(f.sign(Sign { year, place, kind }));
+        }
+        assert_eq!(f.signs().iter().map(|s| s.kind).collect::<Vec<_>>(), [4, 1, 2]);
+        assert!(work(&mut f, &x) && !work(&mut f, &x));
+        let mut eras = f.eras.clone();
+        eras[0].signs.rotate_right(1);
+        let mut g = Folk { eras, ..Folk::default() };
+        assert!(work(&mut g, &x) && !work(&mut g, &x));
+        assert_eq!(g.year(), year);
+        assert_eq!(g.tale.unwrap().to_bytes(), f.tale.unwrap().to_bytes());
+    }
+
+    #[test] fn both_streets_can_be_walked_again_without_rewriting_either() {
+        use inf_life::town::Town;
+        let x = over(7);
+        let mut f = Folk::default();
+        assert!(work(&mut f, &x) && !f.switch());
+        let year = f.year();
+        let now = |f: &Folk| Town::at(f.tale.as_ref().unwrap(), 0, f.year()).unwrap();
+        let town = now(&f);
+        let first = f.tale.as_ref().unwrap().to_bytes();
+        assert!(!f.sign(Sign { year, place: u16::MAX, kind: 4 }));
+        assert!(f.sign(Sign { year, place: 0, kind: 4 }) && !f.switch());
+        assert!(work(&mut f, &x) && !work(&mut f, &x));
+        let rubble = now(&f);
+        assert!(town.homes > rubble.homes && rubble.ruins > town.ruins);
+        let second = f.tale.as_ref().unwrap().to_bytes();
+        assert!(f.switch() && !f.waits() && !work(&mut f, &x));
+        assert_eq!(f.year(), year);
+        assert_eq!(now(&f), town);
+        assert_eq!(f.tale.as_ref().unwrap().to_bytes(), first);
+        assert_eq!(f.other().unwrap().signs.len(), 1);
+        let mut g = Folk {
+            eras: Vec::<Era>::from_bytes(&f.eras.to_bytes()).unwrap(),
+            others: Vec::<Era>::from_bytes(&f.others.to_bytes()).unwrap(),
+            ..Folk::default()
+        };
+        assert!(work(&mut g, &x) && !g.waits() && !g.can_switch());
+        assert!(work(&mut g, &x) && !work(&mut g, &x));
+        assert_eq!(now(&g), town);
+        assert!(g.switch() && !g.waits() && !work(&mut g, &x));
+        assert_eq!(g.tale.as_ref().unwrap().to_bytes(), second);
+        assert_eq!(now(&g), rubble);
+        assert!(g.other().unwrap().signs.is_empty());
+        assert!(g.switch() && g.switch());
+        assert_eq!(now(&g), rubble);
     }
 }

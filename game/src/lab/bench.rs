@@ -42,4 +42,17 @@ pub const BENCHES: &[Bench] = &[
         for _ in 0..900 { t.step(inf_physics::cosmos::Input { dt: 0.004, cmds: vec![] }) }
         Box::new(move || { if t.tick < 20 { t.seek(900) } let k = t.tick - 1; t.seek(k); std::hint::black_box(t.now.weight()) as f64 * 0.0 + 1.0 })
     } },
+    Bench { id: "streets", name: "城镇重建与行人步态", unit: "年代/秒", scale: 1.0, make: || {
+        use inf_life::{folk::{History,STEP,STEPS,places},town::Town};
+        let (l,g) = super::trials::township();
+        let h = History::of(&l,places(&l,None),&g,&[]);
+        let mut s = 0;
+        Box::new(move || {
+            s = (s + 37) % STEPS;
+            let t = Town::at(&h,h.cradle as usize,s as f64*STEP).unwrap();
+            for w in t.walkers(s as f64 / 30.0,false) { std::hint::black_box(w.pose()); }
+            std::hint::black_box(t);
+            1.0
+        })
+    } },
 ];

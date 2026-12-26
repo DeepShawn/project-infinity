@@ -1,5 +1,5 @@
 /** The services of the page, as the engine expects them (see `Page` in rust/src/lib.rs). */
-import type { Game } from './wasm/infinity.js'
+import { work, type Game } from './wasm/infinity.js'
 import { listen } from './motion'
 import type { Sound } from './sound'
 import type { Store } from './store'
@@ -8,26 +8,40 @@ const CODE = /[#&]w=([A-Za-z0-9_-]+)/
 
 export class Page {
   game: Game | undefined
-  private readonly worker: Worker | undefined
+  private worker: Worker | undefined
+  // Keep the small instructions, never a second copy of the generated mesh.
+  // A tab may lose its worker with a whole planet of requests still in flight.
+  private readonly pending = new Map<number, Uint8Array>()
+  private watchdog?: number
   private ready = false
   private readonly file = document.createElement('input')
 
   constructor(private readonly store: Store, private readonly voice: Sound, module: WebAssembly.Module) {
     try {
       const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'infinity' })
-      w.onmessage = ({ data }: MessageEvent<{ ready?: true; id: number; out: Uint8Array }>) => {
-        if (data.ready) this.ready = true
-        else this.game?.done(data.id, data.out)
-      }
-      w.onerror = (e) => { console.warn('后台线程不可用', e.message); this.ready = false }
-      w.postMessage({ module })
       this.worker = w
-    } catch (e) { console.warn('没有后台线程', e) }
+      w.onmessage = ({ data }: MessageEvent<{ ready?: true; id: number; out: Uint8Array }>) => {
+        if (this.worker !== w) return
+        if (data.ready) this.ready = true
+        else if (this.pending.delete(data.id)) {
+          this.watch()
+          this.game?.done(data.id, data.out)
+        }
+      }
+      w.onerror = (e) => { e.preventDefault(); this.retire(e.message) }
+      w.onmessageerror = () => this.retire('后台结果无法读取')
+      w.postMessage({ module })
+    } catch (e) { this.retire(e) }
     this.file.type = 'file'
     this.file.onchange = async () => {
       const f = this.file.files?.[0]
-      if (f && f.size < 64e6) this.game?.file(f.name, new Uint8Array(await f.arrayBuffer()))
       this.file.value = ''
+      if (!f) return
+      let bytes: Uint8Array = new Uint8Array()
+      try {
+        if (f.size <= (64 << 20)) bytes = new Uint8Array(await f.arrayBuffer())
+      } catch (e) { console.warn('无法读取文件', e) }
+      this.game?.file(f.name, bytes)
     }
   }
   load(key: string): Uint8Array | undefined { return this.store.get(key) }
@@ -35,8 +49,11 @@ export class Page {
   sound(data: Uint8Array, lasting: boolean): void { this.voice.send(data, lasting) }
   buzz(ms: number): void { try { navigator.vibrate?.(ms) } catch { /* not allowed here */ } }
   copy(text: string): boolean {
-    if (!navigator.clipboard) return false
-    void navigator.clipboard.writeText(text).catch((e: unknown) => console.warn('无法复制', e))
+    const manual = () => this.dialog('请长按或选中后复制', text, true)
+    try {
+      if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(text).catch(manual)
+      else manual()
+    } catch { manual() }
     return true
   }
   share(title: string, text: string): boolean {
@@ -50,18 +67,23 @@ export class Page {
   static code(): string | undefined { return CODE.exec(location.hash)?.[1] }
 
   ask(title: string, text: string, long: boolean): void {
+    this.dialog(title, text, long, (answer) => this.game?.text(answer))
+  }
+  private dialog(title: string, text: string, long: boolean, reply?: (value?: string) => void): void {
     const d = document.createElement('dialog')
     const h = document.createElement('h2')
     h.textContent = title
     const t = document.createElement(long ? 'textarea' : 'input')
     t.value = text
+    t.readOnly = !reply
     t.setAttribute('aria-label', title)
     t.autocomplete = 'off'
     t.spellcheck = false
     const row = document.createElement('div')
     let done = false
-    const end = (answer?: string) => { if (done) return; done = true; d.close(); d.remove(); this.game?.text(answer); document.getElementById('view')?.focus() }
-    for (const [name, f] of [['取消', () => end()], ['确定', () => end(t.value)]] as const) {
+    const end = (answer?: string) => { if (done) return; done = true; d.close(); d.remove(); reply?.(answer); document.getElementById('view')?.focus() }
+    const buttons: [string, () => void][] = reply ? [['取消', () => end()], ['确定', () => end(t.value)]] : [['关闭', () => end()]]
+    for (const [name, f] of buttons) {
       const b = document.createElement('button')
       b.textContent = name
       b.onclick = f
@@ -73,7 +95,7 @@ export class Page {
     document.body.append(d)
     d.showModal()
     t.focus()
-    if (!long) t.select()
+    if (!long || !reply) t.select()
   }
   exports(name: string, data: Uint8Array): boolean {
     this.drop(name, new Blob([data.slice()], { type: 'application/octet-stream' }))
@@ -116,9 +138,38 @@ export class Page {
     else void e.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => undefined)
   }
   clock(): number { return performance.now() / 1000 }
+  private watch(): void {
+    clearTimeout(this.watchdog)
+    if (this.pending.size) this.watchdog = window.setTimeout(() => {
+      if (document.hidden) this.watch()
+      else this.retire('后台线程长时间没有响应')
+    }, 45_000)
+  }
+  private retire(reason: unknown): void {
+    console.warn('改由本机主线程计算', reason)
+    clearTimeout(this.watchdog)
+    this.worker?.terminate()
+    this.worker = undefined
+    this.ready = false
+    // Do not call back into Wasm during submit. The caller is borrowing the game.
+    const next = () => {
+      const entry = this.pending.entries().next()
+      if (entry.done) return
+      const [id, task] = entry.value
+      this.pending.delete(id)
+      this.game?.done(id, work(task))
+      if (this.pending.size) requestAnimationFrame(next)
+    }
+    if (this.pending.size) requestAnimationFrame(next)
+  }
   submit(id: number, task: Uint8Array): boolean {
     if (!this.worker || !this.ready) return false
-    this.worker.postMessage({ id, task }, [task.buffer])
+    try { this.worker.postMessage({ id, task }) } catch (e) {
+      this.retire(e)
+      return false
+    }
+    this.pending.set(id, task)
+    if (this.pending.size === 1) this.watch()
     return true
   }
 }

@@ -86,7 +86,10 @@ fn lit(q: vec3<f32>) -> Lit {
     var o: V;
     let away = length(a.at + u.shift.xyz);
     // Grass sinks into the ground where it would be too fine to be seen.
-    let small = select(1.0, 1.0 - smoothstep(0.62, 1.0, away / max(u.more.z, 1.0)), u.more.z > 0.0);
+    var small = select(1.0, 1.0 - smoothstep(0.62, 1.0, away / max(u.more.z, 1.0)), u.more.z > 0.0);
+    if (u.more.z > 0.0 && u.town.w > 0.0) {
+        small *= smoothstep(u.town.w, u.town.w + 2.5, distance(a.at + u.shift.xyz, u.town.xyz));
+    }
     o.q = place(a, small) + u.shift.xyz;
     o.n = turn(normalize(a.turn), a.nrm.xyz / max(a.size.xyz, vec3(0.01)));
     o.col = vec4(pow(a.col.rgb * a.tint.rgb * 2.0, vec3(2.2)), a.col.w);
@@ -121,6 +124,28 @@ struct Out { @location(0) color: vec4<f32> };
     let wide = fwidth(i.uv);
     var cover = 1.0;
     var c = i.col.rgb;
+    var lamp = 0.0;
+    if (kind == 5) {
+        // A different light in each window. Only the front wall has a door.
+        let floors = f32(i32(i.mark.x) >> 3u);
+        let grid = vec2(4.0, floors);
+        let cell = i.uv * grid;
+        let uv = fract(cell);
+        let a = abs(uv - vec2(0.5, 0.56));
+        let aa = min(wide * grid, vec2(0.48)) + 0.012;
+        let door = i.mark.y > 0.5 && abs(i.uv.x - 0.5) < 0.107 && cell.y < 0.72;
+        let pane = 1.0 - smoothstep(vec2(0.25, 0.23) - aa, vec2(0.25, 0.23) + aa, a);
+        let fine = 1.0 - smoothstep(0.34, 1.2, max(aa.x, aa.y) * 1.8);
+        let glass = pane.x * pane.y * fine;
+        let frame = smoothstep(0.015, 0.035 + aa.x, a.x);
+        let k = hash3(vec3(vec2<u32>(max(floor(cell), vec2(0.0))), 1u)).x;
+        c *= 0.80 + 0.20 * uv.y;
+        c = mix(c, vec3(0.04, 0.07, 0.085), glass * 0.95);
+        if (door) { c = vec3(0.09, 0.042, 0.02); }
+        lamp = select((0.035 + glass * (0.21 + frame * 0.79)) * step(0.26, k), 0.0, door);
+    } else if (kind == 7) {
+        lamp = 1.0;
+    }
     if (kind > 0 && kind < 5) {
         let p = leaf(i.uv, i.mark, wide);
         cover = p.x;
@@ -159,7 +184,8 @@ struct Out { @location(0) color: vec4<f32> };
     let bounce = i.sun * max(mu, 0.0) * 0.10 * (0.5 - 0.5 * dot(n, up)) * i.col.w;
     var o = c * (i.sun * s * (front + behind * vec3(1.12, 1.18, 0.55)) + sky + bounce);
     // Lamps behind windows.
-    if (i.look.z > 0.0) { o += vec3(1.0, 0.62, 0.28) * i.look.z * u.wind.w * smoothstep(0.10, -0.06, mu); }
+    if (lamp > 0.0) { o += vec3(1.0, 0.52, 0.17) * lamp * i.look.z * u.wind.w * (1.0 - smoothstep(-0.06, 0.10, mu)); }
+    o += lantern(i.q, mu) * i.col.rgb;
     var r: Out;
     r.color = vec4((o * i.left + i.light) * u.look.w, cover);
     return r;
@@ -288,6 +314,12 @@ fn pattern(kind: i32, p: vec3<f32>, own: f32, wide: f32) -> f32 {
         c *= mix(1.0, 0.80 + 0.28 * f, k);
         if (dot(n, up) < 0.0) { c = mix(c, i.belly.rgb, 0.55); }
         through = 0.45;
+    } else if (part >= 5) {
+        // Cloth, skin and undyed details use the same joint transforms as the animals.
+        let dye = select(select(vec3(1.0), i.back.rgb, part == 6), i.mark.rgb, part == 7);
+        c = pow(max(i.col.rgb, vec3(0.0)), vec3(2.2)) * dye;
+        shine = 0.035;
+        fur = 0.0;
     } else {
         c = mix(c, mix(i.belly.rgb, vec3(0.55, 0.30, 0.25), 0.4), 0.55 * smoothstep(0.6, 0.0, i.col.z));
         through = 0.35;
@@ -302,6 +334,7 @@ fn pattern(kind: i32, p: vec3<f32>, own: f32, wide: f32) -> f32 {
     let sky = daylight(mu) * i.col.w;
     let bounce = i.sun * max(mu, 0.0) * 0.13 * (0.5 - 0.5 * dot(n, up)) * i.col.w;
     var o = c * (i.sun * s * direct + sky * (0.60 + 0.40 * dot(n, up)) + bounce);
+    o += lantern(i.q, mu) * c;
     // Tips of hairs catch the light at the outline.
     let rim = pow(sat(1.0 - face), 3.0);
     o += (c * 0.7 + 0.03) * rim * fur * (i.sun * s * (0.35 + 0.65 * sat(dot(d, l) * 0.5 + 0.5)) * 0.9 + sky * 0.8);

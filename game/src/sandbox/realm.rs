@@ -91,7 +91,7 @@ impl Law {
 pub fn title(text: &str) -> (&str, &str) { let l = text.trim_start().lines().next().and_then(|l| l.strip_prefix("//")).map_or("", |l| l.trim()); l.split_once(['：', ':']).map_or((l, ""), |(a, b)| (a.trim(), b.trim())) }
 /// A program at work.
 #[derive(Clone, Debug)]
-pub struct Mind { pub law: Arc<Law>, pub machine: Machine, /** Seconds since it began, at the pace of the scene. */ pub time: f64, pub ticks: u64, /** The tick of the universe at which it began. */ pub since: u64, pub show: Show, lean: V3 }
+pub struct Mind { pub law: Arc<Law>, pub machine: Machine, /** Seconds since it began, at the pace of the scene. */ pub time: f64, pub ticks: u64, /** The tick of the universe at which it began. */ pub since: u64, pub show: Show, pub(super) lean: V3 }
 
 #[derive(Clone, Debug)]
 pub struct Realm {

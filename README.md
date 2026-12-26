@@ -1,0 +1,79 @@
+# PROJECT ∞ · 掌中无限
+
+在一座城里找到一块石碑，回到它尚未立起的年代。改写那段历史，再回到同一个路口。把两种历史印在不同的空间切片上，画一扇门，走进去试试。
+
+《掌中无限》是一款中文、触控优先的实验游戏。宇宙模拟、房间、时间线、人工生命、图纸和存档都在本机运行。Rust 工作区编译到 WebAssembly、Windows、Android 和 iOS。共享的 wgpu 渲染器使用平台图形接口，原生程序直接在系统上运行。
+
+[开发计划](docs/plan/roadmap.md) · [变更记录](CHANGELOG.md) · [设备与限制](docs/review/devices.md) · [构建记录](https://github.com/DeepShawn/project-infinity/actions)
+
+## 开始玩
+
+| 入口 | 第一次可以试什么 |
+| --- | --- |
+| 探索 | 双指张开，沿右侧尺度尺下潜。点金色路标找法则之核。落地后左手走、右手看，靠近晶体可继续进入微观。 |
+| 沙盒 | 选「三体之舞」，拖动时间杆，倒回某一刻再投进一个天体。试试「黑洞之宴」「星系相撞」「环面宇宙」和自己的律文。 |
+| 谜题 | 从第一间房出发。穿门、改变重力方向、离开当前三维切面，或者让过去的自己留下来压住踏板。 |
+| 创作 | 打开「图册」选「纸背」。中间一整排都是墙。试着改变 W 找另一面。也可以从「空白」开始画。 |
+
+- **两生街**　找一颗有人居住的行星。打开「年」，选聚落和「去那里」。点石碑或行人，沿「城史」找一个转折。按住征兆，等它落下。重算完成后用「换历史」对照同年的两条街。城镇中心按地区人口、知识和事件生成，行人是人口样本。
+- **拓印**　点建筑，选择「拓成谜题」。三张图分别取材于始居、眼前、另一段历史或后续年代。切换 W−、W0、W+ 继续改画。编译时检查入口、出口与门的配对，通关需要亲自走到出口。
+- **画房间**　选笔再点格子，拖动可以连画，撤销按整笔算。同色的门放两扇，再点转向。用眼睛看起点视野，用「试玩」进入真实房间。点标题改名。本机有三册，来信和拓印先放在临时图纸里。
+- **来信**　主页左上角可以打开 `.infinity` 文件或粘贴分享码。收来的沙盒单独保留最近一份。分享码可以放在浏览器地址的 `#w=` 后。完整时间线请用文件传递，长链接可能被聊天软件截断。
+- **设备**　主页右上角可调画质、音量、灵敏度和运动感应。画质依次是省电、标准、精致、极限，还可以选自动。传感器可选，拒绝权限后用屏幕操作。首次在线加载并缓存成功后可尝试离线重开。系统清理网站数据也会清除本地进度，重要作品请另存。
+
+## 在本机运行
+
+使用 `rustup` 读取 [rust-toolchain.toml](rust-toolchain.toml) 锁定的编译器。Web 构建需要 Node.js 22.12+ 和 npm。下列命令用于 x86-64 Linux，在仓库根目录开始。工具脚本会下载并校验 wasm-bindgen 与 Binaryen。其他主机可自行提供对应版本的 `WASM_BINDGEN` 和 `WASM_OPT` 可执行路径。
+
+```bash
+mkdir -p target
+tools/setup-web.sh > target/web.env
+set -a
+source target/web.env
+set +a
+tools/build-web.sh
+cd platforms/web
+npm ci --no-audit --no-fund
+npm run build
+node serve.mjs 4173 /project-infinity/
+```
+
+浏览器打开 [本机游戏](http://localhost:4173/project-infinity/) 或 [技术实验室](http://localhost:4173/project-infinity/lab.html)。实验室可以核对数学、物理、碰撞、时间分支、程序化生成、城镇与存档，再分别做 CPU 基准和 GPU 读回。直接双击 HTML 无法提供浏览器所需的 Wasm、Worker 与离线缓存环境。
+
+部署只上传 `platforms/web/dist/` 的内容。资源使用相对路径，正常游戏无需特殊响应头、后端、账号或外部 API。首次部署需在 [Settings → Pages](https://github.com/DeepShawn/project-infinity/settings/pages) 将 Source 设为 **GitHub Actions**，随后从默认分支运行 [构建与测试](https://github.com/DeepShawn/project-infinity/actions/workflows/ci.yml)。以「发布并核验 GitHub Pages」步骤给出的实际网址和核验结果为准。
+
+### 原生桌面
+
+Linux 需要系统图形驱动、窗口、ALSA 等开发依赖，Ubuntu 安装项见 [原生工作流](.github/workflows/native.yml)。Windows 使用 x64 MSVC 工具链和 Windows SDK。macOS 使用 Xcode 命令行工具。
+
+```bash
+cargo run --locked --release -p inf-native
+cargo run --locked --release -p inf-native -- --selftest --out target/proof
+cargo run --locked --release -p inf-native -- --window 12 --out target/proof/window
+```
+
+Windows 的可执行文件在 `target/release/infinity.exe`。可将一个分享码、完整地址或 `.infinity` 文件路径作为第一个参数。可选 `INFINITY_DATA` 指定存档目录，`INFINITY_GPU` 指定支持的 dx12、vulkan、metal 或 gl。
+
+### 手机原生
+
+[构建与签名](docs/architecture/release.md) 列出 Android Gradle、NDK、iOS XcodeGen、模拟器、设备归档和可选 Secrets。缺少发行凭据时，Android Release 包和 iOS 设备归档都会标注待签名。iOS 的 xcarchive 无法直接安装。
+
+## 回归与开发
+
+```bash
+cargo test --locked --workspace
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo clippy --locked -p inf-web -p inf-worklet --target wasm32-unknown-unknown -- -D warnings
+python3 -m unittest discover -s tests -v
+python3 benchmarks/measure.py --passes 5
+cd platforms/web
+npx playwright install --with-deps chromium webkit
+CI=1 npx playwright test
+CI=1 BROWSER=webkit npx playwright test
+```
+
+浏览器回归会自行启动 4173 端口的子路径服务器，运行前关闭占用该端口的手动预览。先完成正式 Web 构建。跨端模拟摘要在 [tests/golden.txt](tests/golden.txt)。修改游戏中文文本时应重建并实看两个字库。
+
+- [引擎总览](docs/architecture/overview.md) 与 [确定性和数据边界](docs/architecture/determinism.md)
+- [阶段零可行性](docs/research/phase-0-feasibility.md)、[十二项玩法研究](docs/research/chronicle.md) 与 [图纸实验](docs/research/chamber-workshop.md)
+- [贡献与验证约定](AGENTS.md) 与 [字体许可](assets/fonts/OFL.txt)

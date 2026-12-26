@@ -48,7 +48,7 @@ pub struct Shell {
     files: Rc<RefCell<Files>>, voice: Rc<RefCell<Voice>>, wishes: Rc<RefCell<Wishes>>, trust: Trust,
     window: Option<Arc<Window>>, instance: Option<Instance>, app: Option<App>, kind: &'static str,
     last: Option<Instant>, from: Instant, frames: u64, slow: f32, mouse: [f32; 2], buttons: u8, keys: HashSet<Key>, mods: ModifiersState,
-    awake: bool, /** The graphics device was lost: go on where the game was. */ again: bool, safe: [f32; 4], writes: bool, deaf: f32, plan: Plan, pub failed: Option<String>,
+    awake: bool, /** The graphics device was lost: go on where the game was. */ again: Option<&'static str>, safe: [f32; 4], writes: bool, deaf: f32, plan: Plan, pub failed: Option<String>,
 }
 impl Shell {
     pub fn new(dir: PathBuf, plan: Plan) -> Shell {
@@ -57,7 +57,7 @@ impl Shell {
         if let Some(t) = plan.open.clone() { post(Mail::Open(t)) }
         Shell {
             files: Rc::new(RefCell::new(files)), voice: Rc::default(), wishes: Rc::default(), trust, window: None, instance: None, app: None, kind: "", last: None, from: Instant::now(), frames: 0, slow: 0.0, mouse: [0.0; 2], buttons: 0,
-            keys: HashSet::new(), mods: ModifiersState::empty(), awake: false, again: false, safe: [0.0; 4], writes: false, deaf: 0.0, plan, failed: None,
+            keys: HashSet::new(), mods: ModifiersState::empty(), awake: false, again: None, safe: [0.0; 4], writes: false, deaf: 0.0, plan, failed: None,
         }
     }
     /// The whole of the window in pixels. On iOS `inner_size` leaves out what lies under the notch.
@@ -90,7 +90,7 @@ impl Shell {
             let host = Local::new(self.files.clone(), self.voice.clone(), self.wishes.clone());
             match gpu.and_then(|g| App::new(g, FONT, Box::new(host))) {
                 Ok(mut a) => {
-                    if std::mem::take(&mut self.again) { a.resume() }
+                    if let Some(screen) = self.again.take() { a.resume_at(screen) }
                     (self.app, self.instance, self.kind, self.frames) = (Some(a), Some(made), name, 0);
                     self.fit();
                     return;
@@ -169,7 +169,7 @@ impl Shell {
         // The loudspeaker may come back, or another one.
         self.deaf += dt;
         if self.deaf > 2.0 { self.deaf = 0.0; if self.voice.borrow().lost() { self.voice.borrow_mut().wake() } }
-        if a.r.gpu.lost() { log::warn!("图形设备丢失，重新开始"); a.event(Event::Hide); self.app = None; self.instance = None; self.again = true; self.build(el); self.awake = false; self.wake(true) }
+        if a.r.gpu.lost() { log::warn!("图形设备丢失，重新开始"); a.event(Event::Hide); self.again = Some(a.checkpoint()); self.app = None; self.instance = None; self.build(el); self.awake = false; self.wake(true) }
         if self.plan.stop.is_some_and(|s| self.from.elapsed().as_secs_f32() > s) { self.finish(); el.exit() }
     }
     /// The end of a test: how it went, and a picture.
@@ -206,8 +206,8 @@ impl ApplicationHandler for Shell {
         let (w, h) = Self::size(&window);
         if let (Some(a), Some(i)) = (&mut self.app, &self.instance) && a.r.gpu.surface.is_none() && let Err(e) = i.create_surface(window.clone()).map_err(|e| e.to_string()).and_then(|s| a.r.gpu.attach(s, w, h)) {
             log::warn!("旧的图形设备不能用于新的窗口：{e}");
+            self.again = Some(a.checkpoint());
             self.app = None;
-            self.again = true;
         }
         if self.app.is_none() { self.build(el) }
         self.fit();

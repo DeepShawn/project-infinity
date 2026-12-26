@@ -9,6 +9,7 @@ pub mod book;
 pub mod realm;
 pub mod scenes;
 pub mod view;
+mod validation;
 
 use inf_core::{Codec, DecodeError, Quat, Reader, V3, V4, Writer, codec_struct, damp, m, save::{Kind, Save}, v3};
 use inf_physics::cosmos::*;
@@ -366,7 +367,10 @@ impl World {
         s.encode()
     }
     pub fn load(b: &[u8], tier: usize) -> Result<(World, Eye), DecodeError> {
-        let s = Save::decode(b, &[])?;
+        Self::restore(&Save::decode(b, &[])?, tier)
+    }
+    pub(crate) fn restore(s: &Save, tier: usize) -> Result<(World, Eye), DecodeError> {
+        if s.kind != Kind::World { return Err(DecodeError::BadValue("宇宙")) }
         let b: Vec<u8> = s.get(b"MANY")?.ok_or(DecodeError::BadValue("宇宙"))?;
         let r = &mut Reader::new(&b);
         let recipe = Recipe::dec(r)?;
@@ -374,9 +378,13 @@ impl World {
         let (unit, rate) = (Unit::dec(r)?, r.finite()?);
         let (gate, twin, pure): (Option<Gate>, Option<u32>, bool) = (Codec::dec(r)?, Codec::dec(r)?, Codec::dec(r)?);
         let eye = Eye::dec(r)?;
+        if !validation::camera(&eye) || !validation::scale(unit,rate) || gate.is_some_and(|g|!g.pos.is_finite() || !g.radius.is_finite() || g.radius<=0.0) {
+            return Err(DecodeError::BadValue("沙盒坐标"))
+        }
         let far = recipe.scene().far;
-        let many = Multiverse::fetch(&Realm::new(Cosmos::new(0), far, rate, unit), r, EVERY, BUDGET[tier.min(3)])?;
+        let many = Multiverse::fetch_checked(&Realm::new(Cosmos::new(0), far, rate, unit), r, EVERY, BUDGET[tier.min(3)], validation::state)?;
         let n = many.lines.len();
+        if n > many.max || many.lines.iter().any(|l|!validation::history(l.time.log())) { return Err(DecodeError::BadValue("时间线")) }
         let mut w = World { many, unit, rate, gate: gate.filter(|g| (g.to as usize) < n), twin: twin.map(|t| t as usize).filter(|t| *t < n), pure, lever: 0.0, ..World::new(Recipe { grains: 0, ..recipe }, tier) };
         w.recipe = recipe;
         w.inside = w.within();
@@ -422,7 +430,7 @@ impl World {
     }
     pub fn from_save(s: &Save, tier: usize) -> Option<(World, Eye)> {
         if let Ok(Some(t)) = s.get::<Tale>(b"TALE") {
-            if !t.recipe.sane() || !(1e-12..1e12).contains(&t.rate) { return None }
+            if !t.recipe.sane() || !(1e-12..1e12).contains(&t.rate) || !validation::camera(&t.eye) || !validation::history(&t.log) || t.log.range().start != 0 { return None }
             let mut w = World::new(t.recipe, tier);
             w.rate = t.rate;
             w.many = Multiverse::new(Timeline::awaiting(t.recipe.realm(), t.log, EVERY, BUDGET[tier.min(3)]));
@@ -431,9 +439,9 @@ impl World {
         }
         let (recipe, b) = s.get::<(Recipe, Vec<u8>)>(b"STIL").ok()??;
         let (unit, rate, eye) = s.get::<(Unit, f64, Eye)>(b"SEEN").ok()??;
-        if !recipe.sane() || !(1e-12..1e12).contains(&rate) { return None }
+        if !recipe.sane() || !(1e-12..1e12).contains(&rate) || !validation::camera(&eye) || !validation::scale(unit,rate) { return None }
         let c = <Realm as inf_spacetime::World>::load(&Realm::new(Cosmos::new(0), recipe.scene().far, rate, unit), &mut Reader::new(&b)).ok()?;
-        if c.bodies.len() > 2000 || c.bodies.iter().any(|b| !b.pos.is_finite() || !b.vel.is_finite() || !b.mass.is_finite() || b.mass <= 0.0) { return None }
+        if c.bodies.len() > 2000 || !validation::state(&c) { return None }
         let mut w = World::new(Recipe { grains: 0, ..recipe }, tier);
         (w.recipe, w.unit, w.rate, w.pure) = (recipe, unit, rate, false);
         w.many = Multiverse::new(Timeline::new(c, EVERY, BUDGET[tier.min(3)]));

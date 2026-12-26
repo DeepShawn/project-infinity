@@ -37,6 +37,7 @@ pub const TRIALS: &[Trial] = &[
     Trial { id: "land", group: WORLDS, name: "从行星到脚下", about: "同一片地面，从一千公里到一米逐层长出细节。相邻的地块之间不能有缝。", run: land },
     Trial { id: "bodies", group: WORLDS, name: "由重量长成的身体", about: "同一个祖先，放到轻重不同的世界里演化。没有人告诉它们答案，但越重的世界，腿必须越粗。", run: bodies },
     Trial { id: "annals", group: WORLDS, name: "一万两千年", about: "一颗星球上的人从第一堆火活到最后。给他们一个征兆，之前的历史一位也不能动，之后的要重新发生。", run: annals },
+    Trial { id: "streets", group: WORLDS, name: "两生街", about: "同一条街，落星改变了其中一段历史。回到前一个十年，建筑要分毫不差。再让行人倒行，脚步必须原路返回。", run: streets },
     Trial { id: "web", group: WORLDS, name: "宇宙网", about: "从几乎均匀的开端，让三维的波自己长成丝与结。", run: web },
     Trial { id: "atom", group: WORLDS, name: "氢原子", about: "电子云不是画出来的：波函数要归一，发出的光要落在实验室量到的波长上。", run: atom },
     Trial { id: "swarm", group: WORLDS, name: "原子的海", about: "六百个原子在盒子里互相推拉。能量与动量都要留在盒子里。", run: swarm },
@@ -536,6 +537,50 @@ fn bodies() -> Report {
     n.plot("重力（g）", "腿的粗细（腿长的 %）", false, vec![("吃草的动物", legs, true)]);
     n.done()
 }
+pub(super) fn township() -> (Land, Gifts) {
+    let mut r = Rng::new(91);
+    let l = Land::new(7919, "归来".into(), Climate::Garden, 6e6, 289.0, 0.64, Air::new(Climate::Garden, 1.0, 288.0, &mut r));
+    (l, Gifts { herds: 0.75, danger: 0.2, moons: 1, escape: 9.0, air: 1.0 })
+}
+
+fn streets() -> Report {
+    use inf_life::town::Town;
+    let mut n = Notes::new();
+    let (l,g) = township();
+    let p = folk::places(&l,None);
+    let a = History::of(&l,p.clone(),&g,&[]);
+    let i = a.cradle as usize;
+    let year = 1200.0;
+    let b = History::of(&l,p,&g,&[Sign { year, place: a.cradle, kind: 4 }]);
+    let at = |h: &History, y| Town::at(h,i,y).unwrap();
+    let (old, hit) = (at(&a,year),at(&b,year));
+    let same = at(&a,year-STEP) == at(&b,year-STEP);
+    n.must(same && hit.homes < old.homes && hit.ruins > 0);
+    n.fact("征兆前的地块", if same { "完全相同" } else { "不同" });
+    n.fact("落星当年，有人住的房屋", format!("{} → {}",old.homes,hit.homes));
+    n.fact("落星当年，留下的旧址", hit.ruins.to_string());
+    for v in [&old,&hit] {
+        for p in &v.plots { n.h.u64(p.house as u64).f64s(&p.at.arr()).f64s(&p.scale.arr()).bytes(&p.tint); }
+    }
+    let frame = |s: i32| old.walkers(s as f64/24.0,false);
+    let path: Vec<_> = (0..=96).map(frame).collect();
+    let mut err = 0.0f64;
+    for (s, past) in path.iter().enumerate().rev() {
+        let now = frame(s as i32);
+        n.must(now.len() == past.len() && !now.is_empty());
+        for (w,b) in now.iter().zip(past) {
+            let pos = w.at + V3::Y;
+            n.must(old.clear(pos,0.24) == pos);
+            err = err.max((w.at - b.at).len());
+            n.h.f64s(&w.at.arr()).f64(w.phase);
+        }
+    }
+    n.below("回程脚步误差（米）",err,0.0);
+    let line = |h: &History| (60..=180).map(|j| { let y = j as f64 * STEP; [y, at(h,y).homes as f64] }).collect();
+    n.plot("年","有人住的房屋",false,vec![("原来",line(&a),false),("落星后",line(&b),false)]);
+    n.done()
+}
+
 fn annals() -> Report {
     let mut n = Notes::new();
     let l = earth(7);

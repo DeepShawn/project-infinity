@@ -6,6 +6,7 @@
 pub mod app;
 pub mod bot;
 pub mod chamber;
+pub mod draft;
 pub mod explore;
 pub mod lab;
 pub mod sandbox;

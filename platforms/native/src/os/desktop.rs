@@ -58,7 +58,19 @@ pub fn photo(name: &str, data: Vec<u8>) {
 /// Gives the content of a file to the game.
 pub fn read(p: &Path) {
     let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    match std::fs::read(p) { Ok(data) => post(Mail::Game(Event::File { name, data })), Err(e) => log::warn!("无法读取 {}：{e}", p.display()) }
+    let read = || -> std::io::Result<Vec<u8>> {
+        use std::io::Read;
+        let source = std::fs::File::open(p)?;
+        if !source.metadata()?.is_file() { return Err(std::io::Error::other("请选择存档文件")) }
+        let mut data = Vec::new();
+        source.take((64 << 20) + 1).read_to_end(&mut data)?;
+        if data.len() > 64 << 20 { return Err(std::io::Error::other("存档过大")) }
+        Ok(data)
+    };
+    match read() {
+        Ok(data) => post(Mail::Game(Event::File { name, data })),
+        Err(e) => { log::warn!("无法读取 {}：{e}", p.display()); post(Mail::Game(Event::File { name, data: Vec::new() })) }
+    }
 }
 
 #[cfg(any(windows, target_os = "macos"))]

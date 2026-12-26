@@ -7,7 +7,7 @@ const out = join(import.meta.dirname, 'dist')
 const walk = (d) => readdirSync(d).flatMap((f) => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : [p] })
 const files = walk(out)
 const fail = []
-const need = ['index.html', 'lab.html', 'sw.js', 'manifest.webmanifest', 'audio-worklet.js', 'wasm/audio.wasm', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable.png', 'icons/icon-180.png']
+const need = ['OFL.txt', 'index.html', 'lab.html', 'sw.js', 'manifest.webmanifest', 'audio-worklet.js', 'wasm/audio.wasm', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable.png', 'icons/icon-180.png']
 for (const f of need) if (!existsSync(join(out, f))) fail.push(`缺少 ${f}`)
 if (files.some((f) => f.endsWith('.map'))) fail.push('含有源映射')
 // Nothing may be asked of the root of the server: the game lives in a folder on GitHub Pages.

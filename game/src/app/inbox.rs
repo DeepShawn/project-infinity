@@ -1,0 +1,165 @@
+//! A single reader for links, documents from the OS and codes pasted on
+//! the home screen. A full sandbox is accepted only from a selected file.
+use super::{
+    Cx, Event, Go, Kind2, Save, Screen,
+    explore::Explore,
+    pen::*,
+    play,
+    sandbox::Sandbox,
+    studio::Studio,
+    touch::{Key, id},
+};
+use crate::{draft::Plan, explore::path::Address, level::Level};
+use inf_renderer::Align;
+
+fn open(save: &Save, tier: usize, file: bool) -> Option<Box<dyn Screen>> {
+    match save.kind {
+        Kind2::World if file && save.raw(b"MANY").is_some() => {
+            Sandbox::received(save, tier).map(|s| Box::new(s) as Box<dyn Screen>)
+        }
+        Kind2::World if save.raw(b"TALE").is_some() || save.raw(b"STIL").is_some() => Some(Box::new(Sandbox::visit(save, tier)?)),
+        Kind2::World => {
+            let a = save.get::<Address>(b"ADDR").ok()??;
+            if !a.sane() {
+                return None;
+            }
+            Some(Box::new(Explore::visit(&a, save.get(b"FOLK").ok()?, save.get(b"FORK").ok()?)))
+        }
+        Kind2::Chamber if save.raw(b"PLAN").is_some() => Some(Box::new(Studio::guest(Plan::read(save)?))),
+        Kind2::Chamber => {
+            if save.raw(b"LEVL")?.len() > 1024 * 1024 {
+                return None;
+            }
+            let level = save.get::<Level>(b"LEVL").ok()??;
+            if level.fault().is_some() {
+                return None;
+            }
+            Some(Box::new(play::Play::new(level, play::Origin::Other("有人把这个房间送给了你".into()))))
+        }
+        _ => None,
+    }
+}
+pub(super) fn letter(code: &str, tier: usize) -> Option<Box<dyn Screen>> {
+    let text = code.trim();
+    let body = text.split_once("#w=").map_or(text, |x| x.1).split('&').next()?;
+    open(&Save::from_code(body, &[]).ok()?, tier, false)
+}
+fn file(bytes: &[u8], tier: usize) -> Option<Box<dyn Screen>> {
+    if bytes.len() > 64 << 20 {
+        return None;
+    }
+    open(&Save::decode(bytes, &[]).ok()?, tier, true)
+}
+
+#[derive(Default)]
+pub(super) struct Inbox {
+    open: bool,
+    has: bool,
+    waiting: bool,
+    error: bool,
+    next: Option<Box<dyn Screen>>,
+}
+impl Inbox {
+    pub fn event(&mut self, cx: &Cx, e: &Event) {
+        self.next = match e {
+            Event::File { data, .. } => file(data, cx.gov.tier),
+            Event::Text(t) if self.waiting => {
+                self.waiting = false;
+                let Some(text) = t else { return };
+                letter(text, cx.gov.tier)
+            }
+            _ => return,
+        };
+        self.open = self.next.is_none();
+        self.error = self.open;
+    }
+    pub fn draw(&mut self, cx: &mut Cx, clicked: bool) -> Option<Go> {
+        if clicked {
+            self.open = true;
+            self.error = false;
+            self.has = cx.host.load("parcel").is_some()
+        }
+        if let Some(s) = self.next.take() {
+            return Some(Go::Push(s));
+        }
+        if !self.open {
+            return None;
+        }
+        let mut p = cx.pen();
+        let [sl, st, sr, sb] = p.safe;
+        let (aw, ah) = (p.w - sl - sr, p.h - st - sb);
+        let u = p.u.min(aw / 322.0).min(ah / 305.0);
+        let (x, y) = (sl + aw * 0.5, st + ah * 0.5);
+        let w = 314.0 * u;
+        let left = x - w * 0.5;
+        let h = if self.has { 266.0 } else { 224.0 } * u;
+        let top = y - h * 0.5;
+        p.dim(id("inbox-cover"), 0.74);
+        p.panel(left, top, w, h);
+        p.spaced(x, top + 40.0 * u, 18.0 * u, 0.18, "打开来信", Align::Center, of(BRASS, 1.0));
+        let line = if self.error {
+            "未能读懂这份来信，原存档已保留"
+        } else {
+            "世界地址、沙盒、房间与创作图纸"
+        };
+        p.text(x, top + 68.0 * u, 12.5 * u, line, Align::Center, of(if self.error { RED } else { IVORY }, 0.87));
+        if p.orb(id("close-inbox"), x + w * 0.5 - 28.0 * u, top + 30.0 * u, 13.0 * u, Icon::Close, 0.0).clicked
+            || p.touch.struck(Key::Escape)
+            || p.touch.back
+        {
+            self.open = false;
+            return Some(Go::Stay);
+        }
+        let mut item = |key: &str, row: f32, text: &str| {
+            p.pill(id(key), left + 27.0 * u, top + (88.0 + row * 45.0) * u, w - 54.0 * u, 35.0 * u, text, false)
+        };
+        if item("open-file", 0.0, "打开 .infinity 文件") {
+            cx.host.import()
+        } else if item("open-code", 1.0, "粘贴分享码或链接") {
+            self.waiting = true;
+            cx.host.ask("粘贴分享码或链接", "", true)
+        } else if self.has && item("open-parcel", 2.0, "继续上次收到的沙盒") {
+            if let Some(s) = Sandbox::parcel(cx.host, cx.gov.tier) {
+                self.open = false;
+                return Some(Go::Push(Box::new(s)));
+            }
+            self.error = true
+        }
+        let mut p = cx.pen();
+        p.text(x, top + h - 25.0 * u, 11.0 * u, "收来的沙盒单独保存最近一份", Align::Center, of(BRASS, 0.86));
+        Some(Go::Stay)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sandbox::{
+        Eye, World,
+        scenes::{Recipe, find},
+    };
+    #[test]
+    fn an_os_document_and_a_web_link_reach_the_same_drawing() {
+        let p = Plan::example(2);
+        let disk = file(&p.save(true).encode(), 0).unwrap();
+        let link = letter(&format!("https://example.org/#w={}&from=friend", p.save(false).to_code()), 0).unwrap();
+        assert_eq!(link.name(), "studio");
+        assert_eq!(disk.peek(), link.peek());
+        let mut bad = p.save(true);
+        bad.put(b"PLAN", &[0u8; 4]);
+        assert!(file(&bad.encode(), 0).is_none(), "a second LEVL section must never override an invalid plan");
+    }
+    #[test]
+    fn files_and_codes_have_a_dedicated_guest_slot() {
+        let r = Recipe::new(find("eight").unwrap(), 7, 0);
+        let w = World::new(r, 0);
+        let e = Eye::new(&r, w.now());
+        let b = w.save(&e);
+        let doc = file(&b, 0).unwrap();
+        assert_eq!(doc.name(), "sandbox");
+        assert_eq!(doc.checkpoint(), Some("parcel"));
+        assert_eq!(letter(&w.code(&e, 7000).0, 0).unwrap().checkpoint(), Some("parcel"));
+        assert!(letter(&Save::decode(&b, &[]).unwrap().to_code(), 0).is_none());
+        assert!(file(&b[..b.len() / 2], 0).is_none());
+    }
+}

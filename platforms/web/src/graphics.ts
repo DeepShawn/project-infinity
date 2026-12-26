@@ -20,7 +20,7 @@ export class Graphics {
   kind: Kind = 'webgl'
 
   /** How often the device was taken away in this tab. Twice is a habit: then WebGL 2 is safer. */
-  static losses(): number { return Number(sessionStorage.getItem('losses') ?? 0) }
+  static losses(): number { try { return Number(sessionStorage.getItem('losses') ?? 0) } catch { return 0 } }
 
   async choose(): Promise<Kind> {
     this.kind = await this.decide()
@@ -41,7 +41,7 @@ export class Graphics {
   failed(): void { this.kind = 'webgl'; if (!this.wish) this.mark('broken') }
   /** The device was taken away while the game was running. */
   lost(): void {
-    sessionStorage.setItem('losses', String(Graphics.losses() + 1))
+    try { sessionStorage.setItem('losses', String(Graphics.losses() + 1)) } catch { /* private tab */ }
     if (Graphics.losses() > 1 && this.kind === 'webgpu' && !this.wish) this.mark('broken')
   }
   /** Called after every frame of the title screen: measures the first second of steady drawing. */

@@ -23,7 +23,7 @@ engine() {
     esac
     name=${target//-/_}; upper=$(echo "$name" | tr '[:lower:]' '[:upper:]')
     env "CC_$name=$bin/$clang" "CXX_$name=$bin/$clang++" "AR_$name=$bin/llvm-ar" "CARGO_TARGET_${upper}_LINKER=$bin/$clang" \
-      cargo rustc -p inf-native --lib --crate-type cdylib --profile "$profile" --target "$target"
+      cargo rustc --locked -p inf-native --lib --crate-type cdylib --profile "$profile" --target "$target"
     mkdir -p "$libs/$abi"
     cp "target/$target/${profile/dev/debug}/libinfinity.so" "$libs/$abi/"
     # Phones with pages of 16 KB load nothing that is aligned to less.

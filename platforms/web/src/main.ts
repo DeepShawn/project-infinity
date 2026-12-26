@@ -38,7 +38,7 @@ function safe(): [number, number, number, number] {
 async function refresh(): Promise<void> {
   if (!('serviceWorker' in navigator) || query.has('lab') || location.hostname === 'localhost' && !query.has('sw')) return
   try {
-    const reg = await navigator.serviceWorker.register('./sw.js')
+    const reg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
     // A newer version is ready: start with it, before anything of the old one runs.
     if (reg.waiting && navigator.serviceWorker.controller && !sessionStorage.getItem('fresh')) {
       sessionStorage.setItem('fresh', '1')
@@ -50,7 +50,10 @@ async function refresh(): Promise<void> {
 }
 
 async function start(): Promise<void> {
-  await refresh()
+  // An unregistered site has no update to activate. Get the first frame on
+  // screen before asking the browser to install the offline copy.
+  const updating = 'serviceWorker' in navigator && !!navigator.serviceWorker.controller
+  if (updating) await refresh()
   const voice = new Sound()
   const [module, font, store] = await Promise.all([compile(), fetch(fontUrl).then((r) => r.arrayBuffer()), query.has('lab') ? Store.blank() : Store.open()])
   const { memory } = await init({ module_or_path: module })
@@ -80,16 +83,18 @@ async function start(): Promise<void> {
   page.game = game
   if (query.has('tier')) game.quality(Number(query.get('tier')))
   Object.assign(window, { infinity: { game, page, voice, store, build: __BUILD__, frames: 0, memory: () => memory.buffer.byteLength } })
-  run(game, page, voice, view, graphics)
+  run(game, page, voice, view, graphics, store)
+  if (!updating) requestAnimationFrame(() => requestAnimationFrame(() => { void refresh() }))
+  try { sessionStorage.removeItem('fresh') } catch { /* private tab */ }
 }
 
-function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, graphics: Graphics): void {
+function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, graphics: Graphics, store: Store): void {
   let alive = true, frames = 0, last = 0
   const dead = (e: unknown) => {
     if (!alive) return
     alive = false
     console.error('∞', e)
-    trouble('宇宙出了一点差错，刚才的进度已经保存。\n', ['重新展开', () => location.reload()])
+    trouble('宇宙出了一点差错。可以从最近一次存档重新开始。\n', ['重新展开', () => location.reload()])
   }
   /** Runs something of the engine; an engine that failed once is not touched again. */
   const safely = (f: () => void) => { if (alive) try { f() } catch (e) { dead(e) } }
@@ -141,12 +146,31 @@ function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, grap
     if (!alive) return
     alive = false
     graphics.lost()
-    sessionStorage.setItem('resume', '1')
-    if (document.visibilityState === 'visible') location.reload(); else document.addEventListener('visibilitychange', () => location.reload(), { once: true })
+    // A loss in the foreground is not preceded by visibilitychange. Checkpoint before
+    // reloading, and keep this tab's destination separate from other tabs' saves.
+    let screen = ''
+    try {
+      screen = game.checkpoint()
+      if (shown) game.hide()
+    } catch (e) { console.warn('未能保存当前画面', e) }
+    voice.rest()
+    void store.settled().then((saved) => {
+      if (saved && screen) {
+        try { sessionStorage.setItem('resume', screen) } catch { /* storage is blocked */ }
+      }
+      if (document.visibilityState === 'visible') location.reload()
+      else document.addEventListener('visibilitychange', () => location.reload(), { once: true })
+    })
   }
   view.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost() })
 
-  if (sessionStorage.getItem('resume')) { sessionStorage.removeItem('resume'); safely(() => game.resume()) }
+  try {
+    const screen = sessionStorage.getItem('resume')
+    if (screen) {
+      sessionStorage.removeItem('resume')
+      safely(() => game.resume(screen === '1' ? 'chamber' : screen))
+    }
+  } catch { /* The game can also start in a private tab. */ }
   visit()
   const tick = (now: number) => {
     if (!alive) return

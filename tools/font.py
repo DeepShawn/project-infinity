@@ -12,7 +12,7 @@ src = sys.argv[1] if len(sys.argv) > 1 else "/usr/share/fonts/opentype/noto/Noto
 chars = set(map(chr, range(0x20, 0x7F))) | set("·×÷±°²³⁴∞√∑∂∇≈≠≤≥→←↑↓↔∝πθφψωλμΔΩαβγ…—–‘’“”•、。《》「」『』【】（），：；！？％〇①②③④⑤⑥⑦⑧⑨⑩▲▼◆◇○●■□☉☾★☆♪")
 for d in ("engine", "game", "platforms", "assets/levels", "assets/scripts"):
     for f in (root / d).rglob("*"):
-        if f.suffix in {".rs", ".ts", ".html", ".txt", ".lv", ".md"} and "target" not in f.parts and "node_modules" not in f.parts:
+        if f.suffix in {".rs", ".ts", ".html", ".txt", ".lv", ".md"} and not {"target", "node_modules", "dist", "build", "test-results", "playwright-report"}.intersection(f.parts):
             chars |= {c for c in f.read_text("utf-8", "ignore") if ord(c) > 0x7F}
 text = root / "target" / "font.txt"
 text.parent.mkdir(exist_ok=True)

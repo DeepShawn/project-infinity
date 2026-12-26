@@ -3,7 +3,7 @@
 //! and from that year on everything is lived again.
 
 use super::{explore::{Explore, gem}, pen::*, touch::{Key, id, nth}};
-use crate::explore::{Goal, Stage, facing, folk::{self, MOST, YEARS}, path::Path};
+use crate::explore::{Goal, Stage, facing, folk::{self, MOST, YEARS}, town::Subject};
 use inf_audio::Kind;
 use inf_core::{V3, m};
 use inf_life::folk::{AGES, History, Kind as What, SIGNS, STEP, STEPS, Sign};
@@ -14,10 +14,25 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 struct Ping { place: usize, text: String, t: f32, big: f32 }
 #[derive(Default)]
 pub struct Dial {
+    global: bool,
     pub open: bool, /** The years pass by themselves. */ pub run: bool, /** The region somebody has touched. */ pub pick: Option<usize>,
     /** The sign under the finger. */ seal: Option<usize>, /** A sign on the curve that has been touched. */ mark: Option<usize>,
     was: f64, pings: Vec<Ping>, /** The sign whose consequences are still being lived. */ given: Option<Sign>, /** Where it came down, and when. */ stamp: Option<(V3, f32)>,
     /** Points the panel takes from the bottom of the picture. */ pub room: f32, told: Option<usize>, since: f32,
+}
+impl Dial {
+    pub(super) fn begin(&mut self) {
+        self.close();
+        self.open = true;
+        self.global = false;
+    }
+    pub(super) fn close(&mut self) {
+        self.open = false;
+        self.run = false;
+        self.pick = None;
+        self.seal = None;
+        self.mark = None;
+    }
 }
 /// The ink of a nation, as the shader has it.
 fn ink(h: f64) -> [f32; 3] { let a = m::TAU * h; [(0.50 + 0.36 * m::cos(a)) as f32, (0.40 + 0.25 * m::cos(a - 2.2)) as f32, (0.34 + 0.30 * m::cos(a + 2.3)) as f32] }
@@ -27,7 +42,7 @@ fn high(k: f64, top: f64) -> f32 { let f = |k: f64| (m::log10(k * 1000.0 + 1.0) 
 
 impl Explore {
     /// Whether there is somebody whose history can be opened.
-    pub(super) fn peopled(&self) -> bool { matches!(self.stage, Stage::Planet | Stage::Ground) && !self.riding() && self.c.folk.tale.is_some() && self.x.here.land.as_ref().is_some_and(|l| self.c.folk.world() == l.seed) }
+    pub(super) fn peopled(&self) -> bool { matches!(self.stage, Stage::Planet | Stage::Ground) && !self.riding() && self.c.folk.tale.as_ref().is_some_and(|h| !h.places.is_empty()) && self.x.here.land.as_ref().is_some_and(|l| self.c.folk.world() == l.seed) }
     /// Where a place of the globe is in the picture, and how squarely one looks at it.
     fn on_globe(&self, view: &(V3, [V3; 3]), radius: f64, dir: V3, w: f32, h: f32) -> Option<([f32; 2], f32)> {
         let (eye, a) = view;
@@ -41,7 +56,9 @@ impl Explore {
     /// A finger on the globe while the history lies open.
     pub(super) fn choose_place(&mut self, at: [f64; 2]) -> bool {
         if !self.dial.open { return false }
-        let hit = self.x.ground_at(at).and_then(|d| self.c.folk.near(d));
+        let hit = self.here_in_town().or_else(|| self.x.ground_at(at).and_then(|d| self.c.folk.near(d)));
+        let hit = hit.filter(|&i| self.dial.pick != Some(i) || self.x.feet.is_none());
+        self.dial.run = false;
         (self.dial.pick, self.dial.seal, self.dial.mark) = (hit, None, None);
         true
     }
@@ -56,7 +73,7 @@ impl Explore {
 
     pub(super) fn annals(&mut self, p: &mut Pen, busy: bool) {
         let dt = p.dt;
-        if !self.peopled() || busy { let stop = !self.peopled(); if stop { self.dial = Dial { was: self.dial.was, ..Dial::default() } } }
+        if !self.peopled() { self.dial = Dial { was: self.dial.was, ..Dial::default() } }
         let there = self.peopled() && !busy;
         let k = p.touch.ease(id("annals-open"), if there && self.dial.open { 1.0 } else { 0.0 }, 9.0, dt);
         self.c.folk.lands = k;
@@ -68,7 +85,7 @@ impl Explore {
         let was_alpha = p.ui.alpha;
         // ---- the years that pass by themselves ----
         let now = self.c.folk.year();
-        if self.dial.run && !self.c.folk.waits() {
+        if self.dial.open && self.dial.run && !self.c.folk.waits() {
             let t = self.c.folk.tale.as_ref().unwrap();
             let s = History::step(now) as i32;
             // Where much happens, they pass more slowly.
@@ -98,7 +115,10 @@ impl Explore {
         // ---- names on the globe ----
         let radius = self.x.here.land.as_ref().map_or(1.0, |l| l.radius);
         let view = self.x.over();
-        let floor = h - sb - (if tall { 196.0 } else { 130.0 }) * u;
+        let here = self.here_in_town();
+        let local = here.filter(|_| !self.dial.global).and(self.c.wild.town.as_ref());
+        let bar = self.dial.pick.is_none() && (here.is_some() || self.c.folk.can_switch());
+        let floor = h - sb - ((if tall { 196.0 } else { 130.0 }) + if bar { 44.0 } else { 0.0 }) * u;
         if k > 0.02 && let Some(view) = &view {
             let labels = self.c.folk.labels().to_vec();
             // How large the globe is decides how many names it can carry.
@@ -163,8 +183,9 @@ impl Explore {
         // ---- the panel ----
         let (x0, x1) = if tall { (sl + 12.0 * u, w - sr - 12.0 * u) } else { (sl + 60.0 * u, w - sr - 66.0 * u) };
         let deep = if tall { 184.0 } else { 118.0 } * u;
-        let y0 = h - sb - (deep + 8.0 * u) * k;
-        self.dial.room = (deep + 8.0 * u) * k;
+        let extra = if bar { 44.0 * u } else { 0.0 };
+        self.dial.room = (deep + extra + 8.0 * u) * k;
+        let y0 = h - sb - self.dial.room + extra;
         p.ui.alpha = was_alpha * smooth(k * 1.4);
         p.touch.area(id("annals"), x0, y0, x1 - x0, deep);
         p.ui.shade(x0 - 4.0 * u, y0 - 2.0 * u, x1 - x0 + 8.0 * u, deep + 8.0 * u, 14.0 * u, 14.0 * u, of([0.0; 3], 0.35));
@@ -176,26 +197,89 @@ impl Explore {
         let year = folk.year();
         let step = History::step(year);
         let (s0, waits) = (p.time as f32, folk.waits());
+        let mut to = None;
+        let mut switch = false;
+        if bar {
+            // The same street, in another year, or in the world that would
+            // have been if one had never reached down to it.
+            let columns = if local.is_some() { 4 } else if here.is_some() { 1 } else { 0 };
+            let n = (columns + folk.can_switch() as usize) as f32;
+            let dx = ((x1 - x0 + 6.0 * u) / n).min(127.0 * u);
+            let mut x = 0.5 * (x0 + x1 - dx * n) + 3.0 * u;
+            let mut button = |key: &str, word: &str, on: bool, enabled: bool| {
+                let mut clicked = false;
+                if enabled { clicked = p.pill(id(key), x, y0 - 36.0 * u, dx - 6.0 * u, 28.0 * u, word, on) }
+                else { p.text(x + 0.5 * dx - 3.0 * u, y0 - 17.5 * u, 11.0 * u, word, Align::Center, of(IVORY, 0.45)); }
+                x += dx;
+                clicked
+            };
+            if let Some(v) = local {
+                for (forward, key, label) in [(false, "city-prev", "前一事"), (true, "city-next", "后一事")] {
+                    let dest = v.record.turn(step, forward);
+                    if button(key, label, false, dest.is_some() && !waits) {
+                        to = dest.map(|s| s as f64 * STEP);
+                        self.dial.run = false;
+                        self.dial.mark = None;
+                    }
+                }
+                if button("city-seal", "留征兆", false, true) { self.dial.pick = here; self.dial.run = false; self.dial.mark = None }
+            }
+            if folk.can_switch() { switch = button("history-switch", "换历史", true, true) }
+            if here.is_some() && button("city-global", if local.is_some() { "看全球" } else { "看此城" }, false, true) {
+                self.dial.global = !self.dial.global;
+                self.dial.mark = None;
+            }
+        }
         // The year, and what it is like.
         let word = format!("{:.0} 年", (year / STEP).floor() * STEP);
         p.text(l, y0 + 30.0 * u, 21.0 * u, &word, Align::Left, of(IVORY, 0.98));
         let e = l + p.width(&word, 21.0 * u) + 12.0 * u;
-        p.spaced(e, y0 + 21.0 * u, 11.5 * u, 0.2, &format!("{}时代", AGES[t.era(year)]), Align::Left, of(BRASS, 0.95));
-        let lands = { let mut v: Vec<u16> = (0..t.places.len()).map(|i| t.ruler(i, year)).filter(|r| *r != 0).collect(); v.sort_unstable(); v.dedup(); v.len() };
-        p.text(e, y0 + 35.0 * u, 10.5 * u, &format!("{}{}", folk::people(t.all[step] as f64), if lands > 0 { format!(" · {lands} 个国家") } else { String::new() }), Align::Left, of(IVORY, 0.66));
+        let (curve, past) = match local {
+            Some(v) => (&v.record.people, v.other.as_ref().map(|b| &b.people)),
+            None => (&t.all, folk.before.as_ref().map(|b| &b.all)),
+        };
+        let (title, facts) = if let Some(v) = local {
+            let c = t.city(v.place);
+            let a = v.record.ages[step];
+            let label = if a == 0 { "无人居住".into() } else { format!("{}时代",AGES[a]) };
+            (format!("{c} · {label}"), format!("全境 {} · {} 处旧址",folk::people(curve[step] as f64),v.plan.ruins))
+        } else {
+            let lands = { let mut v: Vec<u16> = (0..t.places.len()).map(|i| t.ruler(i, year)).filter(|r| *r != 0).collect(); v.sort_unstable(); v.dedup(); v.len() };
+            (format!("全球 · {}时代", AGES[t.era(year)]),format!("{}{}", folk::people(t.all[step] as f64), if lands > 0 { format!(" · {lands} 个国家") } else { String::new() }))
+        };
+        let fit = |p: &mut Pen, s: &str, size:f32| (size*u) * ((r-e-60.0*u)/p.width(s,size*u).max(1.0)).clamp(0.60,1.0);
+        let (head, body) = (fit(p,&title,11.5),fit(p,&facts,10.5));
+        p.text(e, y0 + 21.0 * u, head, &title, Align::Left, of(BRASS, 0.95));
+        p.text(e, y0 + 35.0 * u, body, &facts, Align::Left, of(IVORY, 0.75));
         // The curve.
         let (c0, c1) = (y0 + if tall { 62.0 } else { 54.0 } * u, y0 + if tall { 112.0 } else { 88.0 } * u);
         let at = |y: f64| l + (r - l) * (y / YEARS) as f32;
-        let top = t.all.iter().chain(folk.before.iter().flat_map(|b| &b.all)).copied().fold(1.0f32, f32::max) as f64;
+        let top = curve.iter().chain(past.into_iter().flatten()).copied().fold(1.0f32, f32::max) as f64;
         let up = |v: f64| c1 - (c1 - c0) * high(v, top);
         const N: usize = 150;
         // The lowest of the steps in between, where it is far below the others: disasters are short.
-        let level = |h: &History, i: usize| { let (a, b) = (i * (STEPS - 1) / N, ((i + 1) * (STEPS - 1) / N).max(i * (STEPS - 1) / N + 1)); let v = &h.all[a..b]; let mean = v.iter().sum::<f32>() / v.len() as f32; let low = v.iter().copied().fold(f32::MAX, f32::min); f64::from(if low < 0.6 * mean { low } else { mean }) };
+        let level = |curve: &[f32], i: usize| {
+            let (a, b) = (i * STEPS / N, (i + 1) * STEPS / N);
+            let v = &curve[a..b];
+            let mean = v.iter().sum::<f32>() / v.len() as f32;
+            let low = v.iter().copied().fold(f32::MAX, f32::min);
+            f64::from(if low < 0.6 * mean { low } else { mean })
+        };
+        let levels: [f64; N] = std::array::from_fn(|i| level(curve, i));
         let hue = |past: bool| if past { of(BRASS, 0.95) } else { of(IVORY, 0.34) };
-        if let Some(b) = folk.before.as_ref().filter(|b| b.signs != t.signs) { for i in 0..N - 1 { let (v, q) = (level(b, i), level(b, i + 1)); if (level(t, i + 1) - q).abs() > 0.02 * q { p.ui.line(at(i as f64 / N as f64 * YEARS), up(v), at((i + 1) as f64 / N as f64 * YEARS), up(q), 1.0, of([0.55, 0.68, 0.95], 0.55)) } } }
+        if let Some(b) = past {
+            let mut v = level(b,0);
+            for i in 1..N {
+                let q = level(b,i);
+                if (levels[i]-q).abs() > 0.02*q {
+                    p.ui.line(at((i-1) as f64 / (N-1) as f64 * YEARS), up(v), at(i as f64 / (N-1) as f64 * YEARS), up(q), 1.3, of(BLUE, 0.74));
+                }
+                v = q;
+            }
+        }
         for i in 0..N - 1 {
-            let (a, b) = (i as f64 / N as f64 * YEARS, (i + 1) as f64 / N as f64 * YEARS);
-            let (v, q) = (level(t, i), level(t, i + 1));
+            let (a, b) = (i as f64 / (N-1) as f64 * YEARS, (i + 1) as f64 / (N-1) as f64 * YEARS);
+            let (v, q) = (levels[i], levels[i+1]);
             let past = b <= year;
             let c = hue(past);
             p.ui.grad(at(a), up(v), at(b) - at(a) + 0.3, c1 - up(v), 0.0, of([c[0], c[1], c[2]], if past { 0.26 } else { 0.08 }), of([c[0], c[1], c[2]], 0.01));
@@ -205,7 +289,7 @@ impl Explore {
         // The ages they went through.
         let (mut age, mut free) = (0, l - 1.0);
         for s in 0..STEPS {
-            let e = t.era(s as f64 * STEP);
+            let e = local.map_or_else(|| t.era(s as f64 * STEP), |v| v.record.ages[s]);
             if e == age { continue }
             let x = at(s as f64 * STEP);
             // Whoever loses an age falls back quietly.
@@ -213,14 +297,19 @@ impl Explore {
             age = e;
         }
         // What will not be forgotten.
-        for q in &t.events { let g = t.weight(q); if g >= 88.0 && q.kind != What::Sign { let a = if q.step as usize <= step { 0.95 } else { 0.38 }; let c = if q.kind == What::Fire { [1.0, 0.36, 0.14] } else { IVORY }; p.ui.disc(at(q.step as f64 * STEP), c1 + 5.0 * u, if q.kind == What::Fire { 2.6 } else { 1.4 } * u, of(c, a)) } }
+        if let Some(v) = local {
+            for &(s,_) in &v.record.changes {
+                p.ui.disc(at(s as f64 * STEP),c1+5.0*u,1.4*u,of(IVORY,if s <= step { 0.90 } else { 0.40 }));
+            }
+        } else {
+            for q in &t.events { let g = t.weight(q); if g >= 88.0 && q.kind != What::Sign { let a = if q.step as usize <= step { 0.95 } else { 0.38 }; let c = if q.kind == What::Fire { [1.0, 0.36, 0.14] } else { IVORY }; p.ui.disc(at(q.step as f64 * STEP), c1 + 5.0 * u, if q.kind == What::Fire { 2.6 } else { 1.4 } * u, of(c, a)) } }
+        }
         let q = p.press(id("years"), l - 8.0 * u, c0 - 12.0 * u, r - l + 16.0 * u, c1 - c0 + 24.0 * u);
         let hx = at(year);
         p.ui.line(hx, c0 - 8.0 * u, hx, c1 + 8.0 * u, 1.1, of(IVORY, 0.9));
-        p.ui.disc(hx, up(t.all[step] as f64), if q.down { 6.0 } else { 4.4 } * u, of(IVORY, 1.0));
+        p.ui.disc(hx, up(curve[step] as f64), if q.down { 6.0 } else { 4.4 } * u, of(IVORY, 1.0));
         // A finger that is raised above the curve moves the years more finely.
         let lift = ((c0 - 14.0 * u - q.at[1]) / (46.0 * u)).max(0.0) as f64;
-        let mut to = None;
         if q.fresh { to = Some(((q.at[0] - l) / (r - l)).clamp(0.0, 1.0) as f64 * YEARS); self.dial.run = false; self.dial.mark = None; p.play(Kind::Grab, 0.5, 1.2) }
         else if q.down && q.by[0] != 0.0 { to = Some(year + (q.by[0] / (r - l)) as f64 * YEARS / (1.0 + 2.2 * lift)) }
         if q.down && lift > 0.0 { p.text(hx.clamp(l + 40.0 * u, r - 40.0 * u), c0 - 22.0 * u, 9.5 * u, &format!("精细 {:.0} 倍", 1.0 + 2.2 * lift), Align::Center, of(BRASS, 0.9)); }
@@ -229,10 +318,21 @@ impl Explore {
         for (i, s) in signs.iter().enumerate() {
             let x = at(s.year);
             gem(p, x, c1 + 5.0 * u, 4.6 * u, if self.dial.mark == Some(i) { 1.0 } else { 0.85 });
-            if p.press(nth(id("sign-mark"), i), x - 8.0 * u, c1 - 3.0 * u, 16.0 * u, 18.0 * u).clicked { self.dial.mark = Some(i); self.dial.pick = None; to = Some(s.year); p.play(Kind::Choose, 0.8, 1.2) }
+            let hit = p.press(nth(id("sign-mark"), i), x - 8.0 * u, c1 - 3.0 * u, 16.0 * u, 18.0 * u);
+            if hit.clicked {
+                // Near-coincident marks share a touch target. Further taps cycle through them.
+                let near = |j: usize| (at(signs[j].year) - x).abs() < 15.0 * u;
+                let j = self.dial.mark.filter(|&j| j < signs.len() && near(j)).and_then(|j|
+                    (1..=signs.len()).map(|k| (j+k)%signs.len()).find(|&k| near(k))).unwrap_or(i);
+                self.dial.mark = Some(j);
+                self.dial.pick = None;
+                self.dial.run = false;
+                to = Some(signs[j].year);
+                p.play(Kind::Choose, 0.8, 1.2)
+            }
         }
         // ---- the chronicle ----
-        let line = folk.last(year);
+        let line = if local.is_none() { folk.last(year) } else { None };
         if line != self.dial.told { (self.dial.told, self.dial.since) = (line, 0.0) }
         self.dial.since += dt;
         let ly = c1 + 27.0 * u;
@@ -243,8 +343,23 @@ impl Explore {
             p.text(l + 18.0 * u, ly, 12.0 * u, if signs.is_empty() { "历史回到了它原来的样子……" } else { "从那一年起，一切正在重新发生……" }, Align::Left, of(IVORY, 0.85));
         } else if let Some(i) = self.dial.mark.filter(|i| *i < signs.len()) {
             let s = signs[i];
-            p.text(l, ly, 12.0 * u, &format!("{:.0} 年，{}：{}。", s.year, t.city((s.place as usize).min(t.places.len() - 1)), SIGNS[s.kind as usize].1), Align::Left, of(IVORY, 0.92));
-            if p.pill(id("recall"), l, ly + 9.0 * u, 120.0 * u, 26.0 * u, "收回这个征兆", false) { show = Some(i) }
+            let city = if (s.place as usize) < t.places.len() { t.city(s.place as usize) } else { "未知之地".into() };
+            let (x,y) = if tall { (l, ly+9.0*u) } else { (r-120.0*u,ly-16.0*u) };
+            let text = format!("{:.0} 年，{}：{}。", s.year,city,SIGNS[s.kind as usize].1);
+            let room = if tall { r-l } else { x-l-8.0*u };
+            let px = 12.0*u*(room/p.width(&text,12.0*u).max(1.0)).min(1.0);
+            p.text(l, ly, px, &text, Align::Left, of(IVORY, 0.92));
+            if p.pill(id("recall"), x, y, 120.0*u,26.0*u, "收回这个征兆", false) { show = Some(i) }
+        } else if let Some(v) = local {
+            let text = v.record.at(step).map_or_else(|| "这里还没有人家。沿年表向后，看看谁先在这里生火。".into(),
+                |(s,c)| format!("{:.0} 年　{}",s as f64*STEP,c.tell(t,v.place)));
+            let mut px = 12.0*u;
+            while p.lines(&text,px,r-l) > rows && px > 9.0*u { px -= 0.5*u }
+            p.para(l,ly,r-l,px,1.45,&text,Align::Left,of(IVORY,0.92));
+            if p.press(id("line-place"), l, ly-13.0*u, r-l, rows as f32*19.0*u).clicked {
+                self.dial.run = false;
+                self.dial.pick = Some(v.place);
+            }
         } else if let Some(i) = line {
             let e = &t.events[i];
             let s = format!("{} 年　{}", e.step as f64 * STEP, t.tell(e));
@@ -260,11 +375,26 @@ impl Explore {
         let run = p.orb(id("run"), r - 40.0 * u, y, 14.0 * u, if self.dial.run { Icon::Pause } else { Icon::Play }, if self.dial.run { 1.0 } else { 0.0 }).clicked || p.touch.struck(Key::Space);
         if run { self.dial.run = !self.dial.run; self.dial.mark = None; if self.dial.run && self.c.folk.year() > YEARS - 30.0 { to = Some(0.0) } }
         let shut = p.orb(id("annals-shut"), r - 4.0 * u, y, 11.0 * u, Icon::Close, 0.0).clicked;
+        if switch && self.c.folk.switch() {
+            self.dial.run = false;
+            self.dial.mark = None;
+            self.dial.pings.clear();
+            self.said.clear();
+            let i = self.here_in_town();
+            let count = |h: &History| i.map_or(h.all[step] as f64, |i| h.folk(i,step as f64 * STEP));
+            if let (Some(a),Some(b)) = (&self.c.folk.before,&self.c.folk.tale) {
+                let (a,b) = (count(a), count(b));
+                let word = if a == b { "这一年，两段历史的人口相同。".into() }
+                    else { format!("同一年，另一段历史。\n{} → {}",folk::people(a),folk::people(b)) };
+                self.say(&word);
+            }
+            p.play(Kind::Bell,0.65,1.22);
+        }
         if let Some(i) = show { self.c.folk.recall(i); self.dial.mark = None }
         if let Some(y) = to { self.c.folk.go(y) }
         let place = self.dial.pick;
         if let Some(i) = place { self.place_card(p, i, x0, x1, y0) }
-        if shut { self.dial.open = false; self.dial.run = false; self.dial.pick = None }
+        if shut { self.dial.close() }
         p.ui.alpha = was_alpha;
     }
 
@@ -283,17 +413,23 @@ impl Explore {
         p.ui.grad(x0, y0, x1 - x0, deep, 12.0 * u, of([0.052, 0.060, 0.092], 0.84), of([0.030, 0.034, 0.055], 0.90));
         p.ui.stroke(x0, y0, x1 - x0, deep, 12.0 * u, 1.0, of(BRASS, 0.28));
         let (l, r) = (x0 + 16.0 * u, x1 - 16.0 * u);
-        let n = t.folk(i, year);
+        let n = t.folk(i, History::step(year) as f64 * STEP);
+        let empty = n <= 0.0 && (0..History::step(year)).rev().any(|k|t.folk(i,k as f64*STEP)>0.0);
         p.text(l, y0 + 27.0 * u, 16.0 * u, &t.city(i), Align::Left, of(IVORY, 0.98));
         let e = l + p.width(&t.city(i), 16.0 * u) + 10.0 * u;
         let owner = t.ruler(i, year);
-        p.text(e, y0 + 26.0 * u, 11.5 * u, &if n <= 0.0 { "还没有人到过这里".into() } else { t.nation(owner, year) }, Align::Left, of(mix(ink(t.hue(owner)).map(f32::sqrt), IVORY, 0.6), 0.95));
+        let where_ = if empty { "曾有人定居".into() } else if n <= 0.0 { "尚无人定居".into() } else { t.nation(owner, year) };
+        let width = (r - 68.0 * u - e).max(16.0*u);
+        let px = 11.5 * u * (width / p.width(&where_,11.5*u).max(1.0)).min(1.0);
+        p.text(e, y0 + 26.0 * u, px, &where_, Align::Left, of(mix(ink(t.hue(owner)).map(f32::sqrt), IVORY, 0.6), 0.95));
         let awe = t.awe(i, year);
-        let mut facts = if n > 0.0 { format!("{} · {}时代", folk::people(n), AGES[t.age(i, year)]) } else { "只有风，和别的动物".into() };
+        let mut facts = if n > 0.0 { format!("{} · {}时代", folk::people(n), AGES[t.age(i, year)]) } else if empty { "人们走后，留下了一些旧址".into() } else { "只有风，和别的动物".into() };
         if n > 0.0 && awe > 0.25 { facts += " · 相信有谁在看着" }
         if n > 0.0 && t.worn(i, year) > 0.45 { facts += " · 土地累了" }
-        p.text(l, y0 + 45.0 * u, 11.0 * u, &facts, Align::Left, of(IVORY, 0.68));
-        let go = p.pill(id("visit-place"), r - 62.0 * u, y0 + 13.0 * u, 62.0 * u, 26.0 * u, "去那里", true);
+        let px = 11.0 * u * ((r-l)/p.width(&facts,11.0*u).max(1.0)).min(1.0);
+        p.text(l, y0 + 45.0 * u, px, &facts, Align::Left, of(IVORY, 0.68));
+        let here = self.here_in_town() == Some(i);
+        let go = p.pill(id("visit-place"), r - 62.0 * u, y0 + 13.0 * u, 62.0 * u, 26.0 * u, if here { "收起" } else { "去那里" }, true);
         // ---- five signs ----
         let full = folk.signs().len() >= MOST;
         let waits = folk.waits();
@@ -318,9 +454,8 @@ impl Explore {
             if self.c.folk.sign(s) { (self.dial.given, self.dial.stamp, self.dial.run) = (Some(s), Some((dir, 0.0)), false); p.play(Kind::Goal, 1.0, 0.8) }
         }
         if go {
-            let tan = self.tan[0].min(self.tan[1]);
-            self.x.choose(Path { spot: Some(dir), ..self.x.here.path.clone() }, tan);
-            (self.dial.open, self.dial.pick, self.dial.run) = (false, None, false);
+            self.dial.seal = None;
+            if here { self.dial.pick = None } else { self.arrive_at(i) }
         }
     }
     /// For tests: the year, how many people live in it, how their history ends, and where a town is in the picture.
@@ -329,7 +464,14 @@ impl Explore {
         let Some(t) = &f.tale else { return "\"folk\":null".into() };
         let r = self.x.here.land.as_ref().map_or(1.0, |l| l.radius);
         let town = self.x.over().and_then(|v| (0..t.places.len()).filter(|i| t.folk(*i, f.year()) > 0.0).filter_map(|i| self.on_globe(&v, r, t.places[i].dir, 1.0, 1.0).map(|q| (q.0, q.1, i))).filter(|q| q.0[0] > 0.2 && q.0[0] < 0.8 && q.0[1] > 0.2 && q.0[1] < 0.6).max_by(|a, b| a.1.total_cmp(&b.1)));
-        format!("\"folk\":{{\"year\":{:.0},\"people\":{:.3},\"fate\":\"{:?}\",\"events\":{},\"signs\":{},\"waits\":{},\"shown\":{},\"open\":{},\"pick\":{},\"town\":{}}}", f.year(), f.count(), t.fate, t.events.len(), f.signs().len(), f.waits(), f.shows(t_world(self)), self.dial.open, self.dial.pick.map_or("null".into(), |i| i.to_string()), town.map_or("null".into(), |q| format!("[{:.4},{:.4}]", q.0[0], q.0[1])))
+        let subject = match self.subject { None => "null",Some(Subject::Building(_)) => "\"building\"", Some(Subject::Person(_)) => "\"person\"" };
+        let local = self.c.wild.town.as_ref().map_or("null".into(), |v| {
+            let p = &v.plan;
+            let me = v.local(self.x.land_eye());
+            format!("{{\"i\":{},\"here\":{},\"age\":{},\"homes\":{},\"ruins\":{},\"walkers\":{},\"x\":{:.2},\"z\":{:.2},\"subject\":{subject}}}",
+                v.place, self.here_in_town().is_some(), p.age, p.homes, p.ruins, v.walkers.len(), me.x, me.z)
+        });
+        format!("\"folk\":{{\"year\":{:.0},\"people\":{:.3},\"fate\":\"{:?}\",\"events\":{},\"signs\":{},\"waits\":{},\"shown\":{},\"open\":{},\"pick\":{},\"town\":{},\"local\":{local},\"other\":{},\"running\":{}}}", f.year(), f.count(), t.fate, t.events.len(), f.signs().len(), f.waits(), f.shows(t_world(self)), self.dial.open, self.dial.pick.map_or("null".into(), |i| i.to_string()), town.map_or("null".into(), |q| format!("[{:.4},{:.4}]", q.0[0], q.0[1])),f.can_switch(),self.dial.run)
     }
 }
 fn t_world(e: &Explore) -> u64 { e.x.here.land.as_ref().map_or(0, |l| l.seed) }

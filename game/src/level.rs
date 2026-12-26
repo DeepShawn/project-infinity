@@ -124,25 +124,9 @@ impl Level {
     pub fn new(name: &str) -> Level {
         Level { name: name.into(), intro: String::new(), four: false, places: vec![Place { up: V4::Y, g: 9.81, mood: Mood::Day }], blocks: vec![], portals: vec![], things: vec![], plates: vec![], doors: vec![], levers: vec![], lasers: vec![], sensors: vec![], pulses: vec![], panes: vec![], notes: vec![], start: Start { space: 0, pos: V4::ZERO, yaw: 0.0, size: 1.0 }, goal: Goal { space: 0, pos: V4::ZERO, reach: 0.9, logic: Logic::ALWAYS }, powers: power::GRAB, lives: 6, laws: Laws::default(), script: String::new() }
     }
-    /// Why a level made elsewhere cannot be played, or `None` if it can.
-    pub fn fault(&self) -> Option<&'static str> {
-        let n = self.places.len();
-        let ok = |s: u16| (s as usize) < n;
-        if n == 0 || n > 64 { return Some("空间数量不对") }
-        if self.blocks.len() > 2000 || self.things.len() > 200 || self.portals.len() > 64 || self.doors.len() > 64 || self.plates.len() > 64 || self.levers.len() > 64 || self.panes.len() > 64 || self.lasers.len() > 16 || self.sensors.len() > 32 || self.pulses.len() > 32 || self.notes.len() > 200 || self.script.len() > 20_000 { return Some("内容太多") }
-        let boxes = self.blocks.iter().chain(&self.panes).all(|b| ok(b.space) && b.center.len() < 1e4 && (0..4).all(|k| b.half[k] > 1e-3 && b.half[k] < 1e3));
-        if !boxes { return Some("方块超出范围") }
-        if !self.things.iter().all(|t| ok(t.space) && t.pos.len() < 1e4 && (0..4).all(|k| t.half[k] > 0.01 && t.half[k] < 20.0) && t.mass > 0.01 && t.mass < 1e5) { return Some("物体不合法") }
-        let g = self.portals.len() as u16;
-        let square = |m: &M4| (0..4).all(|i| (0..4).all(|j| (m.c[i].dot(m.c[j]) - if i == j { 1.0 } else { 0.0 }).abs() < 1e-3)) && m.det() > 0.0;
-        if !self.portals.iter().enumerate().all(|(i, p)| ok(p.gate.space) && square(&p.gate.rot) && p.gate.half.x > 0.05 && p.gate.half.y > 0.05 && p.gate.link.is_none_or(|l| l < g && l as usize != i && self.portals[l as usize].gate.link == Some(i as u16)) && p.rift.is_none_or(|l| l < g)) { return Some("传送门不合法") }
-        if !ok(self.start.space) || !ok(self.goal.space) || !(self.start.size > 0.02 && self.start.size < 50.0) { return Some("起点或终点不合法") }
-        let sig = self.plates.iter().map(|p| p.signal).chain(self.levers.iter().map(|p| p.signal)).chain(self.sensors.iter().map(|p| p.signal)).chain(self.pulses.iter().map(|p| p.signal));
-        if sig.into_iter().any(|s| s >= 64) { return Some("信号编号超出范围") }
-        if !self.places.iter().all(|p| (p.up.len() - 1.0).abs() < 1e-3 && p.g.abs() < 200.0) { return Some("重力不合法") }
-        None
-    }
 }
+
+mod validation;
 
 /// Everything solid in one timeline, with holes cut behind gates so that one can step through.
 #[derive(Clone, Debug, PartialEq)]
@@ -161,7 +145,7 @@ fn carve(b: &Block, lo: V4, hi: V4, out: &mut Vec<Block>) {
     }
 }
 impl Built {
-    pub fn new(l: &Level) -> Built {
+    fn pieces(l: &Level, limit: usize) -> Option<Vec<Block>> {
         let mut shown = l.blocks.clone();
         for p in &l.portals {
             let g = &p.gate;
@@ -172,9 +156,15 @@ impl Built {
             let mut h = V4::ZERO;
             for (i, s) in [g.half.x, g.half.y, 0.5 * d, g.half.z].iter().enumerate() { h += g.rot.c[i].abs() * *s }
             let mut next = Vec::with_capacity(shown.len() + 4);
-            for b in &shown { if b.space == g.space { carve(b, c - h, c + h, &mut next) } else { next.push(*b) } }
+            for b in &shown { if b.space == g.space { carve(b, c - h, c + h, &mut next) } else { next.push(*b) }
+                if next.len() > limit { return None }
+            }
             shown = next;
         }
+        Some(shown)
+    }
+    pub fn new(l: &Level) -> Built {
+        let shown = Self::pieces(l, usize::MAX).expect("unlimited room");
         let mut solids: Vec<Solid> = shown.iter().map(|b| Solid { rot: b.rot.unwrap_or(M4::ID), friction: if b.stuff == Stuff::Glass { 0.3 } else { 0.7 }, ..Solid::new(b.space, b.center, b.half) }).collect();
         let plug = solids.len();
         for p in &l.portals { let g = &p.gate; solids.push(Solid { rot: g.rot, on: g.link.is_none(), ..Solid::new(g.space, g.pos - g.rot.c[2] * 0.06, v4(g.half.x, g.half.y, 0.06, g.half.z)) }) }

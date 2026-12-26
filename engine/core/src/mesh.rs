@@ -13,7 +13,7 @@ pub struct Point {
 }
 /// Patterns that surfaces are drawn with. A leaf's number also tells how many leaflets a side has.
 pub mod look {
-    pub const PLAIN: i8 = 0; pub const LEAF: i8 = 1; pub const FROND: i8 = 2; pub const NEEDLES: i8 = 3; pub const PETAL: i8 = 4; pub const WALL: i8 = 5; pub const BARK: i8 = 6;
+    pub const PLAIN: i8 = 0; pub const LEAF: i8 = 1; pub const FROND: i8 = 2; pub const NEEDLES: i8 = 3; pub const PETAL: i8 = 4; pub const WALL: i8 = 5; pub const BARK: i8 = 6; pub const LAMP: i8 = 7;
     /// Kind and count in one number.
     pub fn with(kind: i8, many: usize) -> i8 { kind + 8 * many.min(15) as i8 }
 }

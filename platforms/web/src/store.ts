@@ -1,49 +1,115 @@
 /**
- * What the player leaves on this device. Everything is read once at the start, so the game can ask
- * for it without waiting, and written through to IndexedDB.
+ * Synchronous view for the engine, one IndexedDB transaction per input turn. Writes that
+ * arrive before a slow database opens must win over the cursor, including deletions.
  */
 const NAME = 'project-infinity'
+const patience = (ms: number) => new Promise<false>((resolve) => setTimeout(() => resolve(false), ms))
 
 export class Store {
   private map = new Map<string, Uint8Array>()
-  private db: IDBDatabase | undefined
+  private pending = new Set<string>()
+  private db?: IDBDatabase
+  private opening?: Promise<void>
+  private writing?: Promise<void>
+  private failed = false
 
   static async open(): Promise<Store> {
     const s = new Store()
-    // Some browsers never answer in private windows: then the game remembers only until it closes.
-    const patience = new Promise<void>((r) => setTimeout(r, 1800))
-    await Promise.race([s.read().catch((e: unknown) => console.warn('没有可用的存储', e)), patience])
+    s.opening = s.read().catch((e: unknown) => s.fail(e))
+    await Promise.race([s.opening, patience(1800)])
     return s
   }
-  /** One that forgets everything: the laboratory plays without touching the player's own game. */
+  /** The laboratory uses an isolated, in-memory world. */
   static blank(): Store { return new Store() }
+
+  private fail(e: unknown): void {
+    this.failed = true
+    console.warn('无法写入本机存档', e)
+  }
+
   private read(): Promise<void> {
     return new Promise((done, fail) => {
       const r = indexedDB.open(NAME, 1)
       r.onupgradeneeded = () => { r.result.createObjectStore('kv') }
       r.onerror = () => fail(r.error)
       r.onsuccess = () => {
-        this.db = r.result
-        this.db.onversionchange = () => this.db?.close()
-        const c = this.db.transaction('kv').objectStore('kv').openCursor()
-        c.onerror = () => fail(c.error)
+        const db = r.result
+        db.onversionchange = () => { db.close(); this.db = undefined; this.fail('存储版本已更新') }
+        let tx: IDBTransaction
+        try { tx = db.transaction('kv') } catch (e) { db.close(); fail(e); return }
+        tx.onabort = () => { db.close(); fail(tx.error) }
+        tx.oncomplete = () => {
+          this.db = db
+          this.schedule()
+          done()
+        }
+        const c = tx.objectStore('kv').openCursor()
         c.onsuccess = () => {
           const x = c.result
-          if (!x) return done()
-          if (x.value instanceof Uint8Array && !this.map.has(String(x.key))) this.map.set(String(x.key), x.value)
+          if (!x) return
+          const key = String(x.key)
+          if (!this.pending.has(key) && x.value instanceof Uint8Array) this.map.set(key, x.value)
           x.continue()
         }
       }
     })
   }
+
   get(key: string): Uint8Array | undefined { return this.map.get(key) }
   set(key: string, data?: Uint8Array): void {
     if (data) this.map.set(key, data)
     else this.map.delete(key)
+    if (this.opening) {
+      this.pending.add(key)
+      this.schedule()
+    }
+  }
+
+  private schedule(): void {
+    if (this.writing || !this.db || !this.pending.size) return
+    this.writing = Promise.resolve().then(() => this.write()).finally(() => {
+      this.writing = undefined
+      if (!this.failed) this.schedule()
+    })
+  }
+
+  private async write(): Promise<void> {
+    const db = this.db
+    if (!db) return
+    const keys = this.pending
+    this.pending = new Set()
     try {
-      const s = this.db?.transaction('kv', 'readwrite', { durability: 'relaxed' }).objectStore('kv')
-      if (data) s?.put(data, key)
-      else s?.delete(key)
-    } catch (e) { console.warn('无法保存', key, e) }
+      await new Promise<void>((done, fail) => {
+        const tx = db.transaction('kv', 'readwrite')
+        tx.oncomplete = () => done()
+        tx.onabort = () => fail(tx.error)
+        try {
+          const s = tx.objectStore('kv')
+          for (const key of keys) {
+            const data = this.map.get(key)
+            if (data) s.put(data, key)
+            else s.delete(key)
+          }
+          tx.commit?.()
+        } catch (e) {
+          try { tx.abort() } catch { /* already ended */ }
+          fail(e)
+        }
+      })
+      this.failed = false
+    } catch (e) {
+      for (const key of keys) this.pending.add(key)
+      this.fail(e)
+    }
+  }
+
+  /** A renderer restart waits for its checkpoint, with an upper bound for private tabs. */
+  async settled(): Promise<boolean> {
+    const flush = async () => {
+      await this.opening
+      while (this.writing) await this.writing
+      return !!this.db && !this.failed && !this.pending.size
+    }
+    return Promise.race([flush(), patience(3000)])
   }
 }

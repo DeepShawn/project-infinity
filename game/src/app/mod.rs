@@ -10,13 +10,16 @@ pub mod beast;
 pub mod ride;
 pub mod explore;
 pub mod home;
+mod inbox;
 pub mod pen;
 pub mod play;
 pub mod sandbox;
 pub mod scribe;
 pub mod profile;
 pub mod settings;
+pub mod studio;
 pub mod touch;
+mod town;
 pub mod work;
 
 pub use profile::Profile;
@@ -74,6 +77,9 @@ pub enum Reply { Left, Solved }
 pub enum Go { Stay, Push(Box<dyn Screen>), Swap(Box<dyn Screen>), Pop(Reply), /** All the way back to the first screen. */ Home }
 pub trait Screen {
     fn name(&self) -> &'static str;
+    /// What can be restored after a graphics reset. A transient overlay may
+    /// defer to the document immediately under it.
+    fn checkpoint(&self) -> Option<&'static str> { Some(self.name()) }
     fn frame(&mut self, cx: &mut Cx) -> Go;
     /// What is going on, as JSON, for tests.
     fn peek(&self) -> String { "{}".into() }
@@ -221,19 +227,36 @@ impl App {
     pub fn probe(&mut self, what: &str) -> bool { let mut done = false; self.each(|s, cx| done |= s.probe(cx, what)); done }
     pub fn peek(&self) -> String { self.stack.last().map_or("{}".into(), |s| s.peek()) }
     pub fn screen(&self) -> &'static str { self.stack.last().map_or("", |s| s.name()) }
+    pub fn checkpoint(&self) -> &'static str { self.stack.iter().rev().find_map(|s| s.checkpoint()).unwrap_or("home") }
     /// Opens what someone has shared.
     pub fn link(&mut self, code: &str) -> bool {
-        let Ok(s) = Save::from_code(code, &[]) else { return false };
-        match s.kind {
-            Kind2::World => { if let Some(x) = sandbox::Sandbox::visit(&s, self.gov.tier) { self.open(Box::new(x)); return true } let Ok(Some(a)) = s.get::<crate::explore::path::Address>(b"ADDR") else { return false }; if !a.sane() { return false } self.open(Box::new(explore::Explore::visit(&a, s.get(b"FOLK").ok().flatten()))); true }
-            Kind2::Chamber => { let Ok(Some(l)) = s.get::<crate::level::Level>(b"LEVL") else { return false }; if l.fault().is_some() { return false } self.open(Box::new(play::Play::new(l, play::Origin::Other("有人把这个房间送给了你".into())))); true }
-            _ => false,
-        }
+        let Some(s) = inbox::letter(code, self.gov.tier) else { return false };
+        self.open(s);
+        true
     }
     /// Whether someone is writing.
     pub fn writing(&self) -> bool { self.ask.is_some() || self.stack.last().is_some_and(|s| s.writing()) }
-    /// Goes on where the system interrupted the game.
-    pub fn resume(&mut self) { if let Some(p) = self.host.load("visit").and_then(|b| play::resume(&b)) { self.open(Box::new(p)) } }
+    /// The device may have been lost while exploring or editing a world. Never
+    /// replace that world with a chamber left in the save slot on a previous day.
+    pub fn resume_at(&mut self, screen: &str) {
+        let entry: Box<dyn Screen> = match screen {
+            "explore" => Box::new(explore::Explore::new(self.profile.seed, self.host.load("explore"))),
+            "parcel" => {
+                let Some(p) = sandbox::Sandbox::parcel(self.host.as_ref(), self.gov.tier) else { return };
+                Box::new(p)
+            }
+            "sandbox" => Box::new(sandbox::Sandbox::open(self.host.load("sandbox"), self.profile.seed, self.gov.tier)),
+            "atlas" => Box::new(atlas::Atlas::new(&self.profile)),
+            "studio" | "received" => Box::new(studio::Studio::resume(self.host.as_ref(), screen == "received")),
+            "chamber" => {
+                let Some(p) = self.host.load("visit").and_then(|b| play::resume(&b)) else { return };
+                Box::new(p)
+            }
+            _ => return,
+        };
+        self.open(entry);
+    }
+    pub fn resume(&mut self) { self.resume_at("chamber") }
     /// Opens something on top of what is shown.
     pub fn open(&mut self, s: Box<dyn Screen>) { self.next = Some(Go::Push(s)) }
     /// Closes everything that is open.

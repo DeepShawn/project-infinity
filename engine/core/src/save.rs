@@ -50,6 +50,11 @@ impl Save {
         o.buf
     }
     pub fn decode(b: &[u8], migrations: &[Migration]) -> Result<Save, DecodeError> {
+        Self::bounded(b, migrations, LIMIT)
+    }
+    /// Links and drawings have smaller budgets than a complete timeline.
+    pub fn bounded(b: &[u8], migrations: &[Migration], limit: usize) -> Result<Save, DecodeError> {
+        if b.len() > LIMIT { return Err(DecodeError::BadValue("过大")) }
         let mut r = Reader::new(b);
         if r.take(3).map_err(|_| DecodeError::NotASave)? != MAGIC { return Err(DecodeError::NotASave) }
         let kind = Kind::from_byte(r.u8()?).ok_or(DecodeError::BadValue("类型"))?;
@@ -59,11 +64,17 @@ impl Save {
         let n = r.left();
         let body = r.take(n)?;
         if crc32(body) != crc { return Err(DecodeError::BadChecksum) }
-        let raw = codec::decompress(body, LIMIT)?;
+        let raw = codec::decompress(body, limit.min(LIMIT))?;
         let mut r = Reader::new(&raw);
         let n = r.len(5)?;
+        if n > 256 { return Err(DecodeError::BadValue("块数")) }
         let mut chunks = Vec::with_capacity(n);
-        for _ in 0..n { chunks.push((r.u32le()?, r.bytes()?.to_vec())) }
+        for _ in 0..n {
+            let t = r.u32le()?;
+            if chunks.iter().any(|(tag,_)| *tag == t) { return Err(DecodeError::BadValue("重复块")) }
+            chunks.push((t, r.bytes()?.to_vec()))
+        }
+        if r.left() != 0 { return Err(DecodeError::BadValue("多余数据")) }
         let mut s = Save { kind, version: version as u16, chunks };
         while s.version < FORMAT {
             let f = migrations.get(s.version as usize - 1).ok_or(DecodeError::BadValue("缺少迁移"))?;
@@ -79,7 +90,8 @@ impl Save {
         let s = s.trim();
         let s = s.rsplit_once('#').map_or(s, |x| x.1);
         let s = s.rsplit_once('=').filter(|x| !x.1.is_empty()).map_or(s, |x| x.1);
-        Save::decode(&codec::from_base64(s)?, migrations)
+        if s.len() > 1 << 20 { return Err(DecodeError::BadValue("分享码过长")) }
+        Save::bounded(&codec::from_base64(s)?, migrations, 4 << 20)
     }
 }
 
@@ -91,6 +103,15 @@ mod tests {
         s.put(b"NAME", &"沉默的鲸群".to_string());
         s.put(b"NUMS", &(0..500).map(|i| (i % 7) as f64).collect::<Vec<f64>>());
         s
+    }
+    #[test] fn imported_data_has_its_own_budget_and_unique_chunk_tags() {
+        let mut s = sample();
+        let b = s.encode();
+        assert!(Save::bounded(&b, &[], 512).is_err());
+        assert_eq!(Save::decode(&b, &[]).unwrap(), s);
+        s.chunks.push(s.chunks[0].clone());
+        assert!(Save::decode(&s.encode(), &[]).is_err());
+        assert!(Save::from_code(&"x".repeat((1 << 20) + 1), &[]).is_err());
     }
     #[test] fn round_trip_binary_code_and_link() {
         let s = sample();

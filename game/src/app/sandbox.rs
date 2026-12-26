@@ -20,6 +20,7 @@ enum Sheet { None, Laws, Scenes, Keep, Book }
 struct Drag { id: i64, from: V3, to: V3, body: Option<u32> }
 
 pub struct Sandbox {
+    guest: bool,
     pub w: World, eye: Eye, art: Painter, tan: [f64; 2], /** The part of the screen in which the universe is seen, and how far the desk is open. */ win: [f32; 4], open: f32, placed: bool, /** How much of the height is free of names. */ part: f64,
     desk: Option<Scribe>, stage: Stage, shelf: Option<Shelf>, pages: f32, /** A page was thrown away and the shelf has to be written down. */ lost_page: bool,
     /** The laws this scene began with. */ first: Laws, /** Whether the view still has to be fitted to the screen. */ fit: bool,
@@ -42,7 +43,7 @@ impl Sandbox {
         let far = eye.d();
         let size = std::array::from_fn(|i| m::ln(TOOLS[i].range(far, &w.unit).1));
         let first = Recipe { grains: 0, ..w.recipe }.build().laws;
-        Sandbox { w, eye, first, fit: false, art: Painter::new(), tan: [0.3, 0.62], win: [0.0, 0.0, 1.0, 1.0], open: 0.0, placed: false, part: 0.86, desk: None, stage: Stage::default(), shelf: None, pages: 0.0, lost_page: false, tool: None, size, pick: None, aim: false, drag: None, plan: Plan::default(), sheet: Sheet::None, said: vec![], heard: false, kept: 0.0, sing: 0.0, tray: 0.0, glide: 0.0, lean: false, count: 0, notch: 1, buzz: 0, t: 0.0, taught: 0.0, loud: 0.0, spin: [0.0; 2] }
+        Sandbox { guest: false, w, eye, first, fit: false, art: Painter::new(), tan: [0.3, 0.62], win: [0.0, 0.0, 1.0, 1.0], open: 0.0, placed: false, part: 0.86, desk: None, stage: Stage::default(), shelf: None, pages: 0.0, lost_page: false, tool: None, size, pick: None, aim: false, drag: None, plan: Plan::default(), sheet: Sheet::None, said: vec![], heard: false, kept: 0.0, sing: 0.0, tray: 0.0, glide: 0.0, lean: false, count: 0, notch: 1, buzz: 0, t: 0.0, taught: 0.0, loud: 0.0, spin: [0.0; 2] }
     }
     pub fn start(scene: usize, seed: u64, tier: usize) -> Sandbox {
         let w = World::new(Recipe::new(scene, seed, GRAINS[tier.min(3)]), tier);
@@ -67,13 +68,33 @@ impl Sandbox {
     pub fn open(last: Option<Vec<u8>>, seed: u64, tier: usize) -> Sandbox {
         match last.and_then(|b| World::load(&b, tier).ok()) { Some((w, e)) => Sandbox::of(w, e), None => { let mut s = Sandbox::start(scenes::find("feast").unwrap(), seed, tier); s.sheet = Sheet::Scenes; s } }
     }
-    pub fn visit(s: &Save, tier: usize) -> Option<Sandbox> { World::from_save(s, tier).map(|(w, e)| { let mut s = Sandbox::of(w, e); s.say("有人把一个宇宙交给了你。你可以看着它重演，也可以插手。"); s }) }
+    pub fn visit(s: &Save, tier: usize) -> Option<Sandbox> {
+        let (w,e) = World::from_save(s,tier)?;
+        let mut x = Sandbox::of(w,e);
+        x.guest = true;
+        x.say("有人把一个宇宙交给了你。你可以看着它重演，也可以插手。");
+        Some(x)
+    }
+    pub(super) fn received(s: &Save, tier: usize) -> Option<Sandbox> {
+        let (w,e) = World::restore(s,tier).ok()?;
+        let mut x = Sandbox::of(w,e);
+        x.guest = true;
+        x.say("来信独立保存，不会覆盖自己的沙盒。");
+        Some(x)
+    }
+    pub(super) fn parcel(host: &dyn super::Host, tier: usize) -> Option<Sandbox> {
+        let (w,e) = World::load(&host.load("parcel")?,tier).ok()?;
+        let mut x = Sandbox::of(w,e);
+        x.guest = true;
+        Some(x)
+    }
+    fn slot(&self) -> &'static str { if self.guest { "parcel" } else { "sandbox" } }
     fn say(&mut self, s: &str) { if self.said.last().is_none_or(|t| t.0 != s) { self.said.push((s.into(), 0.0)); if self.said.len() > 3 { self.said.remove(0); } } }
-    fn keep(&mut self, cx: &mut Cx) { let b = self.w.save(&self.eye); cx.host.save("sandbox", Some(&b)); self.kept = 0.0 }
+    fn keep(&mut self, cx: &mut Cx) { let b = self.w.save(&self.eye); cx.host.save(self.slot(), Some(&b)); self.kept = 0.0 }
     fn act(&mut self, c: Cmd) -> bool {
         match self.w.act(c) { Acted::Done => true, Acted::Forked => { self.say("过去变了。旧的未来还在，它成了另一条时间线。"); true } Acted::Full => { self.say("时间线已经太多。先在「存取」里放下一条。"); false } }
     }
-    fn swap(&mut self, s: Sandbox) { let art = std::mem::take(&mut self.art); let (t, shelf, pages, open) = (self.taught, self.shelf.take(), self.pages, self.open); *self = s; self.art = art; self.art.clear(); (self.taught, self.pages, self.open, self.heard) = (t, pages, open, false); self.shelf = shelf.or(self.shelf.take()) }
+    fn swap(&mut self, mut s: Sandbox) { s.guest = self.guest; let art = std::mem::take(&mut self.art); let (t, shelf, pages, open) = (self.taught, self.shelf.take(), self.pages, self.open); *self = s; self.art = art; self.art.clear(); (self.taught, self.pages, self.open, self.heard) = (t, pages, open, false); self.shelf = shelf.or(self.shelf.take()) }
 
     // ---- hands -----------------------------------------------------------------------------------------
     fn hands(&mut self, cx: &mut Cx) {
@@ -604,6 +625,7 @@ fn emblem(p: &mut Pen, s: &str, x: f32, y: f32, r: f32) {
 
 impl Screen for Sandbox {
     fn name(&self) -> &'static str { "sandbox" }
+    fn checkpoint(&self) -> Option<&'static str> { Some(self.slot()) }
     fn peek(&self) -> String {
         let c = self.w.now();
         format!("{{\"scene\":\"{}\",\"tick\":{},\"end\":{},\"years\":{:.6},\"bodies\":{},\"dust\":{},\"lines\":{},\"active\":{},\"twin\":{},\"lever\":{:.3},\"pick\":{},\"tool\":{},\"gate\":{},\"dim\":{},\"lg\":{:.3},\"hash\":\"{:016x}\",\"desk\":{},\"law\":{},\"over\":{},\"proof\":{}}}", SCENES[self.w.recipe.scene as usize].id, self.w.tick(), self.w.many.cur().end(), c.years, c.bodies.len(), c.dust.len(), self.w.many.lines.len(), self.w.many.active, self.w.twin.map_or(-1, |t| t as i64), self.w.lever, self.pick.map_or(-1, |t| t as i64), self.tool.map_or(-1, |t| t as i64), self.w.gate.is_some(), c.laws.dim, self.eye.lg, inf_spacetime::World::hash(c), self.desk.as_ref().map_or("null".into(), |d| d.peek()), self.w.mind().map_or("null".into(), |m| format!("{{\"name\":\"{}\",\"seconds\":{:.2},\"broken\":{}}}", realm::title(&m.law.program.source).0, m.time, m.machine.broken.is_some())), self.w.mind().and_then(|m| m.show.over.as_ref()).map_or("null", |o| if o.0 { "true" } else { "false" }), self.w.seal.and_then(|s| s.holds).map_or("null".into(), |b| b.to_string()))

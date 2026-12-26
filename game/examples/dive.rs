@@ -1,5 +1,6 @@
 //! Pictures of the ring of scales: `dive OUT w h seed 'lg [yaw pitch [years]]' …`, one PNG each.
 //! `lg` is the power of ten of the distance in metres; the place is the cradle of the seed.
+//! TOWN=0 lands in the neighbouring square. YEAR selects a decade and NIGHT the far side.
 use inf_core::Quat;
 use inf_game::{app::work, explore::{self, Explorer, ground::Feet, path::Path, view::Canvas}};
 use inf_renderer::{Frame, Gpu, Layer, Quality, Renderer};
@@ -22,6 +23,18 @@ fn main() {
     let mut home = explore::cradle(sd, &rules);
     // Another planet of the same star.
     if let Some(i) = std::env::var("BODY").ok().and_then(|v| v.parse::<u8>().ok()) { home.body = Some(inf_universe::system::Where::Planet(i)); home.spot = None; let p = explore::Place::new(seed, None, Path { ring, ..home.clone() }); if let Some(l) = &p.land { println!("{:?} radius {:.0} temp {:.0}", l.climate, l.radius, l.temp); home.spot = Some(l.spot(1)) } }
+    let town = std::env::var("TOWN").ok().and_then(|v| v.parse::<usize>().ok());
+    let mut face = None;
+    if let Some(i) = town {
+        let p = explore::Place::new(seed, None, Path { ring, ..home.clone() });
+        let l = p.land.as_ref().unwrap();
+        let place = &inf_life::folk::places(l, Some(explore::arrive(l, 3)))[i];
+        let frame = inf_life::town::orientation(place.dir, place.seed);
+        let back = frame.rot(inf_core::V3::Z);
+        let offset: f64 = std::env::var("OFFSET").ok().and_then(|v| v.parse().ok()).unwrap_or(8.5);
+        home.spot = Some((place.dir + back * (offset / l.radius)).norm());
+        face = Some(back * -1.0);
+    }
     println!("{home:?}");
     let mut next = 0;
     for (n, s) in a[5..].iter().enumerate() {
@@ -34,7 +47,14 @@ fn main() {
         if f[0] < -0.4 { x.rot = explore::facing(explore::diagonal(), inf_core::V3::Y) }
         x.lg = f[0];
         if let Some(y) = f.get(3) { x.years = *y }
-        if lat && let (Some(l), Some(dir)) = (&x.here.land, home.spot) && f[0] < (l.radius * 0.8).log10() && f[0] > -1.0 { let mut t = Feet { dir, fwd: dir.any_perp(), pitch: 0.0, ground: 0.0 }; t.turn(f.get(1).copied().unwrap_or(0.0)); t.pitch = f.get(2).copied().unwrap_or(0.0); t.ground = explore::level(l, dir, 1.0); x.feet = Some(t) }
+        if lat && let (Some(l), Some(dir)) = (&x.here.land, home.spot) && f[0] < (l.radius * 0.8).log10() && f[0] > -1.0 {
+            let fwd = face.map_or_else(|| dir.any_perp(), |a| (a - dir * a.dot(dir)).norm());
+            let mut t = Feet { dir, fwd, pitch: 0.0, ground: 0.0 };
+            t.turn(f.get(1).copied().unwrap_or(0.0));
+            t.pitch = f.get(2).copied().unwrap_or(0.0);
+            t.ground = explore::level(l, dir, 1.0);
+            x.feet = Some(t)
+        }
         else { x.rot = Quat::axis_angle(inf_core::V3::Y, f.get(1).copied().unwrap_or(0.0)) * Quat::axis_angle(x.axes()[0], f.get(2).copied().unwrap_or(0.0)) * x.rot }
         // Pitch 9: along the disc of the galaxy, `yaw` away from its centre.
         if f.get(2) == Some(&9.0) && let Some(g) = &x.here.galaxy {
@@ -43,7 +63,7 @@ fn main() {
             let (s, c) = f[1].sin_cos();
             x.rot = explore::facing((to * c + side * s) * -1.0, g.tilt);
         }
-        if f.get(3).is_none() && let Some(dir) = home.spot { x.years = x.morning(dir) }
+        if f.get(3).is_none() && let Some(dir) = home.spot { x.years = x.morning(if std::env::var_os("NIGHT").is_some() { dir * -1.0 } else { dir }) }
         let t0 = std::time::Instant::now();
         let mut jobs = std::collections::VecDeque::new();
         // Until everything has arrived that was asked for.
@@ -59,9 +79,22 @@ fn main() {
             for (id, mut d) in done { c.done(x, r, id, &mut d); }
         };
         fetch(&mut x, &mut c, &mut r, 95);
+        if let Some(y) = std::env::var("YEAR").ok().and_then(|v| v.parse().ok()) {
+            c.folk.go(y);
+            fetch(&mut x, &mut c, &mut r, 2);
+        }
         // Animals have been about for a while.
         let live: f64 = std::env::var("LIVE").ok().and_then(|v| v.parse().ok()).unwrap_or(6.0);
         for _ in 0..(live * 20.0) as usize { c.live(&x, 0.05) }
+        if let Some(i) = town {
+            fetch(&mut x, &mut c, &mut r, 1);
+            if let Some(v) = &c.wild.town {
+                let t = &v.plan;
+                let era = explore::folk::Era { world: c.folk.world(), year: c.folk.year(), signs: vec![] };
+                println!("town {i}, year {:.0}, age {}, pop {:.1}k, {} homes, {} ruins, {} walking, {:?}, first {:?}", era.year, t.age, t.population, t.homes, t.ruins, v.walkers.len(), t.plots.first().map(|p| p.house), t.first);
+                println!("address {}", inf_game::app::explore::code(&x.address(), Some(&era)));
+            }
+        }
         if let (Some(f), Some(h)) = (&c.beasts.fauna, &c.beasts.herd) { for (i, k) in f.kinds.iter().enumerate() { println!("  {} {} {:.2} kg, {} there", if k.lives() { ' ' } else { '×' }, k.title(), k.form.mass, h.beasts.iter().filter(|b| b.kind as usize == i).count()) } }
         // Goes to see one of them: MEET is its way of life, the yaw says from which side.
         if let Some(k) = std::env::var("MEET").ok().and_then(|v| v.parse::<u8>().ok()) && let (Some(h), Some(l), Some(t)) = (&c.beasts.herd, x.here.land.clone(), x.feet) {

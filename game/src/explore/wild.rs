@@ -1,7 +1,7 @@
 //! What stands around the traveller: which plants and stones there are, in how much detail each is
 //! drawn, and what casts a shadow.
 
-use super::{Explorer, Seed};
+use super::{Explorer, Seed, folk::Folk, town::Visit};
 use crate::app::work::{Ground, Grown, Task};
 use inf_core::{Quat, V3, hash, m, mesh::{Prop, f16}, smoothstep, v3};
 use inf_life::{flora::{self, LODS, NICHES}, grove::{self, STONE, Sprout}, herd::{Herd, NEAR, Posts}, rock::{self, MARKS, STONES}};
@@ -40,6 +40,7 @@ pub enum Errand { Kind(u8), Wood(TileId), Under(TileId) }
 
 #[derive(Default)]
 pub struct Wild {
+    pub town: Option<Visit>,
     world: u64, pub cards: [Option<Card>; NICHES.len()], room: Vec<f32>,
     wood: HashMap<TileId, Patch>, under: HashMap<TileId, Patch>, asked: HashSet<Errand>,
     /// Counts changes of what stands around.
@@ -49,6 +50,42 @@ pub struct Wild {
 pub fn key(world: u64, kind: usize, lod: usize) -> u64 { hash::seed(world ^ 0x3e5a, (kind * 8 + lod) as u64) }
 
 impl Wild {
+    /// Prepare the local terrain before any worker is sent to that place. Only new
+    /// foundations invalidate ground tasks. Passing years just move the buildings.
+    pub fn settle(&mut self, x: &mut Explorer, r: &mut Renderer, folk: &Folk) -> bool {
+        let Some(i) = Visit::nearby(x, folk) else {
+            if self.town.take().is_some() { self.data += 1 }
+            return false
+        };
+        if self.world != folk.world() {
+            let (Some(l), Some(s), Some(p)) = (&x.here.land, &x.here.system, x.here.planet()) else { return false };
+            self.begin(r, l, conditions(s, p, p.a, &x.here.rules).0);
+        }
+        let mut changed = false;
+        if self.town.as_ref().is_none_or(|v| v.place != i)
+            || x.here.land.as_ref().is_some_and(|l| l.sites.is_empty()) {
+            let (v, new_ground) = Visit::begin(x, folk, i, r);
+            self.town = Some(v);
+            self.data += 1;
+            if new_ground {
+                changed = true;
+                self.wood.clear();
+                self.under.clear();
+            }
+        }
+        if let Some(v) = &mut self.town {
+            if v.refresh(folk) { self.data += 1 }
+            v.settle(x);
+        }
+        changed
+    }
+    /// Paired with Canvas dropping the old tile and vegetation jobs. If a traveller
+    /// comes back to this world before visiting any other ground, it can ask again.
+    pub(super) fn cancel_patches(&mut self) {
+        self.looked = None;
+        self.asked.retain(|e| matches!(e, Errand::Kind(_)));
+    }
+
     fn begin(&mut self, r: &mut Renderer, l: &Land, g: f64) {
         *self = Wild { world: l.seed, rev: self.rev, buckets: vec![vec![]; KINDS * LODS], casts: vec![Shade::default(), Shade::default()], ..Wild::default() };
         r.land.wild.clear();
@@ -90,9 +127,9 @@ impl Wild {
     /// The errand of a task, to be handed back with its result.
     pub fn errand(t: &Task) -> Option<Errand> { let id = |i: &(u8, u8, u32, u32)| TileId { face: i.0, level: i.1, x: i.2, y: i.3 }; match t { Task::Flora { kind, .. } => Some(Errand::Kind(*kind)), Task::Grove { id: i, room, .. } => Some(if room.is_empty() { Errand::Under(id(i)) } else { Errand::Wood(id(i)) }), _ => None } }
     pub fn grown(&mut self, r: &mut Renderer, world: u64, e: Errand, g: &mut Grown) {
-        self.asked.remove(&e);
         let Errand::Kind(k) = e else { return };
         if world != self.world { return }
+        self.asked.remove(&e);
         for (lod, m) in g.lods.iter().enumerate() { r.land.wild.add(&r.gpu, key(world, k as usize, lod), m) }
         self.cards[k as usize] = Some(Card { title: std::mem::take(&mut g.title), high: g.high, wide: g.wide, leaf: g.leaf, wood: g.wood, fit: std::mem::take(&mut g.fit) });
         self.room = self.cards.iter().map(|c| c.as_ref().map_or(4.0, |c| c.wide as f32)).collect();
@@ -124,6 +161,7 @@ impl Wild {
     /// What animals cannot walk through.
     pub fn posts(&self, h: &Herd) -> Posts {
         let mut v = Posts::default();
+        if let Some(t) = &self.town { t.posts(h, &mut v) }
         let middle = h.dir * h.radius;
         for (big, p) in self.wood.values().map(|p| (true, p)).chain(self.under.values().map(|p| (false, p))) {
             if (p.center - middle).len() - p.reach > NEAR { continue }
@@ -136,7 +174,9 @@ impl Wild {
                     None if s.scale > 0.45 => (0.62, 0.0),
                     None => continue,
                 };
-                v.put(h.map((p.center + v3(s.pos[0] as f64, s.pos[1] as f64, s.pos[2] as f64)).norm()), r * s.scale as f64, high * s.scale as f64);
+                let at = p.center + v3(s.pos[0] as f64, s.pos[1] as f64, s.pos[2] as f64);
+                if self.town.as_ref().is_some_and(|t| t.cleared(at)) { continue }
+                v.put(h.map(at.norm()), r * s.scale as f64, high * s.scale as f64);
             }
         }
         v
@@ -156,6 +196,9 @@ impl Wild {
         for v in &mut b { v.clear() }
         self.gather(&mut b, eye, eye, far, q.fine, 0, Some((axes, tan)), x.seed.as_ref(), &high);
         Self::flatten(self.world, &mut b, &mut self.items, &mut self.sets);
+        if let Some(t) = &self.town {
+            t.draw(&mut self.items, &mut self.sets, eye, 2450.0, q.fine, Some((axes, tan)));
+        }
         self.turf.clear();
         if l.climate == Climate::Garden && above < 30.0 { self.turf.extend(tiles.iter().filter(|t| grove::grassy(t.span() * l.radius) && (t.dir(0.5, 0.5) * eye.len() - eye).len() < q.turf as f64 + t.span() * l.radius * 0.75)) }
         // ---- shadows, only when something has moved ----
@@ -173,6 +216,7 @@ impl Wild {
             self.rev += 1;
             let mut c = std::mem::take(&mut self.casts[i]);
             Self::flatten(self.world, &mut b, &mut c.items, &mut c.sets);
+            if let Some(t) = &self.town { t.draw(&mut c.items, &mut c.sets, foot + toward, range * 1.6, q.fine * 0.55, None) }
             (c.rev, c.data, c.at, c.foot, c.sun, c.range) = (self.rev, self.data, foot + toward, foot, sun, range);
             self.casts[i] = c;
         }
@@ -193,6 +237,7 @@ impl Wild {
                     let q = c + at;
                     let d2 = q.len2();
                     if d2 > far * far { continue }
+                if self.town.as_ref().is_some_and(|t| t.cleared(p.center + at)) { continue }
                     let k = s.kind as usize;
                     let h = high[k] * s.scale as f64;
                     if let Some((a, tan)) = &view && !seen(q, h * 1.2 + 0.5, a, tan) { continue }
@@ -222,7 +267,7 @@ impl Wild {
         let e = v3(0.6, 0.2, -0.77);
         let mut on = self.casts.iter().take(q.casts.len()).filter(|c| c.rev != 0);
         let casts = core::array::from_fn(|_| on.next().map(|c| Cast { rev: c.rev, at: c.at, sun: c.sun, range: c.range, items: &c.items, sets: &c.sets }));
-        Some(WildView { items: &self.items, sets: &self.sets, casts, side: if casts[0].is_none() { 0 } else { q.side }, turf: &self.turf, blade: [0, 1].map(|i| key(l.seed, KINDS, i)), far: q.turf, lush: q.lush, wind: e.norm(), storm: (0.55 + 0.7 * l.air.dense.min(2.0)) as f32 * if l.air.dense < 0.02 { 0.0 } else { 1.0 }, herd: None, open: None })
+        Some(WildView { items: &self.items, sets: &self.sets, casts, side: if casts[0].is_none() { 0 } else { q.side }, turf: &self.turf, blade: [0, 1].map(|i| key(l.seed, KINDS, i)), far: q.turf, lush: q.lush, wind: e.norm(), storm: (0.55 + 0.7 * l.air.dense.min(2.0)) as f32 * if l.air.dense < 0.02 { 0.0 } else { 1.0 }, herd: None, open: None, streets: self.town.as_ref().and_then(Visit::streets) })
     }
 }
 /// Whether a ball can be in the picture.

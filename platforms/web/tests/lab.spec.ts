@@ -30,6 +30,7 @@ test('每个实验都成立，并且与原生逐位相同', async ({ page }, inf
 })
 
 test('测速与放映：真正的游戏在实验室里运行', async ({ page }) => {
+  test.slow()
   const errors = await open(page, '?quick=1&gpu=webgl')
   await page.click('#measure')
   await expect(page.locator('#measure')).toHaveText('再测一次')
@@ -41,7 +42,7 @@ test('测速与放映：真正的游戏在实验室里运行', async ({ page }) 
   await expect(page.locator('#stage')).toBeVisible()
   await expect(page.locator('#stage')).toBeHidden({ timeout: 180_000 })
   const paces = await page.evaluate(() => (window as Lab).lab!.paces)
-  expect(Object.keys(paces)).toEqual(['0 0', '1 0', '2 0', '3 0'])
+  expect(Object.keys(paces)).toEqual(['0 0', '1 0', '2 0', '3 0', '4 0'])
   expect(Object.values(paces).every((p) => p.fps > 0 && p.memory > 1e6)).toBe(true)
   await expect(page.locator('#words')).toContainText('行星的地面：省电')
   // The game that was measured has left nothing behind on this device.

@@ -1,8 +1,8 @@
 /** Plays the real game inside a frame of the page and watches how fast its pictures come. */
-export type View = { name: string; screen: string; code: string }
+export type View = { name: string; screen: string; code: string; ready?: string | null }
 /** Pictures a second, the time of the slowest one in twenty, and the memory of the engine. */
 export type Pace = { fps: number; slow: number; memory: number }
-type Inside = Window & { infinity?: { frames: number; memory(): number; game: { screen(): string; home(): void; open(c: string): boolean; stats(): string } } }
+type Inside = Window & { infinity?: { frames: number; memory(): number; game: { screen(): string; home(): void; open(c: string): boolean; stats(): string; spot(key: string): Float32Array | undefined; peek(): string } } }
 export class Stopped extends Error {}
 
 export class Film {
@@ -26,6 +26,12 @@ export class Film {
     this.frame.src = `./?lab=${++this.times}&tier=${tier}&gpu=${gpu}${v.code ? `#w=${v.code}` : ''}`
     const now = this.times
     await this.until(() => this.inside?.location.search.includes(`lab=${now}&`) && (this.inside.infinity?.frames ?? 0) > 3 && this.inside.infinity!.game.screen() === v.screen)
+    await this.loaded(v)
+  }
+  private async loaded(v: View): Promise<void> {
+    if (!v.ready) return
+    const g = this.inside.infinity!.game
+    await this.until(() => !!g.spot(v.ready!) && (JSON.parse(g.peek()) as { solid: boolean }).solid, 120_000)
   }
   /** Goes to another view without starting anew. */
   async go(v: View): Promise<void> {
@@ -36,6 +42,7 @@ export class Film {
     await this.wait(300)
     g.open(v.code)
     await this.until(() => g.screen() === v.screen)
+    await this.loaded(v)
   }
   stats(): { backend: string; gpu: string; width: number; height: number } { return JSON.parse(this.inside.infinity!.game.stats()) }
   async watch(settle: number, time: number): Promise<Pace> {

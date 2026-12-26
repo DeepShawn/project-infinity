@@ -16,6 +16,34 @@ struct V {
     return o;
 }
 struct Out { @location(0) color: vec4<f32> };
+/// Paths follow the terrain using the coordinates of the building plots. All lengths
+/// are local, even on a planet millions of metres across.
+fn paving(q: vec3<f32>, px: f32, ground_col: vec3<f32>) -> vec3<f32> {
+    let v = q - u.town.xyz;
+    let p = vec2(dot(v, u.east.xyz), dot(v, u.south.xyz));
+    let r = length(p);
+    let fade = 1.0 - smoothstep(u.town.w - 1.0, u.town.w + 4.0, r);
+    let ring = abs(fract((r - u.east.w) / u.south.w) - 0.5) * u.south.w;
+    let lane = min(min(abs(p.x), abs(p.y)) - 2.55, ring - 1.6);
+    let edge = min(lane, r - (u.east.w - 0.5 * u.south.w));
+    let blur = 0.07 + min(px * 0.8, 4.0);
+    let path = 1.0 - smoothstep(-blur, blur, edge);
+    let paved = smoothstep(2.0, 4.0, u.more.w);
+    let worn = select(0.38, 1.0, u.more.w > 0.5);
+    let meter = p * vec2(1.33, 2.66);
+    let brick = vec2(meter.x + 0.5 * floor(meter.y), meter.y);
+    let seams = abs(fract(brick) - 0.5);
+    let fine = 1.0 - smoothstep(0.04, 0.45, px);
+    let joint = smoothstep(0.455, 0.50, max(seams.x, seams.y));
+    let grain = hash3(vec3(vec2<u32>(floor(brick) + 1024.0), 73u)).x;
+    var stone = mix(vec3(0.37, 0.27, 0.16), vec3(0.42, 0.365, 0.29), paved);
+    stone = mix(stone, vec3(0.19, 0.185, 0.18), smoothstep(5.0, 7.0, u.more.w));
+    stone *= 1.0 + fine * paved * (0.22 * (grain - 0.5) - 0.31 * joint);
+    let trim = min(abs(r - 3.75), min(abs(r - 9.25), abs(edge + 0.28)));
+    stone = mix(stone, vec3(0.76, 0.53, 0.24), paved * (1.0 - smoothstep(0.08, 0.13 + px, trim)) * fine);
+    let yard = mix(ground_col, vec3(0.24, 0.165, 0.10), 0.54);
+    return mix(ground_col, mix(yard, stone, path), fade * worn);
+}
 @fragment fn fs_land(i: V) -> Out {
     let j = ign(i.pos.xy);
     let far = length(i.q);
@@ -57,11 +85,15 @@ struct Out { @location(0) color: vec4<f32> };
         life = life_at(dir);
         if (life.r > 0.004) { let f = field(i.p, dir, n, life.r, px); c = mix(c, f.rgb, f.a); }
     }
+    if (u.town.w > 0.0 && distance(i.q, u.town.xyz) < u.town.w + 4.0) {
+        c = paving(i.q, px, c);
+        bump *= 0.37;
+    }
     let m = normalize(n + bump * (1.0 - wet));
     c *= 1.0 + 0.55 * speck;
     let gloss = i.col.a;
     light = sun * max(dot(m, u.air.sun.xyz), 0.0) * smoothstep(-0.03, 0.04, mu) + sky * (0.55 + 0.45 * dot(m, dir));
-    out_ = c * light;
+    out_ = c * (light + lantern(i.q, mu));
     if (gloss > 0.0) { out_ += gloss * sun * pow(max(dot(m, normalize(u.air.sun.xyz - d)), 0.0), 60.0) * 0.35; }
     // ---- seas ----
     if (wet > 0.0) {
@@ -107,7 +139,9 @@ struct Out { @location(0) color: vec4<f32> };
         let k = noise(i.p * 0.015625).x * noise(i.p * 0.0390625).y;
         // Close by, windows shine and not the ground.
         out_ += vec3(1.0, 0.60, 0.26) * life.g * night * (smoothstep(0.30, 0.62, k + 0.2 * life.g) * 2.2 + 0.10) * (1.0 - wet) * smoothstep(6.0, 60.0, px);
-        out_ += vec3(1.0, 0.34, 0.08) * smoothstep(0.80, 0.98, life.a) * life.g * (0.4 + k) * 2.0 * (1.0 - wet);
+        // The orange flash marks a region losing most of its people in one decade.
+        // At street scale the same event is visible in its abandoned buildings.
+        out_ += vec3(1.0, 0.34, 0.08) * smoothstep(0.80, 0.98, life.a) * life.g * (0.4 + k) * 2.0 * (1.0 - wet) * smoothstep(2.0, 48.0, px);
     }
     if (u.plant.w > 1.001) { let r = realm(dir, px / u.air.size.x); out_ = mix(out_, r.rgb * r.rgb * (0.05 + 1.25 * lum(light)), r.a * (u.plant.w - 1.0) * (1.0 - wet) * smoothstep(20.0, 160.0, px)); }
     let a = scatter(u.air, u.up.w, u.up.xyz, d, max(air_span(u.air, u.up.w, u.up.xyz, d).x, 0.0), far, j);

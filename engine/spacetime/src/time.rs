@@ -36,6 +36,18 @@ impl<I: Clone + PartialEq> Log<I> {
         if self.runs.last().is_none_or(|r| r.1 != i) { self.runs.push((self.end, i)) }
         self.end += 1;
     }
+    /// Append a branch up to its fork, without expanding even a very long
+    /// stretch of identical input. Adjacent matching runs at a seam coalesce.
+    fn append_until(&mut self, other: &Self, to: u64) {
+        let stop = to.clamp(other.start, other.end);
+        let base = self.end;
+        for (at, input) in other.runs.iter().take_while(|r| r.0 < stop) {
+            if self.runs.last().is_none_or(|r| &r.1 != input) {
+                self.runs.push((base + (at - other.start), input.clone()));
+            }
+        }
+        self.end = base + (stop - other.start);
+    }
     /// The input that led from tick `t` to `t + 1`.
     pub fn at(&self, t: u64) -> Option<&I> {
         if t < self.start || t >= self.end { return None }
@@ -329,7 +341,7 @@ impl<W: World> Multiverse<W> {
         let mut path = vec![(self.active, self.cur().tick)];
         while let Some(p) = self.lines[path[path.len() - 1].0].parent { let born = self.lines[path[path.len() - 1].0].born; path.push((p, born)) }
         let mut out = Log::new(self.lines[path[path.len() - 1].0].time.start());
-        for (i, to) in path.into_iter().rev() { let t = &self.lines[i].time; for k in t.start()..to { if let Some(x) = t.input_at(k) { out.push(x.clone()) } } }
+        for (i, to) in path.into_iter().rev() { out.append_until(self.lines[i].time.log(), to) }
         out
     }
     pub fn switch(&mut self, i: usize) -> bool { if i < self.lines.len() { self.active = i; true } else { false } }
@@ -356,18 +368,27 @@ impl<W: World> Multiverse<W> {
     }
     /// Reads what `store` wrote. `like` lends the parts that never change.
     pub fn fetch(like: &W, r: &mut Reader, every: u32, budget: usize) -> Result<Self, DecodeError> {
+        Self::fetch_checked(like, r, every, budget, |_| true)
+    }
+    /// Validate both the original and the current states before either is
+    /// accepted as an internal keyframe. Each world sets its own limits.
+    pub fn fetch_checked(like: &W, r: &mut Reader, every: u32, budget: usize, valid: impl Fn(&W) -> bool) -> Result<Self, DecodeError> {
         let bad = DecodeError::BadValue("时间线");
-        let (active, n) = (r.uint()? as usize, r.uint()? as usize);
+        let (active, n) = (usize::dec(r)?, usize::dec(r)?);
         if n == 0 || n > 64 || active >= n { return Err(bad) }
-        let mut lines = Vec::with_capacity(n);
+        let mut lines: Vec<Line<W>> = Vec::with_capacity(n);
         for i in 0..n {
-            let parent = match r.uint()? as usize { 0 => None, p if p <= i => Some(p - 1), _ => return Err(bad) };
+            let parent = match usize::dec(r)? { 0 => None, p if p <= i => Some(p - 1), _ => return Err(bad) };
             let born = u64::dec(r)?;
             let log: Log<W::Input> = Codec::dec(r)?;
             let tick = u64::dec(r)?;
             let mut state = || -> Result<W, DecodeError> { let b: Vec<u8> = Codec::dec(r)?; like.load(&mut Reader::new(&b)) };
             let (first, now) = (state()?, state()?);
-            if tick < log.start || tick > log.end { return Err(bad) }
+            if tick < log.start || tick > log.end || log.end > (1 << 52) || !valid(&first) || !valid(&now) { return Err(bad) }
+            if let Some(p) = parent {
+                let ancestor = &lines[p].time;
+                if born != log.start || !(ancestor.start()..=ancestor.end()).contains(&born) { return Err(bad) }
+            }
             let mut t = Timeline::starting_at(first, log.start, every, budget);
             t.log = log;
             if tick > t.tick { t.now = now; t.tick = tick; t.snapshot() }
@@ -471,6 +492,30 @@ mod tests {
         // A copy walks beside it, in small steps and in leaps.
         let mut c = None;
         for k in [0u64, 1, 2, 40, 300, 301, 499, 7, 500, 900] { t.follow(&mut c, k); assert_eq!(c.as_ref().unwrap().1.hash(), h[k.min(500) as usize], "{k}") }
+    }
+    #[test] fn joining_histories_is_byte_identical_to_playing_every_tick() {
+        let mut m = Multiverse::new(Timeline::new(Toy::new(), 12, 1 << 20));
+        let mut r = Rng::new(62);
+        let mut reference = Log::new(0);
+        for turn in 0..8 {
+            if turn > 0 {
+                let k = m.cur().tick.saturating_sub(r.below(44) as u64);
+                m.cur_mut().seek(k);
+                reference.truncate(k);
+                let next = m.fork().unwrap();
+                m.switch(next);
+            }
+            for i in 0..280 {
+                let v = if !(125..218).contains(&i) { 7 } else { r.below(4) as i64 };
+                m.cur_mut().step(v);
+                reference.push(v);
+            }
+            assert_eq!(m.whole().to_bytes(), reference.to_bytes());
+        }
+        let mut out = Log::new(0);
+        let long = Log { start: 70, end: 1_000_000_070, runs: vec![(70, 4), (500_000_070, 7)] };
+        out.append_until(&long, 900_000_070);
+        assert_eq!((out.runs(), out.end, out.at(500_000_000)), (2, 900_000_000, Some(&7)));
     }
     #[test] fn all_histories_survive_being_written_down() {
         let mut m = Multiverse::new(Timeline::new(Toy::new(), 20, 1 << 20));

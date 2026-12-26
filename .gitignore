@@ -20,3 +20,8 @@ dist/
 test-results/
 playwright-report/
 /artifacts/
+__pycache__/
+*.ipa
+*.xcarchive/
+*.p8
+*.pfx

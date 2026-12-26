@@ -75,7 +75,7 @@ impl<'a> Reader<'a> {
     pub fn grid(&mut self) -> R<f64> { let v = self.int()?; if v & 1 == 0 { Ok((v >> 1) as f64 / 64.0) } else { self.finite() } }
     /// A length that must be plausible: at least `min` bytes of input remain for each element.
     pub fn len(&mut self, min: usize) -> R<usize> {
-        let n = self.uint()? as usize;
+        let n = usize::dec(self)?;
         if n.saturating_mul(min.max(1)) > self.left() { return Err(DecodeError::Eof) }
         Ok(n)
     }
@@ -94,7 +94,7 @@ macro_rules! prim { ($($t:ty, $e:ident, $d:ident, $as:ty);+) => { $(impl Codec f
     fn dec(r: &mut Reader) -> R<Self> { <$t>::try_from(r.$d()?).map_err(|_| DecodeError::BadValue(stringify!($t))) }
 })+ } }
 prim!(u8, uint, uint, u64; i8, int, int, i64; u16, uint, uint, u64; u32, uint, uint, u64; u64, uint, uint, u64; i16, int, int, i64; i32, int, int, i64; i64, int, int, i64);
-impl Codec for usize { fn enc(&self, w: &mut Writer) { w.uint(*self as u64) } fn dec(r: &mut Reader) -> R<Self> { Ok(r.uint()? as usize) } }
+impl Codec for usize { fn enc(&self, w: &mut Writer) { w.uint(*self as u64) } fn dec(r: &mut Reader) -> R<Self> { usize::try_from(r.uint()?).map_err(|_| DecodeError::BadValue("usize")) } }
 impl Codec for bool { fn enc(&self, w: &mut Writer) { w.bool(*self) } fn dec(r: &mut Reader) -> R<Self> { r.bool() } }
 impl Codec for f32 { fn enc(&self, w: &mut Writer) { w.f32(*self) } fn dec(r: &mut Reader) -> R<Self> { r.f32() } }
 impl Codec for f64 { fn enc(&self, w: &mut Writer) { w.f64(*self) } fn dec(r: &mut Reader) -> R<Self> { r.f64() } }
@@ -184,20 +184,21 @@ pub fn compress(src: &[u8]) -> Vec<u8> {
 }
 pub fn decompress(b: &[u8], limit: usize) -> R<Vec<u8>> {
     let mut r = Reader::new(b);
-    let n = r.uint()? as usize;
+    let n = usize::dec(&mut r)?;
     if n > limit { return Err(DecodeError::BadValue("过大")) }
     let mut o = Vec::with_capacity(n.min(1 << 20));
     loop {
-        let l = r.uint()? as usize;
+        let l = usize::dec(&mut r)?;
+        if l > n - o.len() { return Err(DecodeError::BadValue("lz")) }
         o.extend_from_slice(r.take(l)?);
         if o.len() >= n { break }
-        let (m, d) = (r.uint()? as usize, r.uint()? as usize);
-        if d == 0 || d > o.len() || o.len() + m > n { return Err(DecodeError::BadValue("lz")) }
+        let (m, d) = (usize::dec(&mut r)?, usize::dec(&mut r)?);
+        if d == 0 || d > o.len() || m > n - o.len() { return Err(DecodeError::BadValue("lz")) }
         let s = o.len() - d;
         for k in 0..m { o.push(o[s + k]) }
         if o.len() >= n && r.left() == 0 { break }
     }
-    if o.len() == n { Ok(o) } else { Err(DecodeError::BadValue("lz")) }
+    if o.len() == n && r.left() == 0 { Ok(o) } else { Err(DecodeError::BadValue("lz")) }
 }
 
 /// `b ^ base`, run-length coded: what changed between two snapshots of similar layout.
@@ -220,15 +221,16 @@ pub fn delta(base: &[u8], b: &[u8]) -> Vec<u8> {
 }
 pub fn undelta(base: &[u8], d: &[u8]) -> R<Vec<u8>> {
     let mut r = Reader::new(d);
-    let n = r.uint()? as usize;
-    let mut o = Vec::with_capacity(n);
+    let n = usize::dec(&mut r)?;
+    if n > 64 << 20 { return Err(DecodeError::BadValue("delta")) }
+    let mut o = Vec::with_capacity(n.min(1 << 20));
     while o.len() < n {
-        let (z, l) = (r.uint()? as usize, r.uint()? as usize);
-        if o.len() + z + l > n || z + l == 0 { return Err(DecodeError::BadValue("delta")) }
+        let (z, l) = (usize::dec(&mut r)?, usize::dec(&mut r)?);
+        if z > n - o.len() || l > n - o.len() - z || (z == 0 && l == 0) { return Err(DecodeError::BadValue("delta")) }
         for _ in 0..z { o.push(base.get(o.len()).copied().unwrap_or(0)) }
         for v in r.take(l)? { o.push(v ^ base.get(o.len()).copied().unwrap_or(0)) }
     }
-    Ok(o)
+    if r.left() == 0 { Ok(o) } else { Err(DecodeError::BadValue("delta")) }
 }
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -297,6 +299,18 @@ mod tests {
         let mut r = Rng::new(2);
         for n in 0..40 { let s = sample(&mut r, n, 256); assert_eq!(from_base64(&to_base64(&s)).unwrap(), s) }
         assert!(from_base64("ab*c").is_err());
+    }
+    #[test] fn length_fields_are_bounded_before_allocating_or_adding() {
+        let mut w = Writer::new();
+        w.uint(u64::MAX);
+        assert!(undelta(&[], &w.buf).is_err());
+        let mut next = vec![4,1,b'a'];
+        next.extend_from_slice(&w.buf);
+        next.push(1);
+        assert!(decompress(&next, 8).is_err());
+        assert!(undelta(&[], &next).is_err());
+        assert!(decompress(&[1,3,1,2,3],1).is_err());
+        assert!(decompress(&[1,1,7,0],1).is_err());
     }
     #[test] fn damaged_input_is_an_error_not_a_panic() {
         let mut r = Rng::new(13);

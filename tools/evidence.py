@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Collect actual build and test outputs from one Actions run. No network or credentials."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import tomllib
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def require(ok, why):
+    if not ok:
+        raise ValueError(why)
+
+
+def version(root=ROOT):
+    v = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+    web = root / "platforms/web"
+    for p in [web / "package.json", web / "package-lock.json"]:
+        require(json.loads(p.read_text())["version"] == v, f"{p.name} 版本不一致")
+    ios = (root / "platforms/ios/project.yml").read_text()
+    require(f'INFINITY_VERSION: "{v}"' in ios, "Xcode 版本不一致")
+    require(f"## {v}" in (root / "CHANGELOG.md").read_text(), "缺少当前版本的变更记录")
+    return v
+
+
+def hashes(folder):
+    result = {}
+    for p in sorted(folder.rglob("*")):
+        require(not p.is_symlink(), f"不允许链接 {p}")
+        if not p.is_file():
+            continue
+        key = p.relative_to(folder).as_posix()
+        require(not any(c in key for c in "\r\n\\"), "不安全的文件名")
+        require(p.suffix.lower() not in (".p12", ".keystore", ".mobileprovision", ".jks", ".key", ".pem"), "构建目录含签名材料")
+        with p.open("rb") as f:
+            result[key] = {"bytes": p.stat().st_size, "sha256": hashlib.file_digest(f, "sha256").hexdigest()}
+    require(result, "空的构建目录")
+    return result
+
+
+def web(folder, out):
+    for name in ["index.html", "lab.html", "sw.js", "manifest.webmanifest", "wasm/audio.wasm"]:
+        require((folder / "web" / name).is_file(), "缺少 " + name)
+    require(any((folder / "web/assets").glob("*.wasm")), "缺少主程序")
+    reports = sorted(folder.glob("browser-*/report.json"))
+    require(sum(p.parent.name.startswith("browser-chromium-") for p in reports) == 3, "缺少 Chromium 分片")
+    require(sum(p.parent.name.startswith("browser-webkit-") for p in reports) == 1, "缺少 WebKit 报告")
+    rows = ["| 浏览器任务 | 首次通过 | 重试后通过 | 跳过 | 失败 |", "|---|---:|---:|---:|---:|"]
+    for p in reports:
+        stats = json.loads(p.read_text())["stats"]
+        require(stats["unexpected"] == 0 and stats["expected"] + stats["flaky"] > 0, f"{p} 有失败或未运行")
+        tag = p.parent.name
+        rows.append(f"| {tag} | {stats['expected']} | {stats['flaky']} | {stats['skipped']} | {stats['unexpected']} |")
+        shutil.copyfile(p.with_suffix(".xml"), out / (tag + ".xml"))
+    rows += ["", "移动端数据来自浏览器模拟。重试与跳过项请查阅对应的 JUnit XML 和浏览器原始报告。", "",
+             "静态文件的完整性和首屏体积由构建任务检查。Pages 地址与部署结果见独立的发布任务。"]
+    return rows
+
+
+def native(folder, out):
+    paths = [p for p in folder.rglob("*") if p.is_file()]
+    rows = ["| 目标 | 原生自检 |", "|---|---|"]
+    for target in ["windows-x64", "macos-arm64", "linux-x64", "android", "ios"]:
+        proof = folder / ("proof-" + target)
+        reports = list(proof.rglob("report.md"))
+        require(len(reports) == 1, "需要完整自检报告 " + target)
+        report = reports[0]
+        require(report.read_text().strip().endswith("全部通过。"), "自检未通过 " + target)
+        require(any(proof.rglob("*.png")), "无读回画面 " + target)
+        if target not in ("android", "ios"):
+            binary = folder / ("infinity-" + target) / ("infinity.exe" if target == "windows-x64" else "infinity")
+            require(binary.is_file() and binary.stat().st_size, "缺少可执行文件 " + target)
+        label = target + (" 模拟器" if target in ("android", "ios") else "")
+        rows.append(f"| {label} | [通过]({target}.md) |")
+        shutil.copyfile(report, out / (target + ".md"))
+    require((folder / "infinity-windows-x64-debug/infinity.exe").is_file(), "缺少 Windows Debug")
+    apks = [p for p in paths if p.suffix == ".apk"]
+    aabs = [p for p in paths if p.suffix == ".aab"]
+    require(any("debug" in p.name for p in apks) and any("release" in p.name for p in apks) and aabs, "Android 包不完整")
+    unsigned = ["unsigned" in p.name for p in apks + aabs if "debug" not in p.name]
+    require(len(set(unsigned)) == 1, "Android 签名状态不一致")
+    rows += ["", "- Android Release " + ("待签名" if unsigned[0] else "已验签")]
+    ios = [p for p in paths if p.suffix == ".ipa" or p.name.endswith(".xcarchive.zip")]
+    require(len(ios) == 1, "需要一个 iOS 归档或 IPA")
+    sealed = ios[0].suffix == ".ipa"
+    with ZipFile(ios[0]) as z:
+        launch = "Payload/" if sealed else "Infinity.xcarchive/Products/Applications/"
+        require(launch + "Infinity.app/Infinity" in z.namelist(), "缺失 iOS 引擎")
+    rows += ["- iOS " + ("已验签并导出 " + ios[0].name if sealed else "归档待签名，不能直接安装"), "",
+             "Android 和 iOS 的结果来自模拟器。画面、基准和日志见相同运行编号下的 proof 制品。"]
+    return rows
+
+
+def collect(kind, folder, out):
+    v = version()
+    out.mkdir(parents=True, exist_ok=True)
+    sha = os.environ["GITHUB_SHA"]
+    require(re.fullmatch("[a-f0-9]{40}", sha), "提交标识无效")
+    url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{int(os.environ['GITHUB_RUN_ID'])}"
+    summary = ["# 掌中无限 " + v, "", f"提交 `{sha}` · [构建与测试记录]({url})", ""]
+    summary += (web if kind == "web" else native)(folder, out)
+    (out / "TEST-REPORT.md").write_text("\n".join(summary) + "\n")
+    for src in ["CHANGELOG.md", "docs/review/devices.md", "assets/fonts/OFL.txt"]:
+        shutil.copyfile(ROOT / src, out / Path(src).name)
+    meta = {"version": v, "commit": sha, "build": url, "platform": kind, "files": hashes(folder)}
+    (out / "release.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n")
+    # Paths here are relative to the directory containing the extracted Actions artifacts.
+    (out / "SHA256SUMS").write_text("".join(f"{data['sha256']}  {name}\n" for name, data in meta["files"].items()))
+    if path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(path, "a", encoding="utf-8") as summary_file:
+            print(*summary, sep="\n", file=summary_file)
+
+
+if __name__ == "__main__":
+    args = argparse.ArgumentParser()
+    args.add_argument("kind", choices=("web", "native"))
+    args.add_argument("packages", type=Path)
+    args.add_argument("output", type=Path)
+    values = args.parse_args()
+    collect(values.kind, values.packages, values.output)

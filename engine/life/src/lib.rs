@@ -11,3 +11,4 @@ pub mod folk;
 pub mod grove;
 pub mod herd;
 pub mod rock;
+pub mod town;

@@ -12,6 +12,7 @@ pub mod path;
 pub mod quest;
 pub mod ride;
 pub mod sight;
+pub mod town;
 pub mod view;
 pub mod wild;
 
@@ -157,6 +158,8 @@ pub struct Explorer {
     /** Where the focus really is, minus where the camera looks, in units of the distance. */ pub slip: V3,
     pub feet: Option<Feet>, pub seed: Option<Seed>,
     pub goal: Option<Goal>, pub route: Vec<(Path, Goal)>, /** Whether the flight ends at the spot in the path, and when the sun stands well there. */ pub landing: bool, pub dawn: Option<f64>, /** Which way to look once there. */ pub view: V3,
+    /// For a town, come in along the avenue and keep the square in view.
+    avenue: Option<V3>,
     pub years: f64, pub age: f64, /** How far the universe has grown. */ pub growth: f64, /** The player's hand on the clock. */ pub pace: f64,
     /// Knots of the webs that are known, by ring.
     pub knots: [Vec<V3>; RING as usize],
@@ -174,7 +177,7 @@ pub fn diagonal() -> V3 { V3::splat(1.0).norm() }
 
 impl Explorer {
     pub fn new(home: u64, own: Option<Rules>) -> Explorer {
-        Explorer { home, own, here: Place::new(home, own, Path::default()), outer: vec![], shell: None, lg: LW + 0.57, vel: 0.0, rot: facing(v3(0.25, 0.3, 1.0).norm(), V3::Y), slip: V3::ZERO, feet: None, seed: None, goal: None, route: vec![], landing: false, dawn: None, view: V3::ZERO, years: 0.0, age: 0.0, growth: 1.0, pace: 1.0, knots: Default::default(), loops: 0, crossed: 0, mount: None }
+        Explorer { home, own, here: Place::new(home, own, Path::default()), outer: vec![], shell: None, lg: LW + 0.57, vel: 0.0, rot: facing(v3(0.25, 0.3, 1.0).norm(), V3::Y), slip: V3::ZERO, feet: None, seed: None, goal: None, route: vec![], landing: false, avenue: None, dawn: None, view: V3::ZERO, years: 0.0, age: 0.0, growth: 1.0, pace: 1.0, knots: Default::default(), loops: 0, crossed: 0, mount: None }
     }
     pub fn at(a: &Address) -> Explorer {
         let mut e = Explorer::new(a.seed, a.rules);
@@ -306,6 +309,7 @@ impl Explorer {
     }
     /// Turns to something in sight and flies there.
     pub fn choose(&mut self, path: Path, tan: f64) {
+        self.avenue = None;
         let g = self.frame(&path, tan);
         self.landing = path.spot.is_some();
         self.switch(path);
@@ -313,9 +317,23 @@ impl Explorer {
         self.goal = Some(g);
         self.expect_light();
     }
+    /// Rise over the roofs first, even when starting on the ground. Arriving
+    /// does not move the sun if this is just a short trip across the meadow.
+    pub fn visit(&mut self, dir: V3, seed: u64, tan: f64) {
+        let path = Path { spot: Some(dir), ..self.here.path.clone() };
+        let away = self.feet.zip(self.here.land.as_ref()).map_or(0.0, |(f,l)| (f.dir - dir).len() * l.radius);
+        self.choose(path.clone(), tan);
+        self.seed = None;
+        self.view = -inf_life::town::orientation(dir, seed).rot(V3::Z);
+        self.avenue = Some(self.view);
+        if away > 32.0 && self.lg < 1.85 {
+            self.route.push((path, self.goal.unwrap()));
+            self.goal = Some(Goal { lg: m::log10((away * 0.36).clamp(150.0, 3500.0)), rot: None });
+        }
+    }
     /// While one falls towards a place, the world turns it to the sun.
     fn expect_light(&mut self) {
-        self.view = self.here.path.spot.zip(self.here.land.as_ref()).filter(|_| self.landing).map_or(V3::ZERO, |(d, l)| prospect(l, d));
+        self.view = self.avenue.unwrap_or_else(|| self.here.path.spot.zip(self.here.land.as_ref()).filter(|_| self.landing).map_or(V3::ZERO, |(d, l)| prospect(l, d)));
         self.dawn = self.here.path.spot.filter(|_| self.landing && self.lg > 3.5).map(|d| self.morning(d));
     }
     /// Puts another thing into focus without a jump in the picture.
@@ -334,6 +352,7 @@ impl Explorer {
     }
     /// Flies to any place of this universe: out as far as the ways part, and in again.
     pub fn travel(&mut self, to: Path, last: Option<f64>, tan: f64) {
+        self.avenue = None;
         self.route.clear();
         let h = self.here.path.clone();
         let mut stops = vec![];
@@ -468,6 +487,10 @@ impl Explorer {
             return;
         }
         // ---- the hand on the scale ----
+        if self.avenue.is_some() && (s.zoom != 0.0 || s.push != 0.0 || s.walk != [0.0; 2] || s.pan != [0.0; 2] || self.mount.is_some()) {
+            (self.goal, self.landing, self.avenue, self.dawn) = (None, false, None, None);
+            self.route.clear();
+        }
         if s.zoom != 0.0 || s.push != 0.0 { self.goal = None; self.route.clear() }
         if s.walk != [0.0; 2] || s.pan != [0.0; 2] { self.landing = false }
         let want = match self.goal { Some(g) => { let v = (2.6 * self.swift()).min(5.5); ((g.lg - self.lg) * 2.1).clamp(-v, v) } None => -s.push * s.push.abs() * 2.2 * self.swift() };
@@ -479,7 +502,13 @@ impl Explorer {
             // Towards a place on a world: it comes to lie in the middle of the picture.
             let over = self.here.path.spot.filter(|_| self.landing && self.feet.is_none()).map(|d| { let b = self.spin().rot(d); facing(b, self.axes()[1]) });
             if let Some(q) = over.or(g.rot) && self.feet.is_none() { let k = damp(2.4, dt); self.rot = self.rot.slerp(q, k).norm() }
-            if (g.lg - self.lg).abs() < if self.route.is_empty() { 0.004 } else { 0.35 } { self.goal = None; self.next_leg() }
+            if (g.lg - self.lg).abs() < if self.route.is_empty() { 0.004 } else { 0.35 } {
+                // An arrival can spend a few more frames turning towards the square.
+                // Don't coast past eye level and start diving into the crystal meanwhile.
+                if self.route.is_empty() && self.avenue.is_some() { (self.lg, self.vel) = (g.lg, 0.0) }
+                self.goal = None;
+                self.next_leg()
+            }
         }
         self.slip = self.slip * (1.0 - damp(3.2, dt));
         self.pass(dt);
@@ -525,20 +554,21 @@ impl Explorer {
         let h = m::pow(10.0, self.lg).max(1.62);
         let r = l.radius;
         f.turn(-s.look[0] - s.twist);
-        if self.landing && let Some(spot) = self.here.path.spot {
+        if self.landing && (self.avenue.is_none() || self.route.is_empty()) && let Some(spot) = self.here.path.spot {
             // Down to a few steps before the place, and then a look at it with the best view behind.
-            let near = (h * 0.9).clamp(8.5, 0.2 * r) / r;
+            let town = self.avenue.is_some();
+            let near = (h * 0.9).clamp(if town { 10.0 } else { 8.5 }, 0.2 * r) / r;
             let to = (spot - self.view * near).norm();
             let left = m::atan2(f.dir.cross(to).len(), f.dir.dot(to)) * r;
             // As fast across as down, so that one comes in on a slope and not along the ground.
             f.approach(to, damp(2.4 + 4.0 * m::ln((left / (2.0 * h + 1.0)).max(1.0)), dt));
             // A little to the right of it: what one came for stands in the left half of the picture.
-            let ahead = f.dir + Quat::axis_angle(f.dir, -0.14).rot(self.view - f.dir * self.view.dot(f.dir));
+            let ahead = f.dir + Quat::axis_angle(f.dir, if town { -0.065 } else { -0.14 }).rot(self.view - f.dir * self.view.dot(f.dir));
             let off = f.face(if self.view.len2() > 0.5 { ahead } else { spot }, damp(1.8, dt));
             // On a slope the thing itself may lie above or below the horizon.
-            let rise = level(l, spot, 1.0) + 1.9 - f.ground - h;
+            let rise = level(l, spot, 1.0) + if town { 3.2 } else { 1.9 } - f.ground - h;
             f.pitch += (m::atan2(rise, near * r).clamp(-0.5, 0.5) * 0.75 * (1.0 - smoothstep(2.0, 60.0, h)) - f.pitch) * damp(1.5, dt);
-            if left < 0.12 && off < 0.015 && self.goal.is_none() { self.landing = false }
+            if left < 0.12 && off < 0.015 && self.goal.is_none() { self.landing = false; self.avenue = None }
         }
         let own = 1.0 - smoothstep(m::ln(300.0), m::ln(6000.0), m::ln(h));
         f.pitch = (f.pitch * (1.0 - damp(1.2, dt) * (1.0 - own)) + s.look[1] * own).clamp(-1.35, 1.35);
@@ -587,6 +617,33 @@ mod tests {
     use super::*;
     fn webs(x: &mut Explorer) { for k in 0..RING { if x.knots[k as usize].is_empty() { x.knots[k as usize] = inf_universe::web::grow(universe(x.home, k, x.own).0, 32, 4000).knots } } }
     fn fly(x: &mut Explorer, seconds: f64) { for _ in 0..(seconds * 60.0) as usize { x.step(1.0 / 60.0, &Steer::default()) } }
+    #[test] fn both_the_meadow_and_the_globe_lead_to_the_avenue() {
+        let mut a = Explorer::new(7,None).address();
+        a.path = cradle(7, &Rules::home());
+        let p = Place::new(7,None,a.path.clone());
+        let l = p.land.as_ref().unwrap();
+        let place = &inf_life::folk::places(l, Some(arrive(l,3)))[0];
+        let frame = inf_life::town::orientation(place.dir,place.seed);
+        for lg in [0.23,7.2] {
+            a.lg = lg;
+            let mut x = Explorer::at(&a);
+            x.visit(place.dir,place.seed,0.31);
+            let mut high = x.d();
+            for j in 0..600 {
+                x.step(if j%3 == 0 { 0.1 } else { 0.03 },&Steer::default());
+                high = high.max(x.d());
+                if !x.landing { break }
+            }
+            assert!(high > 60.0 && x.avenue.is_none() && x.goal.is_none());
+            let f = x.feet.unwrap();
+            let at = frame.conj().rot((f.dir-place.dir)*l.radius);
+            assert!(at.x.abs()<0.15 && (at.z-10.0).abs()<0.15, "{at:?}");
+            assert!(f.fwd.dot(-frame.rot(V3::Z))>0.99);
+            assert!((x.d()-1.7).abs()<0.035, "from {lg} ended at {}",x.d());
+            fly(&mut x,1.0);
+            assert!((x.d()-1.7).abs()<0.035);
+        }
+    }
     #[test] fn a_flight_ends_a_few_steps_before_its_goal_looking_at_it() {
         let mut x = Explorer::new(7, None);
         webs(&mut x);

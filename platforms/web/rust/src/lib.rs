@@ -113,10 +113,11 @@ impl Game {
     /// A worker has finished something.
     pub fn done(&mut self, id: f64, data: &[u8]) { let d = Done::from_bytes(data).unwrap_or(Done::Nothing); self.done.borrow_mut().push_back((id as u64, d)) }
     pub fn open(&mut self, code: &str) -> bool { self.app.link(code) }
-    pub fn resume(&mut self) { self.app.resume() }
+    pub fn resume(&mut self, screen: &str) { self.app.resume_at(screen) }
     pub fn home(&mut self) { self.app.home() }
     pub fn lost(&self) -> bool { self.app.r.gpu.lost() }
     pub fn screen(&self) -> String { self.app.screen().into() }
+    pub fn checkpoint(&self) -> String { self.app.checkpoint().into() }
     pub fn spot(&self, name: &str) -> Option<Vec<f32>> { self.app.spot(name).map(|v| v.to_vec()) }
     pub fn peek(&self) -> String { self.app.peek() }
     /// For tests and the curious: backend, adapter, quality, frame time.

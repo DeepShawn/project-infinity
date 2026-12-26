@@ -44,6 +44,13 @@ pub struct Place { pub dir: V3, /** What the land yields. */ pub fert: f64, pub 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sign { pub year: f64, pub place: u16, pub kind: u8 }
 codec_struct!(Sign { year, place, kind });
+impl Sign {
+    /// The visitor and the worker must agree on which sign came first. At the same place
+    /// and time the order of the visitor's gestures matters, so the sort is stable.
+    pub fn order(signs: &mut [Self]) {
+        signs.sort_by(|a, b| a.year.total_cmp(&b.year).then(a.place.cmp(&b.place)));
+    }
+}
 /// What signs there are, and what they are called.
 pub const SIGNS: [(&str, &str); 5] = [("光", "夜里，天空为他们亮了一次"), ("雨", "干裂的土地上，落下了雨"), ("书", "他们在石头里发现了一页看不懂的字"), ("静", "刀举起来，又放下了"), ("劫", "一颗星从天上落了下来")];
 
@@ -169,7 +176,7 @@ impl History {
         let n = places.len();
         let sd = hash::seed(l.seed, 0xf01d);
         let mut signs = signs.to_vec();
-        signs.sort_by(|a, b| a.year.total_cmp(&b.year).then(a.place.cmp(&b.place)));
+        Sign::order(&mut signs);
         let mut h = History { seed: sd, nations: vec![Nation { seed: 0, capital: 0, from: 0, to: 0, most: 0, peak: 0 }], events: vec![], signs, fate: Fate::Open, cradle: 0, folk: vec![0; n * STEPS], rule: vec![0; n * STEPS], awe: vec![0; n * STEPS], worn: vec![0; n * STEPS], know: vec![vec![]; n], all: Vec::with_capacity(STEPS), first: [None; CRAFTS], places };
         if n == 0 { h.all = vec![0.0; STEPS]; h.fate = Fate::Dust; return h }
         // Any number between 0 and 1 that belongs to a year, a place and a question.
@@ -528,7 +535,7 @@ impl History {
     /// The year in which somebody comes upon this world. Where one lives next to it, that is a time
     /// of fields and roofs; the others may be at any point of their way.
     pub fn present(&self, neighbour: bool) -> f64 {
-        if neighbour { for t in 60..STEPS { let y = t as f64 * STEP; if (9.0..90.0).contains(&self.folk(0, y)) && self.age(0, y) >= 3 { return y + 5.0 } } }
+        if neighbour && !self.places.is_empty() { for t in 60..STEPS { let y = t as f64 * STEP; if (9.0..90.0).contains(&self.folk(0, y)) && self.age(0, y) >= 3 { return y + 5.0 } } }
         (STEPS as f64 * STEP) * (0.30 + 0.62 * ((self.seed >> 7) % 1000) as f64 / 1000.0)
     }
 }

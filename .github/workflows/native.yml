@@ -35,11 +35,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with: { shared-key: "native-${{ matrix.pack }}" }
       - name: 测试（Debug）
-        run: cargo test -p inf-native
+        run: cargo test --locked -p inf-native
       - name: 构建（Debug）
-        run: cargo build -p inf-native && target/debug/infinity --version
+        run: cargo build --locked -p inf-native && target/debug/infinity --version
       - name: 构建（Release）
-        run: cargo build --release -p inf-native && ls -l target/release/infinity*
+        run: cargo build --locked --release -p inf-native && ls -l target/release/infinity*
       # A Windows program with a window of its own does not wait for the shell, hence PowerShell.
       - name: 自检（Windows）
         if: runner.os == 'Windows'
@@ -62,6 +62,9 @@ jobs:
         with: { name: "proof-${{ matrix.pack }}", path: proof, if-no-files-found: ignore }
       - uses: actions/upload-artifact@v4
         with: { name: "infinity-${{ matrix.pack }}", path: "target/release/${{ matrix.file }}", if-no-files-found: error }
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with: { name: infinity-windows-x64-debug, path: target/debug/infinity.exe, if-no-files-found: error, retention-days: 7 }
 
   android-engine:
     name: Android 引擎（${{ matrix.abi }}）
@@ -97,17 +100,13 @@ jobs:
         with: { distribution: temurin, java-version: 21, cache: gradle }
       - run: yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" >/dev/null
       - run: tools/build-android.sh debug
-      - name: 正式包（有密钥时签名）
+      - name: 构建并验证发行包
         env:
-          KEY: "${{ secrets.INFINITY_KEYSTORE_BASE64 }}"
-          INFINITY_KEYSTORE_PASSWORD: "${{ secrets.INFINITY_KEYSTORE_PASSWORD }}"
-          INFINITY_KEY_ALIAS: "${{ secrets.INFINITY_KEY_ALIAS }}"
-          INFINITY_KEY_PASSWORD: "${{ secrets.INFINITY_KEY_PASSWORD }}"
-        run: |
-          if [ -n "$KEY" ]; then echo "$KEY" | base64 -d > "$RUNNER_TEMP/release.keystore"; export INFINITY_KEYSTORE="$RUNNER_TEMP/release.keystore"
-          else echo "::notice::没有签名密钥：正式 APK 与 AAB 待签名（文件名带 unsigned）。可以直接安装的是 Debug APK。"; fi
-          tools/build-android.sh release
-          rm -f "$RUNNER_TEMP/release.keystore"
+          INFINITY_KEYSTORE_BASE64: "${{ github.event_name != 'pull_request' && (github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch' || github.ref_protected && startsWith(github.ref, 'refs/tags/v')) && secrets.INFINITY_KEYSTORE_BASE64 || '' }}"
+          INFINITY_KEYSTORE_PASSWORD: "${{ github.event_name != 'pull_request' && (github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch' || github.ref_protected && startsWith(github.ref, 'refs/tags/v')) && secrets.INFINITY_KEYSTORE_PASSWORD || '' }}"
+          INFINITY_KEY_ALIAS: "${{ github.event_name != 'pull_request' && (github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch' || github.ref_protected && startsWith(github.ref, 'refs/tags/v')) && secrets.INFINITY_KEY_ALIAS || '' }}"
+          INFINITY_KEY_PASSWORD: "${{ github.event_name != 'pull_request' && (github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch' || github.ref_protected && startsWith(github.ref, 'refs/tags/v')) && secrets.INFINITY_KEY_PASSWORD || '' }}"
+        run: tools/release-android.sh
       - uses: actions/upload-artifact@v4
         with: { name: infinity-android, path: "platforms/android/app/build/outputs/**/*.a[pa][kb]", if-no-files-found: error }
 
@@ -143,17 +142,35 @@ jobs:
         working-directory: platforms/ios
         run: |
           set -o pipefail
-          xcodebuild build -project Infinity.xcodeproj -scheme Infinity -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath build/derived INFINITY_NUMBER=$INFINITY_NUMBER | grep -vE "^(    |export|cd |$)" | tail -40
+          xcodebuild build -project Infinity.xcodeproj -scheme Infinity -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath build/derived INFINITY_NUMBER="$INFINITY_NUMBER" | grep -vE "^(    |export|cd |$)" | tail -40
       - run: tools/test-ios.sh platforms/ios/build/derived/Build/Products/Debug-iphonesimulator/Infinity.app proof
-      - name: 真机归档（没有苹果证书时待签名）
-        working-directory: platforms/ios
-        run: |
-          set -o pipefail
-          xcodebuild archive -project Infinity.xcodeproj -scheme Infinity -configuration Release -destination 'generic/platform=iOS' -archivePath build/Infinity.xcarchive CODE_SIGNING_ALLOWED=NO INFINITY_NUMBER=$INFINITY_NUMBER | grep -vE "^(    |export|cd |$)" | tail -30
-          echo "::notice::iOS 归档待签名：没有苹果证书，不能安装到真机。"
-          cd build && zip -qr "infinity-ios-待签名.xcarchive.zip" Infinity.xcarchive && ls -l
+      - name: 真机归档与签名检查
+        id: archive
+        env:
+          INFINITY_IOS_P12: "${{ github.event_name != 'pull_request' && (github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch' || github.ref_protected && startsWith(github.ref, 'refs/tags/v')) && secrets.INFINITY_IOS_P12 || '' }}"
+          INFINITY_IOS_PASSWORD: "${{ github.event_name != 'pull_request' && (github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch' || github.ref_protected && startsWith(github.ref, 'refs/tags/v')) && secrets.INFINITY_IOS_PASSWORD || '' }}"
+          INFINITY_IOS_PROFILE: "${{ github.event_name != 'pull_request' && (github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch' || github.ref_protected && startsWith(github.ref, 'refs/tags/v')) && secrets.INFINITY_IOS_PROFILE || '' }}"
+        run: tools/archive-ios.sh
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: proof-ios, path: proof, if-no-files-found: ignore }
+      - if: steps.archive.outputs.signed == 'false'
+        uses: actions/upload-artifact@v4
+        with: { name: infinity-ios-unsigned, path: "platforms/ios/build/delivery/*.zip", if-no-files-found: error }
+      - if: steps.archive.outputs.signed == 'true'
+        uses: actions/upload-artifact@v4
+        with: { name: infinity-ios-signed, path: "platforms/ios/build/delivery/*.ipa", if-no-files-found: error }
+
+  evidence:
+    name: 原生发行记录与校验值
+    needs: [computer, android-run, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { pattern: "infinity-*", path: packages }
+      - uses: actions/download-artifact@v4
+        with: { pattern: "proof-*", path: packages }
+      - run: python3 tools/evidence.py native packages evidence
       - uses: actions/upload-artifact@v4
-        with: { name: infinity-ios-unsigned, path: "platforms/ios/build/*.zip", if-no-files-found: error }
+        with: { name: native-evidence, path: evidence, if-no-files-found: error }

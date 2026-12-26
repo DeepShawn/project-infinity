@@ -7,7 +7,7 @@ mod trials;
 mod views;
 
 pub use bench::{BENCHES, Bench};
-pub use views::{meadow, views};
+pub use views::{meadow, ready, square, views};
 use inf_core::hash::StateHasher;
 
 /// What was seen, for drawing.
@@ -35,7 +35,7 @@ fn quote(s: &str) -> String { format!("\"{}\"", s.replace('\\', "\\\\").replace(
 pub fn index() -> String {
     let t: Vec<String> = TRIALS.iter().map(|t| format!("{{\"id\":{},\"group\":{},\"name\":{},\"about\":{}}}", quote(t.id), quote(t.group), quote(t.name), quote(t.about))).collect();
     let b: Vec<String> = BENCHES.iter().map(|b| format!("{{\"id\":{},\"name\":{},\"unit\":{},\"scale\":{}}}", quote(b.id), quote(b.name), quote(b.unit), b.scale)).collect();
-    let v: Vec<String> = views().iter().map(|v| format!("{{\"name\":{},\"screen\":{},\"code\":{}}}", quote(v.0), quote(v.1), quote(&v.2))).collect();
+    let v: Vec<String> = views().iter().map(|v| format!("{{\"name\":{},\"screen\":{},\"code\":{},\"ready\":{}}}", quote(v.0), quote(v.1), quote(&v.2), ready(v.0).map_or("null".into(),quote))).collect();
     format!("{{\"trials\":[{}],\"benches\":[{}],\"views\":[{}]}}", t.join(","), b.join(","), v.join(","))
 }
 /// Runs one experiment. `same` says whether its number is the one it should be.
