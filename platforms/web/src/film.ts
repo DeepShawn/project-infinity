@@ -6,9 +6,9 @@ export type Pace = {
   fps: number; slow: number; median: number; max: number; memory: number
   lead: number; tail: number; stall: number
   frames: number; elapsed: number; tier: number; scale: number; width: number; height: number
-  warnings: number; webs: number; galaxies: number; backend: string
+  warnings: number; webs: number; galaxies: number; terrain: number; terrainDrawn: number; backend: string
 }
-type Stats = Pick<Pace, 'backend' | 'width' | 'height' | 'tier' | 'scale' | 'warnings' | 'webs' | 'galaxies'> & { gpu: string }
+type Stats = Pick<Pace, 'backend' | 'width' | 'height' | 'tier' | 'scale' | 'warnings' | 'webs' | 'galaxies' | 'terrain' | 'terrainDrawn'> & { gpu: string }
 type Inside = Window & { infinity?: { frames: number; memory(): number; onPicture?: () => void; game: { screen(): string; home(): void; open(c: string): boolean; stats(): string; spot(key: string): Float32Array | undefined; peek(): string } } }
 export class Stopped extends Error {}
 
@@ -80,13 +80,13 @@ export class Film {
       if (hidden) throw new Error('页面已离开前台，请保持亮屏重测')
       if (this.inside.infinity !== current) throw new Error('测量期间引擎发生重载')
       const end = performance.now(), elapsed = end - from, tail = end - last, frames = current.frames - first
-      const { tier, scale, width, height, warnings, webs, galaxies, backend } = this.stats()
+      const { tier, scale, width, height, warnings, webs, galaxies, terrain, terrainDrawn, backend } = this.stats()
       gaps.sort((a, b) => a - b)
       return {
         lead, tail, stall: Math.max(lead, tail, gaps.at(-1)!),
         frames, elapsed, fps: frames * 1000 / elapsed, slow: gaps[Math.ceil(gaps.length * 0.95) - 1]!,
         median: gaps[Math.floor((gaps.length - 1) / 2)]!, max: gaps.at(-1)!, memory: current.memory(),
-        tier, scale, width, height, warnings, webs, galaxies, backend,
+        tier, scale, width, height, warnings, webs, galaxies, terrain, terrainDrawn, backend,
       }
     } finally {
       delete current.onPicture

@@ -24,13 +24,28 @@ jobs:
         include:
           - { name: 数学 物理 维度 时空 律文, args: "-p inf-core -p inf-physics -p inf-dimension -p inf-spacetime -p inf-script" }
           # Everything that no other group names, so that a new crate is never forgotten.
-          - { name: 宇宙 生命 渲染 声音, args: "--workspace --exclude inf-core --exclude inf-physics --exclude inf-dimension --exclude inf-spacetime --exclude inf-script --exclude inf-game --exclude inf-native" }
+          - { name: 宇宙 生命 渲染 声音, terrain: true, args: "--workspace --exclude inf-core --exclude inf-physics --exclude inf-dimension --exclude inf-spacetime --exclude inf-script --exclude inf-game --exclude inf-native" }
           - { name: 关卡与玩法, args: "-p inf-game" }
     steps:
       - uses: actions/checkout@v5
       - uses: Swatinem/rust-cache@v2
         with: { shared-key: "tests-${{ strategy.job-index }}" }
       - run: cargo test --locked ${{ matrix.args }}
+      - name: 同一镜头下逐像素核验地形裁剪
+        if: matrix.terrain
+        run: |
+          set -eo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mesa-vulkan-drivers libgl1-mesa-dri libegl1 libgles2 xvfb xauth
+          for api in vulkan gl; do
+            INFINITY_TERRAIN_GPU="$api" xvfb-run -a cargo test --locked -p inf-renderer --lib \
+              terrain_matches_all_draws -- --ignored --nocapture | tee "terrain-$api.log"
+            grep -q 'test result: ok. 1 passed' "terrain-$api.log"
+            test "$(grep -c 'changed pixels 0$' "terrain-$api.log")" = 3
+          done
+      - if: matrix.terrain && always()
+        uses: actions/upload-artifact@v4
+        with: { name: terrain-readback, path: "terrain-*.log", if-no-files-found: warn }
 
   lint:
     name: 静态检查

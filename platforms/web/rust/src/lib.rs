@@ -134,8 +134,9 @@ impl Game {
         let r = &self.app.r;
         let s = r.scene_size();
         let cached = r.deep.cached();
+        let (candidates, drawn) = r.land.terrain_counts();
         let q = r.quality();
-        format!(r#"{{"backend":{},"gpu":{},"tier":{},"choice":{},"scale":{:.3},"depth":{},"views":{},"warnings":{},"limited":{},"webs":{},"galaxies":{},"submitted":{},"ms":{:.2},"time":{:.3},"width":{},"height":{}}}"#,
+        format!(r#"{{"backend":{},"gpu":{},"tier":{},"choice":{},"scale":{:.3},"depth":{},"views":{},"warnings":{},"limited":{},"webs":{},"galaxies":{},"submitted":{},"terrain":{candidates},"terrainDrawn":{drawn},"ms":{:.2},"time":{:.3},"width":{},"height":{}}}"#,
             quoted(&r.gpu.caps.backend), quoted(&r.gpu.caps.name),
             g.tier, g.choice(), q.scale, q.depth, q.views,
             g.warnings, g.constrained(), cached.0, cached.1, r.presented,

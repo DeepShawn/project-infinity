@@ -7,6 +7,9 @@ use inf_universe::planet::{self, Tile, TileId, Vert};
 use std::collections::HashMap;
 use wgpu::*;
 
+mod visibility;
+use visibility::{Bounds, Frustum};
+
 #[derive(Clone, Copy, Debug)]
 pub struct LandView<'a> {
     /// Metres from the planet's centre, in the frame that turns with it.
@@ -26,13 +29,17 @@ struct U { c: Cam, beta: [f32; 4], size: [f32; 4], sun: [f32; 4], color: [f32; 4
 static VERT: [VertexAttribute; 4] = vertex_attr_array![0 => Float32x3, 1 => Float32, 2 => Snorm8x4, 3 => Unorm8x4];
 static TILE: [VertexAttribute; 2] = vertex_attr_array![4 => Float32x4, 5 => Float32x4];
 
-struct Mesh { buf: Buffer, center: V3, used: std::cell::Cell<u64> }
+struct Mesh { buf: Buffer, center: V3, bounds: Bounds, used: std::cell::Cell<u64> }
 struct Pipes { land: RenderPipeline, sky: RenderPipeline, cloud: RenderPipeline, clear: RenderPipeline, samples: u32 }
-pub struct Land { module: Option<ShaderModule>, pipes: Option<Pipes>, index: Option<(Buffer, u32)>, tiles: HashMap<(u64, TileId), Mesh>, frame: u64, life: Option<(Texture, (u32, u32))>, pub wild: Wild }
-pub struct Ready { off: u32, tiles: Vec<((u64, TileId), u32)>, cloud: bool, sky: bool, wild: Option<wild::Ready> }
+pub struct Land {
+    /// Loaded patches considered and actually submitted during the last render.
+    pub(crate) submitted: (usize, usize),
+    module: Option<ShaderModule>, pipes: Option<Pipes>, index: Option<(Buffer, u32)>, tiles: HashMap<(u64, TileId), Mesh>, frame: u64, life: Option<(Texture, (u32, u32))>, pub wild: Wild }
+pub struct Ready { off: u32, tiles: Vec<((u64, TileId), u32, f64)>, cloud: bool, sky: bool, wild: Option<wild::Ready> }
 
 impl Land {
-    pub fn new() -> Land { Land { module: None, pipes: None, index: None, tiles: HashMap::new(), frame: 0, life: None, wild: Wild::default() } }
+    pub fn terrain_counts(&self) -> (usize, usize) { self.submitted }
+    pub fn new() -> Land { Land { submitted: (0,0), module: None, pipes: None, index: None, tiles: HashMap::new(), frame: 0, life: None, wild: Wild::default() } }
     /// Whether a tile is loaded. Asking keeps it: pieces that wait for their neighbours, or that
     /// have been split further, are needed as much as those that are drawn.
     pub fn has(&self, planet: u64, id: TileId) -> bool { self.tiles.get(&(planet, id)).is_some_and(|t| { t.used.set(self.frame); true }) }
@@ -40,7 +47,7 @@ impl Land {
     pub fn begin(&mut self) { self.frame += 1 }
     pub fn count(&self) -> usize { self.tiles.len() }
     pub fn add(&mut self, g: &Gpu, planet: u64, t: &Tile) {
-        self.tiles.insert((planet, t.id), Mesh { buf: g.buffer("tile", bytemuck::cast_slice::<Vert, u8>(&t.verts), BufferUsages::VERTEX), center: t.center, used: std::cell::Cell::new(self.frame) });
+        self.tiles.insert((planet, t.id), Mesh { buf: g.buffer("tile", bytemuck::cast_slice::<Vert, u8>(&t.verts), BufferUsages::VERTEX), center: t.center, bounds: Bounds::new(t), used: std::cell::Cell::new(self.frame) });
     }
     /// Forgets everything: the worlds have changed.
     pub fn clear(&mut self) { self.tiles.clear(); self.wild.clear(); self.wild.mow(|_| false) }
@@ -113,18 +120,23 @@ impl Land {
             shift: [0.0, 0.0, 0.0, w.map_or(0.0, |w| w.storm)], base: { let mut b = wrap(v.cam.eye); b[3] = (samples > 1) as u8 as f32; b }, wind: f(w.map_or(V3::X, |w| w.wind), 1.0), casts: [maps as f32, texel(0), texel(1), w.map_or(1.0, |w| w.side as f32)], herd: [w.zip(moving).map_or(0.0, |(w, c)| (2.0 * c.range / w.side as f64) as f32), 0.0, 0.0, 0.0], open: w.and_then(|w| w.open).map_or([0.0; 4], |(c, r)| f(c, r as f32)), cast: cast(v.cam.eye),
         };
         let off = s.uniform(&u);
-        let mut tiles = vec![];
+        let frustum = Frustum::new(&u.c);
+        let mut tiles = Vec::with_capacity(v.tiles.len());
         for id in v.tiles {
             let k = (v.planet, *id);
             let Some(m) = self.tiles.get_mut(&k) else { continue };
             m.used.set(self.frame);
-            let o = m.center - v.cam.eye;
+            self.submitted.0 += 1;
+            let relative = m.center - v.cam.eye;
+            let o = f(relative, 1.0);
+            if frustum.misses(&m.bounds, o) { continue }
             // The finest detail noise repeats every 8192 m.
             let b = |x: f64| x.rem_euclid(8192.0);
-            tiles.push((k, s.stream.push(&[[f(o, 1.0), [b(m.center.x) as f32, b(m.center.y) as f32, b(m.center.z) as f32, id.level as f32]]])));
+            tiles.push((k, s.stream.push(&[[o, [b(m.center.x) as f32, b(m.center.y) as f32, b(m.center.z) as f32, id.level as f32]]]), relative.len2()));
         }
         // Near things first, so that hidden ones cost nothing.
-        tiles.sort_by(|a, b| { let d = |k: &(u64, TileId)| (self.tiles[k].center - v.cam.eye).len(); d(&a.0).total_cmp(&d(&b.0)) });
+        tiles.sort_by(|a, b| a.2.total_cmp(&b.2));
+        self.submitted.1 += tiles.len();
         let wild = w.map(|w| self.wild.prepare(g, s, v.planet, &w, samples, off, &|t| t.dir(0.5, 0.5).dot(v.cam.eye.norm()) > 1.0 - 0.5 * (7.0 / v.radius + 0.62 * t.span()).powi(2), &mut |s, p| s.uniform(&match p {
             Place::Eye => u,
             Place::Tile(id) => { let c = id.dir(0.5, 0.5) * v.radius; let c = self.tiles.get(&(v.planet, id)).map_or(c, |t| t.center); U { shift: f(c - v.cam.eye, w.storm), base: { let mut b = wrap(c); b[3] = u.base[3]; b }, more: [v.sky, steps as f32, w.far, 0.0], ..u } }
@@ -142,7 +154,7 @@ impl Land {
         p.draw(0..3, 0..1);
         p.set_pipeline(&pp.land);
         p.set_index_buffer(ib.slice(..), IndexFormat::Uint16);
-        for (k, o) in &r.tiles {
+        for (k, o, _) in &r.tiles {
             p.set_vertex_buffer(0, self.tiles[k].buf.slice(..));
             p.set_vertex_buffer(1, s.stream.at(*o));
             p.draw_indexed(0..*n, 0, 0..1);

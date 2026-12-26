@@ -1,5 +1,5 @@
 /** The laboratory: runs the experiments of the engine and shows what comes out. */
-import wasmUrl from './wasm/infinity_bg.wasm?url'
+import { engineModule } from './engine-module'
 import { Film, Stopped, type Pace, type View } from './film'
 import { COLOURS, Chart, type Plot } from './plot'
 import { type Finding, probe } from './probe'
@@ -28,8 +28,7 @@ let orders = 0
 worker.onmessage = ({ data }: MessageEvent<Answer>) => { waiting.get(data.id)?.(data); waiting.delete(data.id) }
 const ask = (o: object, id = ++orders) => new Promise<Answer>((ok, no) => { worker.onerror = (e) => no(new Error(e.message || '后台线程没有回应')); waiting.set(id, ok); worker.postMessage({ id, ...o }) })
 async function engine(): Promise<{ trials: Trial[]; benches: Bench[]; views: View[] }> {
-  const r = await fetch(wasmUrl)
-  const module = 'compileStreaming' in WebAssembly ? await WebAssembly.compileStreaming(r) : await (WebAssembly as { compile(b: BufferSource): Promise<WebAssembly.Module> }).compile(await r.arrayBuffer())
+  const module = await engineModule()
   return JSON.parse((await ask({ module }, 0)).out as string)
 }
 
@@ -214,7 +213,7 @@ function paceTable(views: View[]): void {
   head.append(make('th', '', '每秒几张'), ...TIERS.map((n) => make('th', '', n)))
   t.replaceChildren(head, ...views.map((v, i) => {
     const r = make('tr')
-    r.append(make('td', '', v.name), ...TIERS.map((_, k) => { const p = paces.get(`${i} ${k}`), d = make('td', '', p ? p.fps.toFixed(p.fps < 10 ? 1 : 0) : '—'); if (p) d.append(make('small', '', `P95 ${p.slow.toFixed(0)} 毫秒`)); return d }))
+    r.append(make('td', '', v.name), ...TIERS.map((_, k) => { const p = paces.get(`${i} ${k}`), d = make('td', '', p ? p.fps.toFixed(p.fps < 10 ? 1 : 0) : '—'); if (p) d.append(make('small', '', `P95 ${p.slow.toFixed(0)} 毫秒`)); if (p?.terrain) d.append(make('small', '', `地块 ${p.terrainDrawn}/${p.terrain}`)); return d }))
     return r
   }))
 }
@@ -289,6 +288,10 @@ function report(): void {
   if (odd.length) l.push(`没有通过：${odd.map((p) => `${p.t.id} ${p.outcome!.hash}`).join('，')}`)
   if (speeds.size) l.push(`速度：${benches.filter((b) => speeds.has(b.id)).map((b) => `${b.name} ${brief(speeds.get(b.id)!)} ${b.unit}`).join('；')}`)
   if (paces.size) l.push(`画面（${drawn}）：`, ...views.map((v, i) => `  ${v.name}：${TIERS.flatMap((n, k) => { const p = paces.get(`${i} ${k}`); return p ? [`${n} ${p.fps.toFixed(1)}`] : [] }).join(' / ')}`))
+  for (const [i, v] of views.entries()) for (const [k, label] of TIERS.entries()) {
+    const p = paces.get(`${i} ${k}`)
+    if (p?.terrain) l.push(`${v.name} · ${label} · 末帧从 ${p.terrain} 块候选地形中提交 ${p.terrainDrawn} 块。`)
+  }
   if (marks.length) l.push(`耐久 ${marks.at(-1)!.minute.toFixed(1)} 分钟：${$('wear').textContent}`)
   $('words').textContent = l.join('\n')
   Object.assign(window, { lab: { outcomes: plates.map((p) => p.outcome), speeds: Object.fromEntries(speeds), paces: Object.fromEntries(paces), marks, done: done.length === plates.length } })

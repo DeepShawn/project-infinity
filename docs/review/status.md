@@ -163,3 +163,23 @@
 - 已完成并验证。正式包单独运行手机视口 Chromium 的四项量尺用例，全部首次通过。工作区 `cargo test --workspace --locked` 382 项通过，无失败和忽略，包含十七、十八间的求解、倒流重演与视线。原生库在 Android ARM64、Windows x86-64 MSVC、iOS ARM64 和 iOS ARM64 模拟器目标的类型检查全部通过。实体手机和原生 GPU 性能另验。
 - 已完成并验证。工作区全部目标、WebAssembly 主引擎和音频模块的 Clippy 无警告，22 项 Python 工具测试、actionlint 与 ShellCheck 通过。
 - [光行时邮局原生矩阵](https://github.com/DeepShawn/project-infinity/actions/runs/51994502211)已通过 Windows、Linux、macOS、三种 Android ABI、APK/AAB 和 API 26、34 模拟器。iOS 首三次未分配到机器，均在等待后取消。后续运行及签名状态另列。
+
+## 光行时邮局 · 08f9eaa 原生复验
+
+- 已完成并验证。[原生 11 项](https://github.com/DeepShawn/project-infinity/actions/runs/51994502211)全部通过。iOS 第四次分配到运行机器，模拟器内自检、窗口读图与无签名归档成功。核对 Linux、macOS、Windows、Android、iOS 的构建产物和运行记录，合计 107 项大小与 SHA-256 均匹配。
+- 存在技术限制。Android Release APK、AAB 和 iOS 归档待签名。iOS 的 1206 × 2622 窗口来自模拟器，无正式 IPA。移动真机持续运行、热状态与传感器仍待实测。
+
+## 闭路测量员 · 4a34e85 发布
+
+- 已完成并验证。[网页 19 项](https://github.com/DeepShawn/project-infinity/actions/runs/52000510503)全部通过，Chromium 117 条与 WebKit 40 条首次通过，另依平台条件跳过 2 与 18 条，零重试。公开站的主页与全部 20 份静态资源校验成功。前台观测 130.1 秒，4 份样本，详见该次构建的耐久报告。
+- 已完成并验证。从公开站点开新用户，取火后断网刷新，在断网状态进行渡星、光邮和换尺。换尺从 12 米闭环到墙面，再接成 16 米双门闭环，留印共三拍。恢复网络后实验室 33 项全过。另从[本次 32 字节航图](https://deepshawn.github.io/project-infinity/#w=4oieVwFXKaohFRUBRkVSWQ8BAvDrmujiz8nK6QEPAAI)直接起飞，抵达摘要 `ef39a6b44966326b`。这张航图在网页与 Linux 窗口均按乙、甲、丙收信，选乙信返回第 195 拍，摘要 `55d24ef7d5fca04f`。
+- 已完成并验证。[原生 11 项](https://github.com/DeepShawn/project-infinity/actions/runs/52000510501)全部通过，逐项复验产物及运行证据，107 项文件大小和 SHA-256 一致。Android API 26 和 34、iOS 模拟器、Windows、macOS 与 Linux 自检范围见原生报告。8 个 APK 和 1 个 AAB 的库及架构已经检查。
+- 存在技术限制。Android Release APK、AAB 和 iOS 归档待签名。iOS 无安装包。上述手机读数来自浏览器触控视口或模拟器，实体设备另验。
+
+## 地表裁剪与启动恢复 · 0.7.1 本地复验
+
+- 已完成并验证。对实际地块做了 1,536 个相机姿态的边界检查。另在 Vulkan 和 GL 上分别由软件图形驱动读回三幅画面，三个视角各少画 45、28、39 块，六次相对强制全绘的差异均为零像素。GPU 读回单列运行。常规无显卡的单测跳过这一个用例。
+- 已完成并验证。在开发版 Wasm 上用浏览器独立统计绘制调用。地面和街道每帧分别从 157、158 降到 74、75，均少 573,696 个地形索引。[原始记录和边界](../benchmark/terrain-0.7.1/README.md)保留了并发负载和限制 CPU 后的两轮测量。没有推断真机的帧率增幅。
+- 已完成并验证。正式网页包 20 个文件，首屏压缩后 2455 KB。子路径下 33 项实验、碰撞、断网刷新、渡星、光邮、换尺通过。正式包另跑 Chromium 手机视口实验室及流中断测试 5 条均通过。开发包的中断测试在 Chromium 与 WebKit 各 2 条通过。
+- 已完成并验证。Linux 原生发行构建在 llvmpipe 的 Vulkan、GL 下分别完成五个图形场景和自检，另在 X11 实际开窗并读图。编译检查通过 Android、Windows 和两种 iOS 目标。以上不包括签名或实体手机实测。
+- 已完成并验证。工作区 Rust 测试 385 项通过，常规运行中跳过 1 个需图形适配器的用例，另按上文执行两次。工作区和 Wasm 的 Clippy、22 项发布工具测试、Actionlint、ShellCheck 通过。Playwright 分片预检覆盖 121 条 Chromium、60 条 WebKit 注册项，实际运行与条件跳过数量以发布报告为准。

@@ -110,6 +110,7 @@ impl Renderer {
         true
     }
     pub fn render_to(&mut self, f: &Frame, out: &TextureView) {
+        self.land.submitted = (0, 0);
         let used = self.scene_size();
         let q = self.quality;
         let g = &self.gpu;

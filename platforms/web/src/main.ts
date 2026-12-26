@@ -1,6 +1,6 @@
 /** Starts the engine and passes on what happens to the page. The game itself is in Rust. */
 import init, { Game } from './wasm/infinity.js'
-import wasmUrl from './wasm/infinity_bg.wasm?url'
+import { engineModule } from './engine-module'
 import fontUrl from '../../../assets/fonts/infinity.otf?url'
 import { Graphics } from './graphics'
 import { Page } from './host'
@@ -9,7 +9,6 @@ import * as motion from './motion'
 import { Sound } from './sound'
 import { Store } from './store'
 
-declare const __WASM_SIZE__: number
 declare const __BUILD__: string
 const el = <T extends Element>(id: string) => document.getElementById(id) as unknown as T
 const wait = el<HTMLDivElement>('wait'), note = el<HTMLParagraphElement>('note')
@@ -21,15 +20,6 @@ function trouble(text: string, ...buttons: [string, () => void][]): void {
   note.textContent = text
   for (const [name, f] of buttons) { const b = document.createElement('button'); b.textContent = name; b.onclick = f; note.append(b) }
   wait.classList.remove('gone')
-}
-async function compile(): Promise<WebAssembly.Module> {
-  const r = await fetch(wasmUrl)
-  if (!r.ok || !r.body) throw new Error(`引擎无法下载（${r.status}）`)
-  let got = 0
-  const counted = r.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ transform(c, x) { got += c.length; progress((0.9 * got) / (__WASM_SIZE__ || 3e6)); x.enqueue(c) } }))
-  const answer = new Response(counted, { headers: { 'content-type': 'application/wasm' } })
-  if ('compileStreaming' in WebAssembly) return WebAssembly.compileStreaming(answer)
-  return (WebAssembly as { compile(b: BufferSource): Promise<WebAssembly.Module> }).compile(await answer.arrayBuffer())
 }
 function safe(): [number, number, number, number] {
   const s = getComputedStyle(el<HTMLDivElement>('edges'))
@@ -56,7 +46,7 @@ async function start(): Promise<void> {
   const updating = 'serviceWorker' in navigator && !!navigator.serviceWorker.controller
   if (updating) await refresh()
   const voice = new Sound()
-  const [module, font, store] = await Promise.all([compile(), fetch(fontUrl).then((r) => r.arrayBuffer()), query.has('lab') ? Store.blank() : Store.open()])
+  const [module, font, store] = await Promise.all([engineModule(progress), fetch(fontUrl).then((r) => r.arrayBuffer()), query.has('lab') ? Store.blank() : Store.open()])
   const { memory } = await init({ module_or_path: module })
   progress(0.95)
   const phone = matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0
