@@ -19,7 +19,7 @@ mod view;
 pub(super) use view::Passage;
 
 // These names are private to the engine. No untrusted file chooses a storage key.
-const FILES: [(&str, &[u8; 4]); 14] = [
+const FILES: [(&str, &[u8; 4]); 15] = [
     ("profile", b"PROF"),
     ("explore", b"EXPL"),
     ("annals", b"ANNA"),
@@ -34,6 +34,7 @@ const FILES: [(&str, &[u8; 4]); 14] = [
     (crate::harbor::Folio::SLOT, b"CHRT"),
     (levels::loom::paper::SLOT, b"WEAV"),
     (crate::tide::voyage::SLOT, b"COAS"),
+    (crate::umbra::SLOT, b"PLAT"),
 ];
 const PASS: &[u8; 4] = b"PASS";
 const V1: u16 = 1;
@@ -41,6 +42,7 @@ const WITH_VISIT: u16 = 2;
 const WITH_CHARTS: u16 = 3;
 const WITH_LOOM: u16 = 4;
 const WITH_COAST: u16 = 5;
+const WITH_PLATE: u16 = 6;
 const LIMIT: usize = 24 << 20;
 const INDEX: &str = "transfer_index";
 const BASE: &str = "transfer_base";
@@ -74,6 +76,7 @@ struct Summary {
     drafts: usize,
     charts: usize,
     coast: usize,
+    plate: bool,
     scripts: usize,
     courier: usize,
     world: Option<(u64, usize)>,
@@ -233,6 +236,9 @@ impl Pack {
         if s.raw(b"COAS").is_some() {
             s.put(PASS, &WITH_COAST);
         }
+        if s.raw(b"PLAT").is_some() {
+            s.put(PASS, &WITH_PLATE);
+        }
         let mut pack = Self::inspect(s)?;
         pack.info.omitted = omitted;
         Some(pack)
@@ -248,7 +254,9 @@ impl Pack {
     fn inspect(mut s: Save) -> Option<Self> {
         if s.kind != Kind::Profile
             || s.get::<u16>(PASS).ok()??
-                != if s.raw(b"COAS").is_some() {
+                != if s.raw(b"PLAT").is_some() {
+                    WITH_PLATE
+                } else if s.raw(b"COAS").is_some() {
                     WITH_COAST
                 } else if s.raw(b"WEAV").is_some() {
                     WITH_LOOM
@@ -314,6 +322,12 @@ impl Pack {
                     info.cities = eras.len()
                 }
             }
+        }
+        if let Some(d) = s.raw(b"PLAT") {
+            // Transports an observation request. A stamp requires rerunning
+            // the two civilisations and the celestial mechanics in the room.
+            crate::umbra::Plate::read(d)?;
+            info.plate = true;
         }
         if let Some(d) = s.raw(b"COAS") {
             if d.len() > 64 {

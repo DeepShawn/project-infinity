@@ -16,10 +16,12 @@ if __package__:
     from .ios_check import confirm_ios
     from .window_check import confirm
     from .tide_check import complete as confirm_tide
+    from .sky_check import complete as confirm_sky
 else:
     from ios_check import confirm_ios
     from window_check import confirm
     from tide_check import complete as confirm_tide
+    from sky_check import complete as confirm_sky
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -349,6 +351,8 @@ def native(folder, out):
         if target == "linux-x64":
             confirm_tide(proof / "tide")
             shutil.copyfile(proof / "tide/voyage.json", out / "native-tide.json")
+            confirm_sky(proof / "sky")
+            shutil.copyfile(proof / "sky/observed.json", out / "native-sky.json")
         if target in ("android", "linux-x64"):
             ui = proof if target == "android" else proof / "touch"
             confirm(ui, target == "android")

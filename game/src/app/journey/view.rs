@@ -72,7 +72,7 @@ impl Screen for Passage {
         let empty = Summary::default();
         let s = self.pack.as_ref().map_or(&empty, |p| &p.info);
         format!(
-            r#"{{"preview":{},"confirm":{},"exportable":{},"tick":{},"bodies":{},"hash":"{:016x}","rooms":{},"marks":{},"drafts":{},"scripts":{},"charts":{},"coast":{},"courier":{},"cities":{},"visit":{},"omitted":{}}}"#,
+            r#"{{"preview":{},"confirm":{},"exportable":{},"tick":{},"bodies":{},"hash":"{:016x}","rooms":{},"marks":{},"drafts":{},"scripts":{},"charts":{},"coast":{},"plate":{},"courier":{},"cities":{},"visit":{},"omitted":{}}}"#,
             self.incoming,
             self.confirm,
             self.pack.is_some(),
@@ -85,6 +85,7 @@ impl Screen for Passage {
             s.scripts,
             s.charts,
             s.coast,
+            s.plate,
             s.courier,
             s.cities,
             s.visit.as_ref().map_or(0, |v| v.1),
@@ -242,6 +243,9 @@ impl Screen for Passage {
                     vec![]
                 };
                 let mut detail = detail;
+                if s.plate {
+                    detail.push(("三城同刻", "有底片 · 打开时复算".into()));
+                }
                 if s.coast > 0 {
                     detail.push(("潮汐信标", format!("已过 {} 段 · 共三段", s.coast)));
                 }
@@ -257,7 +261,7 @@ impl Screen for Passage {
                     p.text(
                         cx - 128. * u,
                         yy,
-                        14. * u,
+                        (14. * u).min(stride * 0.87),
                         label,
                         Align::Left,
                         of(tint, 0.9),
@@ -265,7 +269,7 @@ impl Screen for Passage {
                     p.text(
                         cx + 128. * u,
                         yy,
-                        (14. * u).min(196. * u / value.chars().count().max(1) as f32),
+                        (14. * u).min(stride * 0.87).min(196. * u / value.chars().count().max(1) as f32),
                         value,
                         Align::Right,
                         of(IVORY, 0.94),

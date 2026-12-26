@@ -26,6 +26,7 @@ impl Screen for Atlas {
         let mut go = Go::Stay;
         let mut open_loom = false;
         let mut open_coast = false;
+        let mut open_sky = false;
         {
             let mut p = cx.pen();
             let (w, h, u) = (p.w, p.h, p.u);
@@ -96,14 +97,20 @@ impl Screen for Atlas {
                 open_coast = p.pill(id("beacon"), center + 2.5*u, bottom - height * 0.5, width, height, if short {"潮汐"} else {"潮汐信标"}, true);
             }
             let by = if tall || short { h - sb - 34.0 * u } else { h - sb - 26.0 * u };
-            let (b0, b1) = if tall || short { (sl + 0.27 * aw, sl + 0.69 * aw) } else { (x0 + 0.25 * cw, x0 + 0.72 * cw) };
+            let (origin, span) = if tall || short { (sl, aw) } else { (x0, cw) };
+            let (b0, b1) = (origin + 0.13 * span, origin + 0.81 * span);
+            let narrow = span < 355.*u;
+            if p.word(id("umbra"), origin + 0.435*span, by, 16.*u, 0.12, "三城同刻", of(BRASS, 1.)) { open_sky = true; }
             if p.word(id("enter"), b0, by, 18.0 * u, 0.3, "进入", of(IVORY, 1.0)) || p.touch.struck(Key::Enter) { go = Go::Push(Box::new(Play::stage(self.want))) }
-            let label = if mazes > 0 { format!("无尽迷宫 · {mazes}") } else { "无尽迷宫".into() };
+            let label = if mazes > 0 && !narrow { format!("无尽迷宫 · {mazes}") } else { "无尽迷宫".into() };
             if p.word(id("maze"), b1, by, 16.0 * u, 0.2, &label, of(IVORY, 0.85)) { let seed = (p.time * 1000.0) as u64 ^ 0x4d; go = Go::Push(Box::new(Play::maze(seed, 0))) }
             if p.orb(id("back"), sl + 30.0 * u, st + 30.0 * u, 18.0 * u, Icon::Back, 0.0).clicked || p.touch.struck(Key::Escape) || p.touch.back { go = Go::Pop(Reply::Left) }
         }
         if open_loom && matches!(&go, Go::Stay) {
             go = Go::Push(Box::new(super::loom::Desk::author(cx.host)));
+        }
+        if open_sky && matches!(&go, Go::Stay) {
+            go=Go::Push(Box::new(super::observatory::Desk::open(cx.host)))
         }
         if open_coast && matches!(&go, Go::Stay) {
             if let Some(screen)=super::beacon::Beacon::open(cx.host) {

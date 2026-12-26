@@ -10,6 +10,7 @@ pub(super) struct Survey {
     ferry: bool,
     loom: bool,
     coast: bool,
+    umbra: bool,
 }
 
 #[derive(PartialEq)]
@@ -27,6 +28,7 @@ impl Survey {
             .then(|| Self {
                 travel: plan.stop.is_some() && std::env::var_os("INFINITY_TRAVEL_TEST").is_some(),
                 coast: plan.stop.is_some() && std::env::var_os("INFINITY_COAST_TEST").is_some(),
+                umbra: plan.stop.is_some() && std::env::var_os("INFINITY_UMBRA_TEST").is_some(),
                 loom: plan.stop.is_some() && std::env::var_os("INFINITY_LOOM_TEST").is_some(),
                 ferry: plan.stop.is_some() && std::env::var_os("INFINITY_FERRY_TEST").is_some(),
                 ..Self::default()
@@ -41,7 +43,10 @@ impl Survey {
         crate::simulator::submitted(app.r.presented);
         let view = app.screen();
         let control = match view {
-            "home" if self.coast => "rooms",
+            "home" if self.coast || self.umbra => "rooms",
+            "atlas" if self.umbra => "umbra",
+            "umbra" if self.umbra && app.spot("sky-shot").is_some() => "sky-shot",
+            "umbra" if self.umbra => "sky-book",
             "atlas" if self.coast => "beacon",
             "beacon" if self.coast && app.spot("beacon-land").is_some() => "beacon-land",
             "beacon" if self.coast => "beacon-sail",
@@ -81,6 +86,7 @@ impl Survey {
         // navigation and validation fields. It runs in timed checks only.
         let flight = match view {
             "beacon" if self.coast => Some(app.peek()),
+            "umbra" if self.umbra => Some(app.peek()),
             "loom" if self.loom => Some(app.peek()),
             "chamber" if self.loom && control=="ruler-stamp" => app.handoff_measure(),
             "harbor" | "postlight" if self.ferry => Some(app.peek()),
@@ -96,6 +102,20 @@ impl Survey {
             self.since = None;
             // Explicit timed travel checks report the numeric preview and
             // another touch target. Never print player text or file contents.
+            if self.umbra && view == "umbra" {
+                if let Some(value) = next.flight.as_ref() {
+                    log::info!("PROBE sky {value}");
+                }
+                if let Some([x,y,w,h]) = app.spot("sky-time") {
+                    let [left,right,middle] = [x,x+w,y+h/2.].map(|n| (n*scale).round() as i32);
+                    log::info!("PROBE dial {left} {right} {middle}");
+                    for extra in ["west", "sky-minus", "sky-plus", "street"] {
+                        if let Some(pt)=app.spot(extra).and_then(|r|center(r,size,scale)) {
+                            log::info!("PROBE hit {view} {extra} {} {} {} {}",pt[0],pt[1],size.0,size.1);
+                        }
+                    }
+                }
+            }
             if self.coast && view == "beacon" {
                 // Only fixed station numbers and physical quantities. Emit after
                 // motion stops, together with the real dial at this window size.

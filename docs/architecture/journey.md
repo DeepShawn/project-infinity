@@ -53,6 +53,12 @@
 
 航行文档上限 64 字节，为 `Profile` 种类，`TIDE` 内是四个小端 u16。第一个数是版本 1，后三个是出发分钟，未出发处为零。界面不接受中间空缺、过早起航、冲突或遇险记录。读取时从世界种子重建海底和星历，逐段重走所有已完成的航程，再核对重新编码的字节。抵达、灯的状态、海图网格和预报均不由文件直接指定。输入错误不会修改本机或已有副本。
 
+## 行囊版本 6
+
+0.10.0 起，携带[三城同刻](umbra.md)底片时，行囊使用版本 6，必须含 `PLAT`。没有底片时继续按实际内容使用版本 1 至 5。新版行囊仍可以携带一段海岸航程或一张折光草图，也可以只携带底片。
+
+底片文件上限 64 字节。它是一个只有 `UMB1` 的 `Profile`，内容是两个小端 u16。相对起点的秒数范围为 0 至 720。取史开关在 0 至 7 之间，最低位对应科贡斯，其次为娜玛港、苏玛。值 1 代表留书后的历史。先按上述范围和完整重编码校验，进入观测台后再按本机生成的星历与两段历史检验成片。随档案带入的数字本身不足以点亮成功提示。
+
 ## 复测
 
 用 `cargo test --locked -p inf-game app::journey` 测试损坏、过新、错代、覆盖、重启、改动后再次导出和设备设置隔离。在 Linux 安装 Xvfb、xdotool、ImageMagick 及项目桌面依赖，编译静态网页和原生窗口，在仓库根目录执行以下命令。
@@ -61,7 +67,7 @@
 cargo build --locked -p inf-native
 export INFINITY_DESKTOP="$PWD/target/debug/infinity"
 cd platforms/web
-npx playwright test --project=phone-webgl --workers=1 --retries=0 --grep @travel tests/journey.spec.ts tests/relay.spec.ts tests/ferry-trip.spec.ts
+npx playwright test --project=phone-webgl --workers=1 --retries=0 --grep @travel tests/journey.spec.ts tests/relay.spec.ts tests/ferry-trip.spec.ts tests/loom-trip.spec.ts
 ```
 
 浏览器用触摸控制暂停三体世界并下载文件。独立 Linux 进程用系统参数打开文件，通过 X11 点击进入、查看沙盒、打开图纸并切换回声，再导出一份新文件。浏览器重新选择新文件，读回回声图纸和三体世界。程序只向测试驱动提供已经绘制的触控位置和数字摘要。测试驱动不改游戏状态或写入存档目录。

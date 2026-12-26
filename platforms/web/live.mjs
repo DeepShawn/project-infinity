@@ -419,17 +419,65 @@ try {
     await enter('beacon')
     await watch('now', 3104)
   }
+  {
+    const returnToSky = async () => {
+      const reload = await page.reload({waitUntil: 'domcontentloaded'})
+      assert.equal(reload?.fromServiceWorker(), true)
+      await enter('home')
+      await tap('rooms')
+      await enter('atlas')
+      await tap('umbra')
+      await enter('umbra')
+      await watch('ready', true)
+      return read()
+    }
+    const past = await returnToSky()
+    assert.deepEqual(past.works, [1, 1, 0])
+    assert.equal(past.light[2], -1)
+    await picture('offline-lost')
+    await tap('sky-book')
+    await watch('pair', true)
+    await tap('west')
+    await watch('mask', 4)
+    const twins = await read()
+    assert.deepEqual(twins.works, [1, 3, 2])
+    const point = await page.waitForFunction(() => {
+      const box = window.infinity.game.spot('sky-time')
+      if (box) return [box[0] + box[2] * 439/720, box[1] + box[3]/2]
+    })
+    await page.touchscreen.tap(...await point.jsonValue())
+    await point.dispose()
+    await page.waitForFunction(() => Math.abs(JSON.parse(window.infinity.game.peek()).time - 439) <= 2)
+    for (let i = 0; i < 2; i++) {
+      const t = (await read()).time
+      if (t === 439) break
+      await tap(t < 439 ? 'sky-plus' : 'sky-minus')
+      await page.waitForFunction(v => JSON.parse(window.infinity.game.peek()).time !== v, t)
+    }
+    await watch('time', 439)
+    await watch('match', true)
+    await tap('sky-shot')
+    await watch('captured', true)
+    const plate = await read()
+    assert.ok(Math.abs(plate.light[0] - 0.77363485) < 1e-7 && plate.light[1] === 1 && Math.abs(plate.light[2] - 0.76735562) < 1e-7)
+    await picture('offline-eclipse')
+    const recalled = await returnToSky()
+    for (const k of ['time', 'light', 'works', 'mask', 'pair', 'captured', 'match', 'names']) assert.deepEqual(recalled[k], plate[k])
+    result.umbra = {past, twins, plate, recalled}
+    await picture('offline-negative')
+  }
   await context.setOffline(false)
   const lab = await page.goto(new URL('lab.html', url).href)
   assert.equal(lab?.status(), 200)
   await page.waitForFunction(() => window.lab?.done, undefined, { timeout: 180000 })
   result.trials = await page.evaluate(() => window.lab.outcomes.map(t => ({ id: t.id, ok: t.ok, same: t.same, hash: t.hash })))
   assert.equal(result.trials.find(t => t.id === 'tide')?.hash, '7d1ab1466ff3320f')
-  assert.ok(result.trials.length >= 34 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t => t.id === 'umbra')?.hash, '51b9e37e5d31f758')
+  assert.ok(result.trials.length >= 35 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])
-  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行与潮汐点灯通过')
+  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯和三城同刻通过')
   result.complete = true
 } catch (e) {
   result.errors.push(String(e))

@@ -14,8 +14,11 @@ export class Game {
   get webgpu(): boolean { return this.info.project.name.includes('webgpu') }
   async open(query = '', hash = ''): Promise<this> {
     await this.page.goto(`./?gpu=${this.webgpu ? 'webgpu' : 'webgl'}&tier=0${query}${hash}`)
-    await this.page.waitForFunction(() => ((window as Hooks).infinity?.frames ?? 0) > 2, undefined, { timeout: 60_000 })
+    await this.ready()
     return this
+  }
+  async ready(): Promise<void> {
+    await this.page.waitForFunction(() => ((window as Hooks).infinity?.frames ?? 0) > 2, undefined, { timeout: 60_000 })
   }
   screen(): Promise<string> { return this.page.evaluate(() => (window as Hooks).infinity!.game.screen()) }
   async peek(): Promise<Record<string, number | string | boolean>> { return JSON.parse(await this.page.evaluate(() => (window as Hooks).infinity!.game.peek())) }
@@ -167,6 +170,7 @@ export class Game {
       }
       previous.push(r)
     }
+    return previous
   }
   clean(): void { expect(this.errors).toEqual([]) }
 }

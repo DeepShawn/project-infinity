@@ -78,6 +78,9 @@ jobs:
       - name: X11 潮汐信标、倒行和登陆
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/tide_check.py target/release/infinity proof/tide
+      - name: X11 跨历史观测、合拍与进城
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/sky_check.py target/release/infinity proof/sky
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "proof-${{ matrix.pack }}", path: proof, if-no-files-found: ignore }

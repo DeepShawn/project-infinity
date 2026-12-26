@@ -76,6 +76,27 @@ fn dots(uv: vec2<f32>, wide: f32) -> vec3<f32> {
     } else if (kind < 3.5) {
         a = sat(0.5 - round_box(i.q, i.half, i.p.x));
         c = shot * i.color.rgb;
+    } else if (kind > 5.5) {
+        // Two angular discs, in the tangent plane of the observer. The
+        // moon's limb moves with parallax, even with the clock paused.
+        let scale = max(i.half.x * 0.64, 1.0);
+        let ray = i.q / scale;
+        let radial = length(ray);
+        let limb = length(ray - i.r.xy) - i.r.z;
+        let clear = sat(0.5 + limb * scale);
+        let source = sat(0.5 + (1.0 - radial) * scale);
+        let angle = atan2(ray.y, ray.x + 0.00001);
+        let flare = 1.0 + 0.21 * sin(angle * 7.0) + 0.07 * sin(angle * 23.0 + radial * 2.8);
+        let fall = max(0.0, radial - 1.0);
+        let light = vec3(1.0, 0.49, 0.16);
+        let halo = light * (0.37 * exp(-fall * 31.0) + 0.23 * flare * exp(-fall * 5.4));
+        let mu = sqrt(max(0.0, 1.0 - radial * radial));
+        let star = mix(vec3(1.0, 0.59, 0.26), vec3(1.0, 0.96, 0.79), mu);
+        let field = vec3(0.025, 0.045, 0.077) * (1.0 - radial * 0.32);
+        let front = vec3(0.019, 0.029, 0.05) + vec3(0.038, 0.059, 0.085) * exp(-abs(limb)*2.1);
+        c = mix(front, mix(field + halo, star, source), clear);
+        c += light * 0.17 * exp(-abs(limb) * 12.0) * source * (1.0 - i.r.w);
+        a = sat(0.5 + i.half.x - length(i.q));
     } else if (kind > 4.5) {
         a = sat(0.5 - round_box(i.q, i.half, i.p.x));
         c = dots(i.uv, i.half.x / 64.0) * i.color.rgb;

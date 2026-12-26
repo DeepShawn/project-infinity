@@ -77,6 +77,15 @@ impl Explore {
         e.say("岫舟丙 · 灯塔外海。潮水仍在变。\n走近塔基，或向外缩到整颗星球。");
         e
     }
+    pub(super) fn observatory(a: &Address, era: Era, other: Option<Era>) -> Self {
+        let mut e = Self::of(Explorer::at(a));
+        e.survey = true;
+        e.read = true;
+        e.c.folk.eras.push(era);
+        e.c.folk.others.extend(other);
+        e.say("三城同刻 · 走近广场的仪器或石碑，查看它的来历。");
+        e
+    }
     pub fn visit(a: &Address, era: Option<Era>, other: Option<Era>) -> Explore {
         let mut e = Explore::of(Explorer::at(a));
         let era = era.filter(|t| t.sane() && e.x.here.land.as_ref().is_some_and(|l| l.seed == t.world));

@@ -4,6 +4,7 @@
 //! field inside a nucleus is again a [`web`], grown from the next seed: the scale axis is a loop.
 
 pub mod atom;
+pub mod eclipse;
 pub mod fft;
 pub mod galaxy;
 pub mod names;

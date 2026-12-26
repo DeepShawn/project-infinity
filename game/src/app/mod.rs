@@ -7,6 +7,7 @@ pub mod annals;
 pub mod ask;
 pub mod atlas;
 mod beacon;
+mod observatory;
 pub mod beast;
 pub mod ride;
 pub mod explore;
@@ -281,6 +282,7 @@ impl App {
             "sandbox" => Box::new(sandbox::Sandbox::open(self.host.load("sandbox"), self.profile.seed, self.gov.tier)),
             "atlas" => Box::new(atlas::Atlas::new(&self.profile)),
             "beacon" => {let Some(t)=beacon::Beacon::open(self.host.as_ref()) else {return}; Box::new(t)},
+            "umbra" => Box::new(observatory::Desk::open(self.host.as_ref())),
             "loom" => Box::new(loom::Desk::author(self.host.as_ref())),
             "weft" => {
                 let Some(guest) = loom::Desk::resume(self.host.as_ref()) else { return };

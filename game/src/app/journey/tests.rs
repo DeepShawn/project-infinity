@@ -92,7 +92,13 @@ fn only_portable_documents_and_progress_travel() {
         Profile::load(trip.base.raw(b"PROF").unwrap()),
         Some(p.clone())
     );
-    let absent = ["visit", "charts", "loom", crate::tide::voyage::SLOT];
+    let absent = [
+        "visit",
+        "charts",
+        "loom",
+        crate::tide::voyage::SLOT,
+        crate::umbra::SLOT,
+    ];
     for (key, tag) in &FILES[1..] {
         if absent.contains(key) {
             assert!(trip.base.raw(tag).is_none());
@@ -404,4 +410,45 @@ fn signed_crossings_are_remeasured_and_isolated_in_transit() {
     assert!(switch(&mut other, &mut player, None));
     assert_eq!(Log::unpack(&c, &other.load(SLOT).unwrap()), Some(home));
     assert_eq!(Log::unpack(&c, &sender.load(SLOT).unwrap()), Some(log));
+}
+
+#[test]
+fn an_eclipse_plate_can_request_a_replay_but_cannot_claim_a_stamp() {
+    use crate::umbra::{Plate, SLOT};
+    let mut visitor = Quiet::default();
+    let p = Profile::default();
+    let original = Plate {
+        second: 439,
+        mask: 4,
+    };
+    visitor.save(SLOT, Some(&original.pack()));
+    let pack = Pack::collect(&visitor, &p).unwrap();
+    assert!(pack.info.plate);
+    assert_eq!(pack.info.rooms, 0);
+    assert_eq!(pack.base.get::<u16>(PASS), Ok(Some(WITH_PLATE)));
+    let mut old = pack.base.clone();
+    old.put(PASS, &WITH_COAST);
+    assert!(Pack::inspect(old).is_none());
+    let mut h = Quiet::default();
+    let mut player = Profile::default();
+    let own = Plate {
+        mask: 6,
+        ..original
+    };
+    h.save(SLOT, Some(&own.pack()));
+    assert!(switch(&mut h, &mut player, Some(pack)));
+    assert_eq!(Plate::read(&h.load(SLOT).unwrap()), Some(original));
+    h.save(
+        SLOT,
+        Some(
+            &Plate {
+                mask: 8,
+                ..original
+            }
+            .pack(),
+        ),
+    );
+    assert!(Pack::collect(&h, &player).is_none());
+    assert!(switch(&mut h, &mut player, None));
+    assert_eq!(Plate::read(&h.load(SLOT).unwrap()), Some(own));
 }

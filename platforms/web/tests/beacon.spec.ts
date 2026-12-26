@@ -103,7 +103,7 @@ test('跟潮取镜、碰桥倒行、撤段、离线点灯和探访原址 @expedi
     // reload. Verify the navigation's actual responder, then the saved leg.
     const document = await page.reload()
     expect(document?.fromServiceWorker()).toBe(true)
-    await page.waitForFunction(() => ((window as unknown as { infinity?: { frames: number } }).infinity?.frames ?? 0) > 2, undefined, { timeout: 60_000 })
+    await g.ready()
     await go(g)
   }else{
     await g.tap('beacon')

@@ -41,6 +41,11 @@ def complete(out):
     names = [step["name"] for step in record["steps"]]
     if names[:2] != ["home", "atlas"] or names[-2:] != ["lit", "arrival"]:
         raise ValueError("Missing visit")
+    verify_images(out, record, log)
+    return record
+
+
+def verify_images(out, record, log):
     for step in record["steps"]:
         if not step["name"].replace("-", "").isalnum():
             raise ValueError("Unexpected file name")
@@ -48,7 +53,6 @@ def complete(out):
         signature = "PROBE hit {screen} {control} {x} {y} {width} {height}".format(**step)
         if not Target.find(signature) or signature not in log or sha256(image).hexdigest() != step["sha256"]:
             raise ValueError("Window mismatch")
-    return record
 
 
 def cross(executable, directory):
