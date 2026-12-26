@@ -28,6 +28,7 @@ extern "C" {
     #[wasm_bindgen(method)] fn fullscreen(this: &Page);
     #[wasm_bindgen(method)] fn lab(this: &Page);
     #[wasm_bindgen(method)] fn submit(this: &Page, id: f64, task: Uint8Array) -> bool;
+    #[wasm_bindgen(method)] fn clock(this: &Page) -> f64;
 }
 type Results = Rc<RefCell<VecDeque<(u64, Done)>>>;
 struct Browser { page: Page, caps: Caps, done: Results, here: work::Inline }
@@ -53,6 +54,7 @@ impl Host for Browser {
     fn fullscreen(&mut self) { self.page.fullscreen() }
     fn submit(&mut self, id: u64, t: Task) { if !self.page.submit(id as f64, Uint8Array::from(&t.to_bytes()[..])) { self.here.submit(id, t) } }
     fn poll(&mut self) -> Option<(u64, Done)> { let d = self.done.borrow_mut().pop_front(); d.or_else(|| self.here.poll()) }
+    fn clock(&self) -> f64 { self.page.clock() }
 }
 
 struct Console;
@@ -88,9 +90,10 @@ impl Game {
     }
     pub fn frame(&mut self, dt: f32) { self.app.frame(dt) }
     /// 0 down, 1 move, 2 up, 3 cancelled.
-    pub fn pointer(&mut self, kind: u8, id: i32, x: f32, y: f32, mouse: bool, button: u8) {
+    #[allow(clippy::too_many_arguments)]
+    pub fn pointer(&mut self, kind: u8, id: i32, x: f32, y: f32, mouse: bool, button: u8, at: f64) {
         let id = if mouse { -1 } else { id as i64 };
-        self.app.event(match kind { 0 => Event::Down { id, x, y, mouse, button }, 1 => Event::Move { id, x, y }, 2 => Event::Up { id, x, y }, _ => Event::Cancel { id } });
+        self.app.event_at(match kind { 0 => Event::Down { id, x, y, mouse, button }, 1 => Event::Move { id, x, y }, 2 => Event::Up { id, x, y }, _ => Event::Cancel { id } }, at / 1000.0);
         // Some services work only while the browser is handling a touch.
         if kind == 2 { self.app.react() }
     }
@@ -117,7 +120,7 @@ impl Game {
     pub fn spot(&self, name: &str) -> Option<Vec<f32>> { self.app.spot(name).map(|v| v.to_vec()) }
     pub fn peek(&self) -> String { self.app.peek() }
     /// For tests and the curious: backend, adapter, quality, frame time.
-    pub fn stats(&self) -> String { let g = &self.app.gov; let s = self.app.r.scene_size(); format!("{{\"backend\":\"{}\",\"gpu\":\"{}\",\"tier\":{},\"ms\":{:.2},\"width\":{},\"height\":{}}}", self.app.r.gpu.caps.backend, self.app.r.gpu.caps.name.replace(['"', '\\'], " "), g.tier, g.ms, s.0, s.1) }
+    pub fn stats(&self) -> String { let g = &self.app.gov; let s = self.app.r.scene_size(); format!("{{\"backend\":\"{}\",\"gpu\":\"{}\",\"tier\":{},\"ms\":{:.2},\"time\":{:.3},\"width\":{},\"height\":{}}}", self.app.r.gpu.caps.backend, self.app.r.gpu.caps.name.replace(['"', '\\'], " "), g.tier, g.ms, self.app.time(), s.0, s.1) }
     /// What the engine draws right now, as RGBA of `width × height` in [`Game::stats`], read back
     /// from the graphics card. Shows what was computed even where the page's canvas cannot be seen.
     pub fn picture(&mut self) -> js_sys::Promise {

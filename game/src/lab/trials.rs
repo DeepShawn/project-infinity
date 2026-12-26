@@ -1,6 +1,7 @@
 use super::{Notes, Report, Trial, brief};
 use crate::{bot::Bot, chamber::{Chamber, DT}, levels::{build, stage}, sandbox::{World as Table, book::BOOK, realm::Finger, scenes::{Recipe, find}}};
 use inf_core::{codec::Codec, jobs::Jobs, noise, save::{Kind as Saved, Save}, *};
+use inf_life::{fauna::{self, Genome, Role}, folk::{self, Fate, Gifts, History, STEP, STEPS, Sign}};
 use inf_dimension::{Hyperplane, Kind, Polytope, Section, maze::Maze};
 use inf_physics::{cosmos::{Body, BodyKind, C0, Cmd, Collide, Cosmos, Event, G0, Input}, force::Force, orbit, rigid::{self, Arena, Rigid, Shape, Solid}, swarm::{Rules as Bonds, Swarm}};
 use inf_spacetime::{Gate, GateNet, Multiverse, Timeline, World};
@@ -34,6 +35,8 @@ pub const TRIALS: &[Trial] = &[
     Trial { id: "bots", group: TIME, name: "机器人解谜", about: "不带答案地解开四间房：折叠空间、四维钥匙、与过去的自己合作、向未来借东西。", run: bots },
     Trial { id: "systems", group: WORLDS, name: "从种子到恒星系", about: "两百个恒星系，只从种子长出来。同一个种子，永远是同一片天空。", run: systems },
     Trial { id: "land", group: WORLDS, name: "从行星到脚下", about: "同一片地面，从一千公里到一米逐层长出细节。相邻的地块之间不能有缝。", run: land },
+    Trial { id: "bodies", group: WORLDS, name: "由重量长成的身体", about: "同一个祖先，放到轻重不同的世界里演化。没有人告诉它们答案，但越重的世界，腿必须越粗。", run: bodies },
+    Trial { id: "annals", group: WORLDS, name: "一万两千年", about: "一颗星球上的人从第一堆火活到最后。给他们一个征兆，之前的历史一位也不能动，之后的要重新发生。", run: annals },
     Trial { id: "web", group: WORLDS, name: "宇宙网", about: "从几乎均匀的开端，让三维的波自己长成丝与结。", run: web },
     Trial { id: "atom", group: WORLDS, name: "氢原子", about: "电子云不是画出来的：波函数要归一，发出的光要落在实验室量到的波长上。", run: atom },
     Trial { id: "swarm", group: WORLDS, name: "原子的海", about: "六百个原子在盒子里互相推拉。能量与动量都要留在盒子里。", run: swarm },
@@ -510,6 +513,46 @@ fn land() -> Report {
     let sea = cut.iter().filter(|p| p[1] < 0.0).count();
     n.fact("沿一圈纬线，海占", format!("{:.0}%", sea as f64 / 3.6));
     n.plot("经度", "海拔（公里）", false, vec![("地面", cut, false)]);
+    n.done()
+}
+fn bodies() -> Report {
+    let mut n = Notes::new();
+    let pulls = [0.3, 0.6, 1.0, 1.7, 3.0];
+    let mut legs = vec![];
+    for g in pulls {
+        let w = fauna::World { g, temp: 292.0, air: 1.0, wet: 0.6, grass: 1.0, leaves: 1.0, shrub: 1.5, crown: (4.0 / g, 12.0 / g) };
+        let mut sum = 0.0;
+        for sd in 100..108u64 {
+            let (gene, line) = &fauna::evolve(sd, &w, &Genome::random(&mut Rng::new(sd)), 2, fauna::AGES)[Role::Herd as usize];
+            let f = gene.form(Role::Herd, 2);
+            sum += 100.0 * f.shank / f.leg;
+            n.h.f64s(&gene.0).f64s(&line.fit);
+        }
+        legs.push([g, sum / 8.0]);
+    }
+    let slope = legs.windows(2).filter(|w| w[1][1] > w[0][1]).count();
+    n.must(slope >= 3 && legs[4][1] > 1.4 * legs[0][1]);
+    n.fact("演化了", format!("40 段历史，每段 {} 代", fauna::AGES)).fact("重力 0.3 g：小腿粗细是腿长的", format!("{:.1}%", legs[0][1])).fact("重力 3 g", format!("{:.1}%", legs[4][1]));
+    n.plot("重力（g）", "腿的粗细（腿长的 %）", false, vec![("吃草的动物", legs, true)]);
+    n.done()
+}
+fn annals() -> Report {
+    let mut n = Notes::new();
+    let l = earth(7);
+    let p = folk::places(&l, None);
+    let g = Gifts { herds: 0.7, danger: 0.3, moons: 1, escape: 11.2, air: 1.0 };
+    let a = History::of(&l, p.clone(), &g, &[]);
+    let year = 2600.0;
+    let b = History::of(&l, p, &g, &[Sign { year, place: a.cradle, kind: 2 }]);
+    let k = a.places.len();
+    let differ = |from: usize, to: usize| { let mut c = 0; for t in from..to { for i in 0..k { let y = t as f64 * STEP; c += (a.folk(i, y) != b.folk(i, y) || a.ruler(i, y) != b.ruler(i, y)) as usize } } c as f64 / ((to - from) * k) as f64 };
+    let s = History::step(year);
+    n.h.bytes(&a.to_bytes()).bytes(&b.to_bytes());
+    let end = |h: &History| match h.fate { Fate::Open => "还在大地上", Fate::Stars => "去了星星", Fate::Machine => "走进了自己造的宇宙", Fate::Ash => "烧掉了自己", Fate::Dust => "没有人了" };
+    let after = differ(s, STEPS);
+    n.must(after > 0.05).fact("地方与大事", format!("{k} 处，{} 件", a.events.len())).below("征兆之前，两段历史不同的", differ(0, s), 0.0).fact("征兆之后，不同的", format!("{:.0}%", after * 100.0)).fact("原来的结局", end(&a)).fact("有了征兆的结局", end(&b));
+    let line = |h: &History| thin(&h.all.iter().enumerate().map(|(i, v)| [i as f64 * STEP, *v as f64 / 10.0]).collect::<Vec<_>>(), 300);
+    n.plot("年", "人口（万）", false, vec![("原来", line(&a), false), ("有了征兆", line(&b), false)]);
     n.done()
 }
 fn web() -> Report {

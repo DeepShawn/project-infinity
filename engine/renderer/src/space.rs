@@ -39,7 +39,7 @@ pub struct SpaceView<'a> {
     pub balls: &'a [Ball], pub suns: [Option<Sun>; 2], pub hole: Option<Hole>, pub lines: &'a [Line],
     /// Positions relative to the camera already.
     pub specks: &'a [Speck], pub speck_size: f32,
-    pub sky: f32, pub sky_turn: Quat, /** The stars of the galaxy around us, sharper than the painted sky has them. */ pub stars: Option<crate::deep::GalaxyView>, /** Chart layer of the planet whose life map is loaded. */ pub living: Option<u32>,
+    pub sky: f32, pub sky_turn: Quat, /** The stars of the galaxy around us, sharper than the painted sky has them. */ pub stars: Option<crate::deep::GalaxyView>, /** Chart layer of the planet whose life map is loaded. */ pub living: Option<u32>, /** How strongly the lands of its nations are coloured. */ pub realm: f32,
 }
 
 #[repr(C)]
@@ -157,7 +157,7 @@ impl Space {
             disc = [h.axis.x as f32, h.axis.y as f32, h.axis.z as f32, h.glow];
             lens = 13.0 / far > px * 0.8;
         }
-        let u = U { c: v.cam.gpu(size, v.fade, v.near, v.far), suns, hole, disc, more: [steps as f32, reach, v.sky, v.living.map_or(0.0, |l| l as f32 + 1.0)], sky: q4(v.sky_turn), extra: [part[0], part[1], v.speck_size, 0.0] };
+        let u = U { c: v.cam.gpu(size, v.fade, v.near, v.far), suns, hole, disc, more: [steps as f32, reach, v.sky, v.living.map_or(0.0, |l| l as f32 + 1.0)], sky: q4(v.sky_turn), extra: [part[0], part[1], v.speck_size, v.realm] };
         let off = s.uniform(&u);
         // Far to near; what lies in front of a black hole is drawn after it.
         let mut order: Vec<(f64, usize)> = v.balls.iter().enumerate().map(|(i, b)| ((b.pos - eye).len(), i)).collect();

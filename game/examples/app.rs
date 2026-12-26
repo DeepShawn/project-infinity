@@ -41,8 +41,8 @@ fn main() {
                 x.years = x.morning(home.spot.unwrap());
                 if let Some(t) = &mut x.feet { t.turn(f(3) as f64) }
                 let a = x.address();
-                println!("{}", inf_game::app::explore::code(&a));
-                assert!(app.link(&inf_game::app::explore::code(&a)));
+                println!("{}", inf_game::app::explore::code(&a, None));
+                assert!(app.link(&inf_game::app::explore::code(&a, None)));
             }
             "probe" => println!("{} {}", v[1], app.probe(v[1])),
             // Touches the largest animal in the picture.

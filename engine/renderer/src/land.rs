@@ -15,7 +15,7 @@ pub struct LandView<'a> {
     pub sun: V3, pub sun_color: [f32; 3], pub bright: f32,
     /// Scattering colour times density, height over which air thins.
     pub air: [f32; 3], pub scale: f64, pub cloud: f32, pub cloud_tint: [f32; 3], pub cloud_height: f64,
-    pub seed: f32, /** 0 none, 1 water, 2 lava. */ pub sea: u8, pub plant: [f32; 3], /** Whether the life map belongs to this planet. */ pub living: bool,
+    pub seed: f32, /** 0 none, 1 water, 2 lava. */ pub sea: u8, pub plant: [f32; 3], /** Whether the life map belongs to this planet. */ pub living: bool, /** How strongly the lands of its nations are coloured. */ pub realm: f32,
     pub sky: f32, pub sky_turn: Quat,
     /// What stands on it.
     pub wild: Option<WildView<'a>>,
@@ -97,7 +97,7 @@ impl Land {
         let u = U {
             c: v.cam.gpu(size, 1.0, near, 4.0 * v.radius), beta: c(v.air.map(|a| a * 0.27), haze), size: [v.radius as f32, v.scale as f32, (7.0 * v.scale) as f32, 11.0 * v.bright],
             sun: f(v.sun, 1.0), color: c(v.sun_color, steps as f32 * 0.7), up: f(up, h as f32), cloud: c(v.cloud_tint, v.cloud), look: [v.seed, v.sea as f32, v.cloud_height as f32, v.fade],
-            sky: [v.sky_turn.x as f32, v.sky_turn.y as f32, v.sky_turn.z as f32, v.sky_turn.w as f32], plant: c(v.plant, v.living as u8 as f32), more: [v.sky, steps as f32, 0.0, 0.0],
+            sky: [v.sky_turn.x as f32, v.sky_turn.y as f32, v.sky_turn.z as f32, v.sky_turn.w as f32], plant: c(v.plant, if v.living { 1.0 + v.realm } else { 0.0 }), more: [v.sky, steps as f32, 0.0, 0.0],
             shift: [0.0, 0.0, 0.0, w.map_or(0.0, |w| w.storm)], base: { let mut b = wrap(v.cam.eye); b[3] = (samples > 1) as u8 as f32; b }, wind: f(w.map_or(V3::X, |w| w.wind), 1.0), casts: [maps as f32, texel(0), texel(1), w.map_or(1.0, |w| w.side as f32)], herd: [w.zip(moving).map_or(0.0, |(w, c)| (2.0 * c.range / w.side as f64) as f32), 0.0, 0.0, 0.0], open: w.and_then(|w| w.open).map_or([0.0; 4], |(c, r)| f(c, r as f32)), cast: cast(v.cam.eye),
         };
         let off = s.uniform(&u);

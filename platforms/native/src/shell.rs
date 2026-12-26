@@ -157,7 +157,7 @@ impl Shell {
         let dt = self.last.map_or(1.0 / 60.0, |l| (now - l).as_secs_f32());
         self.last = Some(now);
         let Some(a) = &mut self.app else { return };
-        a.frame(dt.min(0.3));
+        a.frame(dt.min(2.0));
         self.frames += 1;
         // A few words for the log, so that one can see from outside that pictures come and how fast.
         if self.frames <= 3000 && self.frames.is_power_of_two() { log::info!("第 {} 帧，{:.1} 秒", self.frames, self.from.elapsed().as_secs_f32()) }

@@ -322,7 +322,7 @@ impl Painter {
         let cam = Camera { eye: from, axes, tan, time: clock };
         let turn = s.heaven;
         let skies = axes.map(|a| turn.rot(a));
-        (vec![Layer::Space(SpaceView { cam, fade: 1.0, near, far: d * 4e3, balls: &s.balls, suns, hole, lines: &s.lines, specks: &s.specks, speck_size: (r.scene_size().1 as f32 / if wide { 500.0 } else { 420.0 }).clamp(1.5, 4.6), sky: sky * 0.10, sky_turn: turn, living: None, stars: s.galaxy.as_ref().filter(|g| sky > 0.0 && r.deep.has_galaxy(g.seed)).map(|g| GalaxyView { key: g.seed, cam: Camera { eye: in_disc(g, HERE), axes: skies, ..cam }, fade: sky * 0.42, time: 0.0, bright: 1.0, key_light: false, stars: 1.0 }) })], look)
+        (vec![Layer::Space(SpaceView { cam, fade: 1.0, near, far: d * 4e3, balls: &s.balls, suns, hole, lines: &s.lines, specks: &s.specks, speck_size: (r.scene_size().1 as f32 / if wide { 500.0 } else { 420.0 }).clamp(1.5, 4.6), sky: sky * 0.10, sky_turn: turn, living: None, realm: 0.0, stars: s.galaxy.as_ref().filter(|g| sky > 0.0 && r.deep.has_galaxy(g.seed)).map(|g| GalaxyView { key: g.seed, cam: Camera { eye: in_disc(g, HERE), axes: skies, ..cam }, fade: sky * 0.42, time: 0.0, bright: 1.0, key_light: false, stars: 1.0 }) })], look)
     }
 }
 /// How many corners a circle of so many pixels needs to look round.

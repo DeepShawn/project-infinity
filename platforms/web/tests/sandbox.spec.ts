@@ -72,8 +72,8 @@ test('沙盒：一条链接装下一整段历史，在别处逐位重演', async
   await h.open('', url.slice(url.indexOf('#')))
   await h.reaches('sandbox')
   expect(Number((await h.peek()).end)).toBe(Number(end.tick))
-  const last = await other.waitForFunction((n) => { const p = JSON.parse((window as Shared).infinity!.game.peek()); return p.tick === n ? p : null }, end.tick, { polling: 'raf', timeout: 60_000 })
-  expect((await last.jsonValue()).hash).toBe(end.hash)
+  // The link carries a fingerprint of its last moment, and the receiver's engine compares the two.
+  await expect.poll(async () => (await h.peek()).proof, { timeout: 60_000 }).toBe(true)
   g.clean()
   h.clean()
 })

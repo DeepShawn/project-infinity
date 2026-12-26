@@ -60,6 +60,7 @@ impl Host for Local {
     fn fullscreen(&mut self) { self.wishes.borrow_mut().full ^= true }
     fn submit(&mut self, id: u64, t: Task) { self.pool.submit(id, t) }
     fn poll(&mut self) -> Option<(u64, Done)> { self.pool.poll() }
+    fn clock(&self) -> f64 { static FROM: std::sync::LazyLock<std::time::Instant> = std::sync::LazyLock::new(std::time::Instant::now); FROM.elapsed().as_secs_f64() }
 }
 pub fn png(w: u32, h: u32, rgba: &[u8]) -> Result<Vec<u8>, png::EncodingError> {
     let mut out = vec![];

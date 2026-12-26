@@ -157,3 +157,60 @@ test('动物：点一只，把整群拖回最早的祖先，再成为它、奔�
   g.clean()
 })
 })
+
+/** The first living world of another universe, seen from above, in the morning. */
+const GLOBE = '4oieVwE4ZsYWiwEzAUFERFKEAQcAAAGAgAQBBOMBALMCAQEDAAGODQtZ2O6AP-Tc86egRK8_38hywm3w7z8ABgECHUAHCQAXAQnwP5gHrabG5FwIMQARIAAQEgA'
+type Folk = { year: number; people: number; signs: number; waits: boolean; shown: boolean; open: boolean; pick: number | null; town: [number, number] | null }
+
+test.describe('文明', () => {
+test.use({ viewport: { width: 300, height: 600 } })
+test('编年：拖动一万两千年，给一座城一个征兆，历史从那里重活；离开再来，它还在 @gpu', async ({ page, browserName }, info) => {
+  test.slow()
+  test.skip(browserName !== 'chromium', '按住与拖动由 Chromium 的调试协议产生')
+  const g = await new Game(page, info).open('', `#w=${GLOBE}`)
+  await g.reaches('explore')
+  const folk = async () => (await g.peek()).folk as unknown as Folk | null
+  // A worker lets them live through twelve thousand years, and draws the map of their lands.
+  await expect.poll(async () => (await folk())?.shown, { timeout: 120_000 }).toBe(true)
+  await g.tap('annals-on')
+  await expect.poll(async () => (await folk())!.open).toBe(true)
+  const c = await g.spot('years')
+  const at = (k: number): [number, number] => [c.x + c.w * k, c.y + c.h * 0.5]
+  await g.drag(at(0.95), at(0.6), 200)
+  const late = (await folk())!
+  expect(late.year).toBeGreaterThan(5500)
+  await page.screenshot({ path: info.outputPath('late.png') })
+  await g.drag(at(0.6), at(0.4), 200)
+  const early = (await folk())!
+  expect(early.year).toBeLessThan(late.year - 1000)
+  expect(early.people).toBeLessThan(late.people)
+  // A town on the turning globe.
+  const { width, height } = page.viewportSize()!
+  await expect.poll(async () => {
+    const t = (await folk())!.town
+    if (t) await page.touchscreen.tap(t[0] * width, t[1] * height)
+    await page.waitForTimeout(400)
+    return (await folk())!.pick
+  }, { timeout: 60_000 }).not.toBe(null)
+  // The seal has to be held until it falls.
+  const seal = await g.spot('seal:2')
+  const mid: [number, number] = [seal.x + seal.w / 2, seal.y + seal.h / 2]
+  await g.drag(mid, mid, 200)
+  expect((await folk())!.signs).toBe(0)
+  await expect.poll(async () => { if ((await folk())!.signs === 0) await g.drag(mid, mid, 4000); return (await folk())!.signs }, { timeout: 60_000 }).toBe(1)
+  await expect.poll(async () => (await folk())!.waits, { timeout: 60_000 }).toBe(false)
+  await page.screenshot({ path: info.outputPath('sign.png') })
+  // Another visit finds the world as one has left it, until one takes the sign back.
+  await g.tap('annals-shut')
+  await g.tap('back')
+  await g.reaches('home')
+  await page.goto('about:blank')
+  await g.open('', `#w=${GLOBE}`)
+  await expect.poll(async () => { const f = await folk(); return f?.shown && !f.waits ? f.signs : -1 }, { timeout: 120_000 }).toBe(1)
+  await g.tap('annals-on')
+  await g.tap('sign-mark:0')
+  await g.tap('recall')
+  await expect.poll(async () => { const f = (await folk())!; return f.waits ? -1 : f.signs }, { timeout: 60_000 }).toBe(0)
+  g.clean()
+})
+})

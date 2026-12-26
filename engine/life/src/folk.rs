@@ -16,7 +16,7 @@ pub const STEPS: usize = 1200;
 pub const CRAFTS: usize = 27;
 /// What can be found out: its name, what one has to know before, how hard it is, and what the first
 /// who did it did.
-pub struct Craft { pub name: &'static str, needs: u32, hard: f64, tell: &'static str }
+pub struct Craft { pub name: &'static str, needs: u32, pub hard: f64, tell: &'static str }
 const fn craft(name: &'static str, needs: &[u8], hard: f64, tell: &'static str) -> Craft { let (mut n, mut i) = (0u32, 0); while i < needs.len() { n |= 1 << needs[i]; i += 1 } Craft { name, needs: n, hard, tell } }
 pub mod of {
     pub const FARM: u8 = 0; pub const POTS: u8 = 1; pub const HERDS: u8 = 2; pub const SCRIPT: u8 = 3; pub const BRONZE: u8 = 4; pub const WHEEL: u8 = 5; pub const SAIL: u8 = 6; pub const IRON: u8 = 7; pub const NUMBER: u8 = 8;

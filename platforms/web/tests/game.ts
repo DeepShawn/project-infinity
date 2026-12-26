@@ -18,7 +18,7 @@ export class Game {
   }
   screen(): Promise<string> { return this.page.evaluate(() => (window as Hooks).infinity!.game.screen()) }
   async peek(): Promise<Record<string, number | string | boolean>> { return JSON.parse(await this.page.evaluate(() => (window as Hooks).infinity!.game.peek())) }
-  async stats(): Promise<{ backend: string; width: number; height: number }> { return JSON.parse(await this.page.evaluate(() => (window as Hooks).infinity!.game.stats())) }
+  async stats(): Promise<{ backend: string; width: number; height: number; time: number }> { return JSON.parse(await this.page.evaluate(() => (window as Hooks).infinity!.game.stats())) }
   frames(): Promise<number> { return this.page.evaluate(() => (window as Hooks).infinity!.frames) }
   /** Where a control is, once it has come to rest: many of them glide into place. */
   async spot(name: string): Promise<{ x: number; y: number; w: number; h: number }> {
@@ -26,8 +26,10 @@ export class Game {
       const w = window as Hooks & { rest?: [string, number] }
       const s = w.infinity!.game.spot(n)
       const now = `${n} ${s ? [...s].map(Math.round).join(' ') : ''}`
-      if (s && w.rest?.[0] === now && w.infinity!.frames > w.rest[1]) return [...s]
-      if (w.rest?.[0] !== now) w.rest = [now, w.infinity!.frames]
+      // The game's own time: on a slow device many frames pass in which nothing has moved yet.
+      const time = (JSON.parse(w.infinity!.game.stats()) as { time: number }).time
+      if (s && w.rest?.[0] === now && time > w.rest[1] + 0.09) return [...s]
+      if (w.rest?.[0] !== now) w.rest = [now, time]
       return null
     }, name)
     const [x, y, w, k] = (await h.jsonValue()) as number[]

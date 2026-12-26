@@ -23,7 +23,8 @@ jobs:
       matrix:
         include:
           - { name: 数学 物理 维度 时空 律文, args: "-p inf-core -p inf-physics -p inf-dimension -p inf-spacetime -p inf-script" }
-          - { name: 宇宙 渲染 声音, args: "-p inf-universe -p inf-renderer -p inf-audio" }
+          # Everything that no other group names, so that a new crate is never forgotten.
+          - { name: 宇宙 生命 渲染 声音, args: "--workspace --exclude inf-core --exclude inf-physics --exclude inf-dimension --exclude inf-spacetime --exclude inf-script --exclude inf-game --exclude inf-native" }
           - { name: 关卡与玩法, args: "-p inf-game" }
     steps:
       - uses: actions/checkout@v5

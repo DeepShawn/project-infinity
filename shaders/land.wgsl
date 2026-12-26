@@ -53,7 +53,10 @@ struct Out { @location(0) color: vec4<f32> };
         l *= 5.1;
     }
     var life = vec4(0.0);
-    if (u.plant.w > 0.5) { life = textureSampleLevel(t_life, s_wrap, chart_uv(dir), 0.0); c = mix(c, mix(u.plant.rgb * 0.55, u.plant.rgb, speck + 0.5), sat(life.r * 0.75) * smoothstep(0.75, 0.93, dot(n, dir))); }
+    if (u.plant.w > 0.5) {
+        life = life_at(dir);
+        if (life.r > 0.004) { let f = field(i.p, dir, n, life.r, px); c = mix(c, f.rgb, f.a); }
+    }
     let m = normalize(n + bump * (1.0 - wet));
     c *= 1.0 + 0.55 * speck;
     let gloss = i.col.a;
@@ -102,8 +105,11 @@ struct Out { @location(0) color: vec4<f32> };
     if (life.g > 0.02) {
         let night = smoothstep(0.06, -0.10, mu);
         let k = noise(i.p * 0.015625).x * noise(i.p * 0.0390625).y;
-        out_ += vec3(1.0, 0.60, 0.26) * life.g * night * (smoothstep(0.30, 0.62, k + 0.2 * life.g) * 2.2 + 0.10) * (1.0 - wet);
+        // Close by, windows shine and not the ground.
+        out_ += vec3(1.0, 0.60, 0.26) * life.g * night * (smoothstep(0.30, 0.62, k + 0.2 * life.g) * 2.2 + 0.10) * (1.0 - wet) * smoothstep(6.0, 60.0, px);
+        out_ += vec3(1.0, 0.34, 0.08) * smoothstep(0.80, 0.98, life.a) * life.g * (0.4 + k) * 2.0 * (1.0 - wet);
     }
+    if (u.plant.w > 1.001) { let r = realm(dir, px / u.air.size.x); out_ = mix(out_, r.rgb * r.rgb * (0.05 + 1.25 * lum(light)), r.a * (u.plant.w - 1.0) * (1.0 - wet) * smoothstep(20.0, 160.0, px)); }
     let a = scatter(u.air, u.up.w, u.up.xyz, d, max(air_span(u.air, u.up.w, u.up.xyz, d).x, 0.0), far, j);
     var o: Out;
     o.color = vec4(out_ * a.left + a.light, 1.0) * u.look.w;

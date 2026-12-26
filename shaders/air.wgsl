@@ -76,6 +76,49 @@ fn ground(a: Air, h0: f32, up: vec3<f32>, d: vec3<f32>) -> f32 {
 fn turn(q: vec4<f32>, v: vec3<f32>) -> vec3<f32> { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 fn back_turn(q: vec4<f32>, v: vec3<f32>) -> vec3<f32> { return turn(vec4(-q.xyz, q.w), v); }
 fn chart_uv(d: vec3<f32>) -> vec2<f32> { return vec2(atan2(d.z, d.x) / TAU + 0.5, 0.5 - asin(clamp(d.y, -1.0, 1.0)) / PI); }
+
+// ---- what lives on a world, and whose land is whose ----
+// The map of the living is twice as wide as high. A square one keeps the plan of a town below it.
+fn life_part() -> f32 { let s = textureDimensions(t_life); return select(1.0, 0.5, s.x == s.y); }
+/// Fields (or plants), lamps, the nation, and unrest at direction `d`.
+fn life_at(d: vec3<f32>) -> vec4<f32> {
+    let uv = chart_uv(d);
+    let k = life_part();
+    // The last row must not take in what lies below the map.
+    let half_row = 0.5 / (f32(textureDimensions(t_life).y) * k);
+    return textureSampleLevel(t_life, s_wrap, vec2(uv.x, clamp(uv.y, half_row, 1.0 - half_row) * k), 0.0);
+}
+/// The inks maps are coloured with, one for every nation.
+fn ink(code: f32) -> vec3<f32> { let a = TAU * (code - 1.0) / 253.0; return vec3(0.50, 0.40, 0.34) + vec3(0.36, 0.25, 0.30) * cos(vec3(a, a - 2.2, a + 2.3)); }
+fn nation_at(x: i32, y: i32, wide: i32) -> f32 { return floor(textureLoad(t_life, vec2(((x % wide) + wide) % wide, clamp(y, 0, wide / 2 - 1)), 0).b * 255.0 + 0.5); }
+/// The land of a nation as old maps show it: a wash that is strongest along the border, and a line.
+/// `px` is the size of a pixel as an angle. Colour, and how much of it.
+fn realm(d: vec3<f32>, px: f32) -> vec4<f32> {
+    let wide = i32(textureDimensions(t_life).x);
+    let at = chart_uv(d) * vec2(f32(wide), f32(wide / 2)) - 0.5;
+    let b = floor(at);
+    let f = at - b;
+    let x = i32(b.x);
+    let y = i32(b.y);
+    // Whoever has most of the four nearest squares rules here. That makes smooth lines out of squares.
+    var c = vec4(nation_at(x, y, wide), nation_at(x + 1, y, wide), nation_at(x, y + 1, wide), nation_at(x + 1, y + 1, wide));
+    let w = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+    let all = vec4(dot(w, vec4<f32>(c == vec4(c.x))), dot(w, vec4<f32>(c == vec4(c.y))), dot(w, vec4<f32>(c == vec4(c.z))), dot(w, vec4<f32>(c == vec4(c.w))));
+    let best = max(max(all.x, all.y), max(all.z, all.w));
+    let code = select(select(select(c.w, c.z, all.z == best), c.y, all.y == best), c.x, all.x == best);
+    if (code < 0.5) { return vec4(0.0); }
+    var same = 0.0;
+    let long = 1.0 / max(sqrt(max(1.0 - d.y * d.y, 0.0)), 0.12);
+    for (var k = 0; k < 8; k++) {
+        let a = f32(k) * 0.7853982 + 0.3;
+        let r = select(2.2, 5.0, (k & 1) == 0);
+        same += select(0.0, 0.125, nation_at(i32(floor(at.x + 0.5 + r * long * cos(a))), i32(floor(at.y + 0.5 + r * sin(a))), wide) == code);
+    }
+    let texels = max(px * f32(wide) / TAU, 1e-4);
+    let edge = (1.0 - smoothstep(0.35 * texels, 1.15 * texels + 0.03, best - 0.5)) * sat(1.6 / texels);
+    let i = ink(code);
+    return vec4(mix(i, vec3(0.95, 0.88, 0.74), 0.45 * edge), max(0.30 + 0.45 * (1.0 - same), 0.95 * edge));
+}
 /// Cover of clouds above direction `d` of a planet, 0..1.
 fn clouds(d: vec3<f32>, seed: f32, amount: f32, time: f32, oct: i32) -> f32 {
     let q = d * 3.1 + vec3(seed * 17.0, 0.0, seed * 9.0);

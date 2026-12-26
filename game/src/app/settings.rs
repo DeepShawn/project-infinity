@@ -54,14 +54,14 @@ impl Screen for Settings {
             }
             if p.width(&info[0], 10.5 * u) > w - 24.0 * u { info.swap(0, 1) }
             p.text(0.5 * w, h - sb - 42.0 * u, 10.5 * u, &info[0], Align::Center, of(IVORY, 0.35));
-            let s = if self.sure > 0.0 { "再点一次，忘记一切进度" } else { "清除进度" };
+            let s = if self.sure > 0.0 { "再点一次，忘记走过的一切；沙盒和律文会留下" } else { "清除进度" };
             if lab && p.word(id("lab"), 0.5 * w, h - sb - 66.0 * u, 14.0 * u, 0.25, "技术实验室", of(BRASS, 0.9)) { leave = true }
             if p.word(id("wipe"), 0.5 * w, h - sb - 16.0 * u, 12.0 * u, 0.1, s, of(if self.sure > 0.0 { RED } else { IVORY }, 0.55)) { if self.sure > 0.0 { wipe = true } else { self.sure = 4.0 } }
             if p.orb(id("back"), sl + 30.0 * u, st + 30.0 * u, 18.0 * u, Icon::Back, 0.0).clicked || p.touch.struck(Key::Escape) || p.touch.back { go = Go::Pop(Reply::Left) }
         }
         if wants { cx.host.want_motion() }
         if leave { cx.host.lab() }
-        if wipe { q = super::Profile { quality: q.quality, sound: q.sound, music: q.music, sense: q.sense, ..Default::default() }; cx.host.save("visit", None); self.sure = 0.0 }
+        if wipe { q = super::Profile { quality: q.quality, sound: q.sound, music: q.music, sense: q.sense, ..Default::default() }; for k in ["visit", "explore", "annals"] { cx.host.save(k, None) } self.sure = 0.0 }
         if q != old {
             if q.quality != old.quality { cx.gov.choose(q.quality); let k = cx.gov.quality(); cx.r.set_quality(k) }
             if (q.sound, q.music) != (old.sound, old.music) { cx.sound.push(inf_audio::Cmd::Level(q.sound, q.music)) }

@@ -3,6 +3,7 @@
 //! A platform shell creates an [`App`], hands it [`Event`]s, and calls [`App::frame`] once per
 //! picture. Everything it has to provide is in [`Host`].
 
+pub mod annals;
 pub mod ask;
 pub mod atlas;
 pub mod beast;
@@ -64,6 +65,8 @@ pub trait Host {
     fn lab(&mut self) {}
     fn submit(&mut self, id: u64, t: Task);
     fn poll(&mut self) -> Option<(u64, Done)>;
+    /// Seconds since some moment, to measure how long things take.
+    fn clock(&self) -> f64 { 0.0 }
 }
 
 pub enum Reply { Left, Solved }
@@ -176,7 +179,8 @@ pub struct App {
     time: f64, size: [f32; 3], safe: [f32; 4], pub gov: Governor, task: u64, dirty: bool, kept: f32, answers: Vec<Event>, started: bool, hidden: bool,
     /// Draws into this instead of the window.
     pub out: Option<wgpu::TextureView>,
-    ask: Option<ask::Ask>,
+    ask: Option<ask::Ask>, /** The name of the photo that the next picture will be. */ film: Option<String>,
+    /** Seconds since the last picture was begun, and since the world was moved last. */ debt: f32, unseen: f32, /** How long the last three took. */ pace: [f32; 3], /** Processor seconds for one step without a picture. */ cost: f32,
 }
 impl App {
     pub fn new(gpu: Gpu, font: &[u8], host: Box<dyn Host>) -> Result<App, String> {
@@ -187,7 +191,7 @@ impl App {
         r.text.fallback = Some(Box::new(|c, px| Some(dotted(c, px))));
         let (w, h) = (r.gpu.config.width as f32, r.gpu.config.height as f32);
         let home = home::Home::new(profile.seed);
-        Ok(App { r, host, touch: Touch::default(), profile, sound: vec![], stack: vec![Box::new(home)], next: None, veil: 1.0, time: 0.0, size: [w, h, 1.0], safe: [0.0; 4], gov, task: 0, dirty: false, kept: 0.0, answers: vec![], started: false, hidden: false, out: None, ask: None })
+        Ok(App { r, host, touch: Touch::default(), profile, sound: vec![], stack: vec![Box::new(home)], next: None, veil: 1.0, time: 0.0, size: [w, h, 1.0], safe: [0.0; 4], gov, task: 0, dirty: false, kept: 0.0, answers: vec![], started: false, hidden: false, out: None, ask: None, film: None, debt: 0.0, unseen: 0.0, pace: [0.0; 3], cost: 0.0 })
     }
     /// The window changed: size in points, pixels per point, and what is covered at its edges.
     pub fn resize(&mut self, w: f32, h: f32, dpr: f32, safe: [f32; 4]) {
@@ -196,7 +200,12 @@ impl App {
         self.r.resize((w * dpr).round() as u32, (h * dpr).round() as u32);
         self.gov.reset();
     }
-    pub fn event(&mut self, e: Event) {
+    pub fn event(&mut self, e: Event) { let now = self.host.clock(); self.event_at(e, now) }
+    /// The same for systems that know when it happened.
+    pub fn event_at(&mut self, e: Event, at: f64) {
+        // Nobody shall swipe in vain because the last picture took so long.
+        self.touch.now = at;
+        if let Event::Up { id, x, y } = e { self.touch.event(&Event::Move { id, x, y }); if self.touch.unseen(id) { self.run(0.0, false); self.touch.now = at } }
         self.touch.event(&e);
         match e {
             Event::Hide => { self.hidden = true; self.each(|s, cx| s.hide(cx)); self.remember(); self.host.sound(vec![Cmd::Level(0.0, 0.0)]) }
@@ -216,7 +225,7 @@ impl App {
     pub fn link(&mut self, code: &str) -> bool {
         let Ok(s) = Save::from_code(code, &[]) else { return false };
         match s.kind {
-            Kind2::World => { if let Some(x) = sandbox::Sandbox::visit(&s, self.gov.tier) { self.open(Box::new(x)); return true } let Ok(Some(a)) = s.get::<crate::explore::path::Address>(b"ADDR") else { return false }; if !a.sane() { return false } self.open(Box::new(explore::Explore::visit(&a))); true }
+            Kind2::World => { if let Some(x) = sandbox::Sandbox::visit(&s, self.gov.tier) { self.open(Box::new(x)); return true } let Ok(Some(a)) = s.get::<crate::explore::path::Address>(b"ADDR") else { return false }; if !a.sane() { return false } self.open(Box::new(explore::Explore::visit(&a, s.get(b"FOLK").ok().flatten()))); true }
             Kind2::Chamber => { let Ok(Some(l)) = s.get::<crate::level::Level>(b"LEVL") else { return false }; if l.fault().is_some() { return false } self.open(Box::new(play::Play::new(l, play::Origin::Other("有人把这个房间送给了你".into())))); true }
             _ => false,
         }
@@ -247,12 +256,33 @@ impl App {
     /// One picture. `dt` is the time since the last one, in seconds.
     pub fn frame(&mut self, dt: f32) {
         if self.hidden { return }
+        // While the device still works at the last pictures, time goes on without a new one.
+        // But the world goes on, and fingers are heard.
+        self.debt += dt;
+        self.unseen += dt;
+        if self.r.gpu.behind() && self.debt < 3.0 { if self.unseen > 0.03 { let dt = std::mem::take(&mut self.unseen); self.step(dt.min(0.1)) } return }
+        let dt = std::mem::take(&mut self.debt);
         if self.gov.frame(dt) { let q = self.gov.quality(); self.r.set_quality(q) }
-        self.run(dt.clamp(0.0, 0.1), true);
+        // Where a picture takes half a second, nobody shall live in slow motion: what was not seen
+        // happens all the same, as long as the processor has time for it. One hiccup is forgiven.
+        let past = std::mem::take(&mut self.unseen);
+        self.pace = [self.pace[1], self.pace[2], past];
+        let mut owed = self.pace.into_iter().fold(0.7, f32::min) - 0.1;
+        while owed > 0.02 && self.cost < 0.04 { self.step(owed.min(0.1)); owed -= 0.1 }
+        self.cost *= 0.98;
+        self.run(past.clamp(0.0, 0.1), true);
         self.kept += dt;
         self.profile.played += dt as f64;
         if self.kept > if self.dirty { 1.0 } else { 45.0 } { self.kept = 0.0; self.remember() }
     }
+    /// Lives on for a moment that nobody sees, and notes what that costs.
+    fn step(&mut self, dt: f32) {
+        let t = self.host.clock();
+        self.run(dt, false);
+        self.cost += ((self.host.clock() - t) as f32 - self.cost) * 0.3;
+    }
+    /// Seconds the game has lived.
+    pub fn time(&self) -> f64 { self.time }
     /// Draws the present moment once more, into a picture of its own.
     pub fn picture(&mut self) -> wgpu::Texture {
         let t = self.r.gpu.canvas();
@@ -264,6 +294,7 @@ impl App {
     fn run(&mut self, dt: f32, draw: bool) {
         if !self.started { self.started = true; self.volume() }
         self.time += dt as f64;
+        self.touch.now = self.host.clock();
         self.touch.begin(dt);
         // Between screens the picture goes dark for a moment.
         let to = if self.next.is_some() { 1.0 } else { 0.0 };
@@ -290,15 +321,15 @@ impl App {
         let mut done = vec![];
         for _ in 0..4 { let Some(d) = self.host.poll() else { break }; done.push(d) }
         let busy = self.next.is_some();
-        let ask = self.ask.take();
+        let (ask, film) = (self.ask.take(), self.film.take());
         let mut cx = self.cx(dt, draw);
-        cx.ask = ask;
+        (cx.ask, cx.film) = (ask, film);
         for (id, mut d) in done { for s in stack.iter_mut().rev() { if s.done(&mut cx, id, &mut d) { break } } }
         let s = stack.last_mut().expect("there is always a screen");
         for e in &answers { s.event(&mut cx, e) }
         let go = s.frame(&mut cx);
         if !cx.shown { cx.show(&[], Look::default(), false) }
-        self.ask = cx.ask.take();
+        (self.ask, self.film) = (cx.ask.take(), cx.film.take());
         self.stack = stack;
         if let Some(a) = &mut self.ask {
             if std::mem::take(&mut a.wants_paste) && let Some(t) = self.host.paste() { a.write(&t) }

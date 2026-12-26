@@ -46,7 +46,7 @@ pub const fn nth(h: u64, i: usize) -> u64 { (h ^ (i as u64 + 1)).wrapping_mul(0x
 
 #[derive(Clone, Copy, Debug)]
 pub struct Pointer {
-    pub id: i64, pub owner: u64, pub start: [f32; 2], pub pos: [f32; 2], pub old: [f32; 2], pub age: f32,
+    pub id: i64, pub owner: u64, pub start: [f32; 2], pub pos: [f32; 2], pub old: [f32; 2], pub age: f32, /** When it came down, on the host's clock. */ born: f64,
     pub mouse: bool, pub button: u8,
     /// Came down since the last frame; has left; was taken away by the system.
     pub fresh: bool, pub up: bool, pub lost: bool,
@@ -73,6 +73,8 @@ pub struct Touch {
     ease: HashMap<u64, (f32, f32)>,
     /// Seconds since anything was touched.
     pub idle: f32,
+    /// The host's clock at the last event or frame; 0 where there is none, and frames are counted instead.
+    pub now: f64,
 }
 impl Touch {
     pub fn event(&mut self, e: &Event) {
@@ -80,7 +82,7 @@ impl Touch {
             Event::Down { id, x, y, mouse, button } => {
                 self.list.retain(|p| p.id != id);
                 let owner = self.last.iter().rev().find(|a| x >= a.x && x < a.x + a.w && y >= a.y && y < a.y + a.h).map_or(WORLD, |a| a.id);
-                self.list.push(Pointer { id, owner, start: [x, y], pos: [x, y], old: [x, y], age: 0.0, mouse, button, fresh: true, up: false, lost: false, moved: false });
+                self.list.push(Pointer { id, owner, start: [x, y], pos: [x, y], old: [x, y], age: 0.0, born: self.now, mouse, button, fresh: true, up: false, lost: false, moved: false });
                 if mouse { self.mouse = Some([x, y]) }
                 self.idle = 0.0;
             }
@@ -89,7 +91,7 @@ impl Touch {
                 else if id < 0 { self.mouse = Some([x, y]) }
                 if self.list.iter().any(|p| p.id == id && p.mouse) { self.mouse = Some([x, y]) }
             }
-            Event::Up { id, x, y } => if let Some(p) = self.list.iter_mut().find(|p| p.id == id) { p.pos = [x, y]; p.up = true },
+            Event::Up { id, x, y } => { let now = self.now; if let Some(p) = self.list.iter_mut().find(|p| p.id == id) { p.pos = [x, y]; p.up = true; if now > 0.0 { p.age = (now - p.born) as f32 } } }
             Event::Cancel { id } => if let Some(p) = self.list.iter_mut().find(|p| p.id == id) { p.up = true; p.lost = true },
             Event::Wheel { by, pinch, .. } => { if pinch { self.pinch -= by[1] * 0.01 } else { self.wheel[0] += by[0]; self.wheel[1] += by[1] } self.idle = 0.0 }
             Event::Key { key, down } => { self.idle = 0.0; if down { self.typed.extend(key.sign()); if self.keys.insert(key) { self.struck.push(key) } } else { self.keys.remove(&key); } }
@@ -101,7 +103,11 @@ impl Touch {
             Event::Text(_) | Event::File { .. } | Event::Show => {}
         }
     }
-    pub fn begin(&mut self, dt: f32) { self.idle += dt; for p in &mut self.list { p.age += dt } }
+    /// Fingers grow older by the clock and not by frames: where a picture takes half a second, a
+    /// tap is still a tap.
+    pub fn begin(&mut self, dt: f32) { self.idle += dt; for p in self.list.iter_mut().filter(|p| !p.up) { if self.now > 0.0 { p.age = (self.now - p.born) as f32 } else { p.age += dt } } }
+    /// Whether a finger has gone a way that no frame has seen yet.
+    pub fn unseen(&self, id: i64) -> bool { self.list.iter().any(|p| p.id == id && !p.up && if p.fresh { p.moved } else { p.pos != p.old }) }
     /// Forgets what has been dealt with.
     pub fn end(&mut self) {
         self.list.retain(|p| !p.up);
@@ -173,6 +179,36 @@ mod tests {
         assert!(t.on(7).unwrap().tapped() && !t.on(8).unwrap().tapped());
         t.end();
         assert_eq!(t.list.len(), 1);
+    }
+    #[test] fn slow_pictures_do_not_turn_a_tap_into_a_press() {
+        let mut t = Touch { now: 10.0, ..Touch::default() };
+        let end = |t: &mut Touch| { t.area(7, 0.0, 0.0, 50.0, 50.0); t.end() };
+        end(&mut t);
+        down(&mut t, 1, 10.0, 10.0);
+        // One picture that takes a second, and the finger was gone after a tenth of it.
+        t.now = 10.02;
+        t.begin(0.6);
+        end(&mut t);
+        t.now = 10.1;
+        t.event(&Event::Up { id: 1, x: 10.0, y: 10.0 });
+        t.now = 11.0;
+        t.begin(0.6);
+        assert!(t.clicked(7) && t.list[0].tapped());
+        end(&mut t);
+        // Whoever really holds on is not tapping.
+        down(&mut t, 2, 10.0, 10.0);
+        t.now = 11.9;
+        t.event(&Event::Up { id: 2, x: 10.0, y: 10.0 });
+        assert!(t.clicked(7) && t.list.iter().all(|p| !p.tapped()));
+        end(&mut t);
+        // A swipe that is over before anybody has looked.
+        down(&mut t, 3, 10.0, 10.0);
+        t.event(&Event::Move { id: 3, x: 40.0, y: 10.0 });
+        assert!(t.unseen(3));
+        end(&mut t);
+        assert!(!t.unseen(3));
+        t.event(&Event::Move { id: 3, x: 44.0, y: 10.0 });
+        assert!(t.unseen(3));
     }
     #[test] fn two_fingers_spread_and_twist() {
         let mut t = Touch::default();

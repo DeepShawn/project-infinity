@@ -62,7 +62,7 @@ fn main() {
                 _ => { let s = (sun.pos - me.pos).norm(); let d = (s + s.cross(V3::Y).norm() * 1.1 + V3::Y * 0.3).norm(); camera(me.pos + d * (me.radius * 4.2), me.pos, V3::Y, tan) }
             };
             if view == "planet" || view == "ground" || view == "orbit" { lines.clear() }
-            let sv = SpaceView { cam, fade: 1.0, near: 1e-6, far: 100.0, balls: &balls, suns: [Some(sun), None], hole, lines: &lines, specks: &[], speck_size: 1.0, sky: 1.0, sky_turn: Quat::ID, living: None, stars: None };
+            let sv = SpaceView { cam, fade: 1.0, near: 1e-6, far: 100.0, balls: &balls, suns: [Some(sun), None], hole, lines: &lines, specks: &[], speck_size: 1.0, sky: 1.0, sky_turn: Quat::ID, living: None, realm: 0.0, stars: None };
             if view == "ground" || view == "orbit" {
                 let spot = land.spot(3);
                 let alt = if view == "orbit" { 9.0e5 } else { 60.0 };
@@ -88,7 +88,7 @@ fn main() {
                 look.exposure = 1.0;
                 let blue = land.air.blue.map(|v| v * land.air.dense as f32);
                 println!("{:?} {:?}", land.climate, land.air);
-                let lv = LandView { planet: 1, cam, radius: land.radius, tiles: &tiles, fade: 1.0, sun, sun_color: [1.0, 0.95, 0.88], bright: 1.0, air: blue, scale: land.air.scale, cloud: land.air.cloud, cloud_tint: [0.95, 0.96, 1.0], cloud_height: 4200.0, seed: me.seed, sea: land.has_sea() as u8 + (land.climate == Climate::Lava) as u8, plant: land.plant.map(|v| v as f32), living: false, sky: 1.0, sky_turn: Quat::ID, wild: None };
+                let lv = LandView { planet: 1, cam, radius: land.radius, tiles: &tiles, fade: 1.0, sun, sun_color: [1.0, 0.95, 0.88], bright: 1.0, air: blue, scale: land.air.scale, cloud: land.air.cloud, cloud_tint: [0.95, 0.96, 1.0], cloud_height: 4200.0, seed: me.seed, sea: land.has_sea() as u8 + (land.climate == Climate::Lava) as u8, plant: land.plant.map(|v| v as f32), living: false, realm: 0.0, sky: 1.0, sky_turn: Quat::ID, wild: None };
                 shoot(&mut r, &[Layer::Land(lv)], look);
             } else { shoot(&mut r, &[Layer::Space(sv)], look) }
         }

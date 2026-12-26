@@ -102,7 +102,9 @@ function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, grap
     e.preventDefault()
     if (kind === 0) { voice.wake(); view.setPointerCapture?.(e.pointerId); view.focus({ preventScroll: true }) }
     if (kind === 2) voice.wake()
-    safely(() => game.pointer(kind, e.pointerId, e.clientX, e.clientY, e.pointerType === 'mouse', Math.max(0, e.button)))
+    // When the finger was there, and not when the page had time to notice. Some clocks are strange.
+    const now = performance.now()
+    safely(() => game.pointer(kind, e.pointerId, e.clientX, e.clientY, e.pointerType === 'mouse', Math.max(0, e.button), Math.abs(e.timeStamp - now) < 5000 ? e.timeStamp : now))
   }
   view.addEventListener('pointerdown', pointer(0))
   view.addEventListener('pointermove', pointer(1))

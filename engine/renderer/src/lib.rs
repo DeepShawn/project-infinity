@@ -169,6 +169,6 @@ impl Renderer {
             p.set_viewport(0.0, 0.0, w, h, 0.0, 1.0);
             self.ui_pass.draw(g, s, &self.text.view, &self.targets.shot, self.epoch, &mut p);
         }
-        g.queue.submit([e.finish()]);
+        g.hand_over(e.finish());
     }
 }

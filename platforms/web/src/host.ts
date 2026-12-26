@@ -115,6 +115,7 @@ export class Page {
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined)
     else void e.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => undefined)
   }
+  clock(): number { return performance.now() / 1000 }
   submit(id: number, task: Uint8Array): boolean {
     if (!this.worker || !this.ready) return false
     this.worker.postMessage({ id, task }, [task.buffer])

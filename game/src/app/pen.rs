@@ -41,7 +41,15 @@ impl Pen<'_> {
     /// Bright words on a soft shadow, readable on any picture.
     pub fn caption(&mut self, x: f32, y: f32, px: f32, max: f32, s: &str, alpha: f32) -> f32 {
         if alpha <= 0.003 { return 0.0 }
-        // The narrowest column with as few lines: no word is left alone at the end.
+        // Two lines part where the sentence breathes. Otherwise the narrowest column with as few
+        // lines: no word is left alone at the end.
+        let mut s = std::borrow::Cow::Borrowed(s);
+        if self.lines(&s, px, max) == 2 && !s.contains('\n') {
+            let wide = |i: usize| self.width(&s[..i], px).max(self.width(&s[i..], px));
+            let best = s.char_indices().filter(|(_, c)| "，。；：、！？".contains(*c)).map(|(i, c)| i + c.len_utf8()).filter(|i| *i < s.len()).map(|i| (wide(i), i)).min_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((w, i)) = best && w <= max { s = format!("{}\n{}", &s[..i], &s[i..]).into() }
+        }
+        let s = s.as_ref();
         let k = self.lines(s, px, max);
         let mut max = max;
         while k > 1 && max > px * 6.0 && self.lines(s, px, max - px) == k { max -= px }

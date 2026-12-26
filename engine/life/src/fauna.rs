@@ -193,7 +193,8 @@ pub const AGES: usize = 44;
 
 /// Lets the five ways of life change together. `pairs` is common to all of them: a body plan is
 /// older than anything one does with it. `taste` is what each kind finds beautiful in its mates.
-fn evolve(sd: u64, w: &World, first: &Genome, pairs: usize, ages: usize) -> [(Genome, Lineage); ROLES.len()] {
+/// Lets one kind for every way of life evolve together from the same first ancestor.
+pub fn evolve(sd: u64, w: &World, first: &Genome, pairs: usize, ages: usize) -> [(Genome, Lineage); ROLES.len()] {
     let mut r = Rng::new(sd ^ 0xfa0a);
     let mut folk: [Vec<Genome>; ROLES.len()] = ROLES.map(|k| { let mut q = Rng::new(seed(sd, k as u64)); (0..FOLK).map(|i| first.mutate(&mut q, if i == 0 { 0.10 } else { 0.24 })).collect() });
     let taste: [[f64; 6]; ROLES.len()] = ROLES.map(|_| core::array::from_fn(|_| 0.42 * r.range(-1.0, 1.0)));

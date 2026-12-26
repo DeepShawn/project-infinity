@@ -19,6 +19,33 @@ struct U {
 };
 @group(0) @binding(0) var<uniform> u: U;
 
+/// Fields of whoever works the ground at `p` (metres, repeated every 8192): the colour of what
+/// grows, and how much of the ground it covers. `share` is how much of the land around is worked.
+/// Every field is where one cube of a grid meets the ground; on slopes that makes terraces.
+fn field(p: vec3<f32>, dir: vec3<f32>, n: vec3<f32>, share: f32, px: f32) -> vec4<f32> {
+    let some = noise(dir * (u.air.size.x / 26000.0)).x * 0.65 + noise(dir * (u.air.size.x / 7000.0)).y * 0.35;
+    // Nobody ploughs a cliff.
+    let on = smoothstep(0.0, 0.05, share * 0.62 + 0.18 - some) * smoothstep(0.80, 0.93, dot(n, dir)) * smoothstep(0.0, 0.04, share);
+    if (on <= 0.0) { return vec4(0.0); }
+    let s = p / 256.0;
+    let cell = vec3<i32>(floor(s));
+    let h = hash3(vec3<u32>(((cell % 32) + 32) % 32) + vec3(71u, 13u, 29u));
+    let near = smoothstep(260.0, 60.0, px);
+    let ripe = mix(u.plant.rgb, vec3(0.60, 0.44, 0.16), 0.78);
+    let young = u.plant.rgb * vec3(1.05, 1.10, 0.85) + vec3(0.02, 0.02, 0.0);
+    let soil = vec3(0.24, 0.155, 0.095);
+    var c = select(select(soil, young, h.x < 0.72), ripe, h.x < 0.40) * (0.78 + 0.44 * h.y);
+    c = mix(mix(ripe, young, 0.45) * 0.9, c, near);
+    // Rows. Whole numbers keep the repeat of 8192 m intact.
+    var ways = array<vec3<f32>, 4>(vec3(1.0, 0.0, 2.0), vec3(2.0, 1.0, 0.0), vec3(0.0, 2.0, 1.0), vec3(1.0, -2.0, 1.0));
+    let row = sin(dot(p, ways[i32(h.z * 3.99)]) * TAU / 4.0);
+    c *= 1.0 + 0.20 * row * smoothstep(1.4, 0.35, px);
+    // Paths between them.
+    let e = (0.5 - abs(fract(s) - 0.5)) * 256.0 / sqrt(max(1.0 - n * n, vec3(0.03)));
+    let rim = min(e.x, min(e.y, e.z));
+    c = mix(c, vec3(0.30, 0.235, 0.16), 0.75 * near * (1.0 - smoothstep(1.4, 2.6 + px, rim)) * sat(3.0 / max(px, 0.5)));
+    return vec4(c, on * 0.92);
+}
 fn daylight(c: f32) -> vec3<f32> {
     // Light of the open sky: bluish by day, faint and warm at dusk.
     let k = smoothstep(-0.22, 0.35, c);

@@ -6,7 +6,7 @@ struct U {
     disc: vec4<f32>,           // axis of its disc; w: brightness
     more: vec4<f32>,           // steps for bending light, reach of the bending, brightness of the sky, chart of the living planet + 1
     sky: vec4<f32>,            // orientation of the sky
-    extra: vec4<f32>,          // used part of the scene copy, size of dust in pixels
+    extra: vec4<f32>,          // used part of the scene copy, size of dust in pixels, how strongly nations are coloured
 };
 @group(0) @binding(0) var<uniform> u: U;
 
@@ -85,6 +85,7 @@ struct Out { @location(0) color: vec4<f32> };
     a.color = vec4(u.suns[1].rgb, 7.0);
     var c = vec3(0.0);
     var alpha = cover;
+    var clear = 1.0;
     let id = i.look.x;
     if (cover > 0.0) {
         let h = hit_sphere(o, d, 1.0);
@@ -127,10 +128,20 @@ struct Out { @location(0) color: vec4<f32> };
             base = i.tint.rgb * (0.7 + 0.6 * fbm(q * 5.0 + sd * 20.0, 4));
             nn = normalize(n + (noise(q * 17.0 + sd * 9.0).xyz - 0.5) * 0.5);
         }
+        // Fields, where somebody works the ground.
+        let peopled = id < 0.5 && u.more.w > 0.5 && i.look.y == u.more.w - 1.0;
+        var life = vec4(0.0);
+        if (peopled) {
+            life = life_at(q);
+            let g = noise(q * 230.0 + sd * 7.0);
+            base = mix(base, base * vec3(1.25, 1.12, 0.62) + vec3(0.050, 0.036, 0.004), sat(life.r * (0.45 + 0.9 * g.y)) * 0.75 * (1.0 - wet));
+        }
         // Clouds and the shade they cast.
         var cl = 0.0;
         if (i.air.w > 0.02 && id < 0.5) {
             cl = clouds(q, sd, i.air.w, u.c.back.w, 5);
+            // Whoever studies a map does not want them in the way.
+            if (peopled) { cl *= 1.0 - 0.80 * u.extra.w; }
             let sh = clouds(normalize(q + back_turn(i.axis, to_sun) * 0.012), sd, i.air.w, u.c.back.w, 3);
             base *= 1.0 - 0.5 * sh * (1.0 - cl);
         }
@@ -161,11 +172,15 @@ struct Out { @location(0) color: vec4<f32> };
             c = c * (1.0 - 0.7 * sat(k)) + blackbody(1300.0 + 2600.0 * hot) * k * (0.5 + 2.2 * hot) * (0.6 + 0.8 * g.z);
         }
         // Lamps of cities on the night side.
-        if (i.look.x < 0.5 && u.more.w > 0.5 && i.look.y == u.more.w - 1.0) {
-            let f = textureSampleLevel(t_life, s_wrap, chart_uv(q), 0.0);
+        if (peopled) {
             let s = noise(q * 420.0).x * noise(q * 170.0).y;
-            c += vec3(1.0, 0.62, 0.28) * f.g * smoothstep(0.12, 0.5, s + 0.35 * f.g) * smoothstep(0.05, -0.12, mu) * (1.0 - 0.7 * cl) * 2.4;
+            c += vec3(1.0, 0.62, 0.28) * life.g * smoothstep(0.12, 0.5, s + 0.35 * life.g) * smoothstep(0.05, -0.12, mu) * (1.0 - 0.7 * cl) * 2.4;
+            // Cities that burn can be seen by day.
+            c += vec3(1.0, 0.34, 0.08) * smoothstep(0.80, 0.98, life.a) * life.g * (0.4 + 1.6 * s) * 2.6;
+            if (u.extra.w > 0.0) { let r = realm(q, max(px, 1e-5) / max(-dot(n, d), 0.2)); c = mix(c, r.rgb * r.rgb * (0.05 + 1.25 * lum(light)), r.a * u.extra.w * (1.0 - wet)); }
         }
+        // Nor does the haze help whoever reads it.
+        if (peopled) { clear = 1.0 - 0.62 * u.extra.w * smoothstep(0.15, 0.7, -dot(n, d)); }
     }
     if (i.air.b > 0.0 && id < 1.5) {
         var s = air_span(a, h0, zen, d);
@@ -173,7 +188,7 @@ struct Out { @location(0) color: vec4<f32> };
         if (s.x < s.y) {
             if (g > 0.0) { s.y = min(s.y, g); }
             let k = scatter(a, h0, zen, d, s.x, s.y, ign(i.pos.xy));
-            c = c * k.left * cover + k.light;
+            c = c * mix(vec3(1.0), k.left, clear) * cover + k.light * clear;
             alpha = max(alpha, sat(1.0 - lum(k.left)));
         } else { c *= cover; }
     } else { c *= cover; }

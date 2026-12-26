@@ -3,8 +3,8 @@
 //! The ruler at the right edge is the main instrument. It shows where one is between the largest
 //! and the smallest, and a thumb resting on it travels. Everything in the picture can be touched.
 
-use super::{Cx, Go, Reply, Screen, beast::Pet, ride::Will, pen::*, play::{Origin, Play}, touch::*, work::Done};
-use crate::explore::{path::*, quest::{self, Core, LAWS}, sight::{self, Sight}, view::Canvas, *};
+use super::{Cx, Go, Reply, Screen, annals::Dial, beast::Pet, ride::Will, pen::*, play::{Origin, Play}, touch::*, work::Done};
+use crate::explore::{folk::Era, path::*, quest::{self, Core, LAWS}, sight::{self, Sight}, view::Canvas, *};
 use inf_audio::{Cmd, Kind, Nature, Tone};
 use inf_core::{Codec, V3, hash, m, poem, save::{Kind as Kept, Save}};
 use inf_life::herd::Mood;
@@ -21,10 +21,11 @@ pub struct Explore {
     pub(super) way: Option<Core>,
     /// How far the ruler is pulled, and turning that goes on after the finger has left.
     pull: f32, spin: [f64; 2], stick: Option<(i64, [f32; 2])>,
-    stage: Stage, since: f32, open: f32, heard: bool, /** What is being told: words, seconds, and the stage they belong to. */ pub(super) said: Vec<(String, f32, Option<Stage>)>, ping: Option<([f32; 2], f32)>, /** Where the golden stone and its name are. */ gem: [f32; 2],
+    pub(super) stage: Stage, since: f32, open: f32, heard: bool, /** What is being told: words, seconds, and the stage they belong to. */ pub(super) said: Vec<(String, f32, Option<Stage>)>, ping: Option<([f32; 2], f32)>, /** Where the golden stone and its name are. */ gem: [f32; 2],
     sheet: Sheet, page: usize, clock: bool, photo: bool, flash: f32,
     /// Seconds since the atom swallowed a photon.
     photon: Option<f32>, undone: bool, sing: f32, kept: f32, rules: Rules, loops: u32,
+    pub(super) dial: Dial, /** The part of the picture the length on the ruler covers. */ pub(super) ruled: [f32; 4], /** The chronicle of worlds that came with a link, and whether one's own has been read. */ guest: Option<Era>, read: bool,
 }
 /// Lengths with names, as powers of ten of metres.
 const UNITS: [(f64, &str); 12] = [(23.976, "亿光年"), (19.976, "万光年"), (15.976, "光年"), (11.175, "天文单位"), (7.0, "万千米"), (3.0, "千米"), (0.0, "米"), (-3.0, "毫米"), (-6.0, "微米"), (-9.0, "纳米"), (-12.0, "皮米"), (-15.0, "飞米")];
@@ -34,23 +35,41 @@ const WORDS: [&str; 9] = [
 ];
 
 /// Where someone stood, as a code to send.
-pub fn code(a: &Address) -> String { let mut s = Save::new(Kept::World); s.put(b"ADDR", a); s.to_code() }
+pub fn code(a: &Address, era: Option<&Era>) -> String { let mut s = Save::new(Kept::World); s.put(b"ADDR", a); if let Some(e) = era { s.put(b"FOLK", e) } s.to_code() }
 
 impl Explore {
     fn of(x: Explorer) -> Explore {
         let cores = quest::cores(x.home, x.own);
         let rules = x.own.unwrap_or(Rules::home());
         let stage = x.stage();
-        Explore { cores, rules, stage, loops: x.loops, x, c: Canvas::new(), tan: [0.3, 0.62], way: None, pull: 0.0, spin: [0.0; 2], stick: None, since: 0.0, open: 0.0, heard: false, said: vec![], ping: None, gem: [-1e3; 2], sheet: Sheet::None, page: 0, clock: false, photo: false, flash: 0.0, photon: None, undone: false, will: Will::default(), sing: 0.0, kept: 0.0, pet: None, around: Nature::default(), ears: 0.0 }
+        Explore { cores, rules, stage, dial: Dial::default(), ruled: [0.0; 4], guest: None, read: false, loops: x.loops, x, c: Canvas::new(), tan: [0.3, 0.62], way: None, pull: 0.0, spin: [0.0; 2], stick: None, since: 0.0, open: 0.0, heard: false, said: vec![], ping: None, gem: [-1e3; 2], sheet: Sheet::None, page: 0, clock: false, photo: false, flash: 0.0, photon: None, undone: false, will: Will::default(), sing: 0.0, kept: 0.0, pet: None, around: Nature::default(), ears: 0.0 }
     }
     /// Goes on where one was last, or starts outside the universe that belongs to the player.
     pub fn new(seed: u64, last: Option<Vec<u8>>) -> Explore {
         match last.and_then(|b| Address::from_bytes(&b).ok()) { Some(a) if a.sane() => Explore::of(Explorer::at(&a)), _ => Explore::of(Explorer::new(seed, None)) }
     }
-    pub fn visit(a: &Address) -> Explore { let mut e = Explore::of(Explorer::at(a)); e.say("有人在这里停留过。"); e }
+    pub fn visit(a: &Address, era: Option<Era>) -> Explore {
+        let mut e = Explore::of(Explorer::at(a));
+        e.say(if era.as_ref().is_some_and(|e| !e.signs.is_empty()) { "有人在这里停留过，还动过他们的历史。" } else { "有人在这里停留过。" });
+        e.guest = era.filter(Era::sane);
+        e
+    }
     pub(super) fn say(&mut self, s: &str) { if self.said.iter().all(|t| t.0 != s) { self.said.push((s.into(), 0.0, None)) } }
     fn small(&self) -> f64 { self.tan[0].min(self.tan[1]) }
-    fn keep(&mut self, cx: &mut Cx) { cx.host.save("explore", Some(&self.x.address().to_bytes())); self.kept = 0.0 }
+    fn keep(&mut self, cx: &mut Cx) {
+        cx.host.save("explore", Some(&self.x.address().to_bytes()));
+        if std::mem::take(&mut self.c.folk.changed) { let mut s = Save::new(Kept::Profile); s.put(b"FOLK", &self.c.folk.eras); cx.host.save("annals", Some(&s.encode())) }
+        self.kept = 0.0
+    }
+    /// What the player has done to the worlds so far, and what came with a link.
+    fn recall(&mut self, cx: &mut Cx) {
+        if std::mem::replace(&mut self.read, true) { return }
+        let old: Vec<Era> = cx.host.load("annals").and_then(|b| Save::decode(&b, &[]).ok()?.get(b"FOLK").ok()?).unwrap_or_default();
+        self.c.folk.eras = old.into_iter().filter(Era::sane).collect();
+        if let Some(g) = self.guest.take() { self.c.folk.eras.retain(|e| e.world != g.world); self.c.folk.eras.push(g) }
+    }
+    /// This place as a code, with what has been done to its people.
+    fn here(&self) -> String { let f = &self.c.folk; let w = self.x.here.land.as_ref().map_or(0, |l| l.seed); code(&self.x.address(), f.eras.iter().find(|e| e.world == w && (e.year >= 0.0 || !e.signs.is_empty()))) }
 
     // ---- hands ---------------------------------------------------------------------------------------
     fn hands(&mut self, cx: &mut Cx, tap: &mut Option<([f64; 2], [f32; 2])>) -> Steer {
@@ -107,6 +126,7 @@ impl Explore {
     }
     /// A finger has touched the picture.
     fn point(&mut self, cx: &mut Cx, at: [f64; 2], px: [f32; 2]) {
+        if self.choose_place(at) { cx.play(Kind::Choose, 0.7, 1.1); self.ping = Some((px, 0.0)); return }
         let tan = self.small();
         let slack = 30.0 * cx.u as f64 * 2.0 * self.tan[1] / cx.h as f64;
         let lg = self.x.lg;
@@ -218,6 +238,7 @@ impl Explore {
         p.ui.ring(x - 1.0 * u, y, 8.0 * u, 1.6, of(BRASS, 0.95));
         p.ui.disc(x - 1.0 * u, y, 2.4 * u, of(IVORY, 0.95));
         let s = length(self.x.d());
+        self.ruled = [x - 34.0 * u - p.width(&s, 12.5 * u), mid - 13.0 * u, w, mid + 13.0 * u];
         p.ui.shade(x - 30.0 * u - p.width(&s, 12.5 * u), mid - 10.0 * u, p.width(&s, 12.5 * u) + 14.0 * u, 20.0 * u, 8.0 * u, 9.0 * u, of(INK, 0.4));
         p.text(x - 18.0 * u, mid + 4.5 * u, 12.5 * u, &s, Align::Right, of(IVORY, 0.95));
     }
@@ -281,7 +302,7 @@ impl Explore {
     }
     fn names(&self, p: &mut Pen) {
         // Names beside the bodies of a system.
-        let Some(s) = self.x.here.system.as_ref().filter(|_| matches!(self.stage, Stage::System | Stage::Planet)) else { return };
+        let Some(s) = self.x.here.system.as_ref().filter(|_| matches!(self.stage, Stage::System | Stage::Planet) && !self.dial.open) else { return };
         let (w, h, u) = (p.w, p.h, p.u);
         let mut taken: Vec<[f32; 2]> = vec![self.gem, [self.gem[0] + 40.0 * u, self.gem[1]]];
         let focus = self.x.here.path.body;
@@ -409,17 +430,17 @@ impl Explore {
         let time = p.time;
         if note {
             let name = self.about().0;
-            let c = code(&self.x.address());
+            let c = self.here();
             if marks.iter().all(|m| m.code != c) { cx.profile.marks.insert(0, super::profile::Mark { name: format!("{name} · {}", length(self.x.d())), code: c }); cx.profile.marks.truncate(200); cx.keep() }
             cx.play(Kind::Bell, 0.8, 1.2);
         }
         if table && let Some(q) = &self.x.here.system { let (seed, rules, tier) = (q.seed, self.x.here.rules, cx.gov.tier); self.sheet = Sheet::None; self.keep(cx); go = Go::Push(Box::new(super::sandbox::Sandbox::found(seed, rules, tier))) }
-        if share { let t = self.about().0; let l = cx.host.link(&code(&self.x.address())); let ok = cx.host.share(&format!("掌中无限 · {t}"), &l); self.sheet = Sheet::None; self.say(if ok { "地址已经交到你手上，谁拿着它都能站到这里。" } else { "这台设备不让我把地址交出去。" }) }
+        if share { let t = self.about().0; let l = cx.host.link(&self.here()); let ok = cx.host.share(&format!("掌中无限 · {t}"), &l); self.sheet = Sheet::None; self.say(if ok { "地址已经交到你手上，谁拿着它都能站到这里。" } else { "这台设备不让我把地址交出去。" }) }
         if let Some(i) = forget { cx.profile.marks.remove(i); cx.keep() }
-        if let Some(a) = open.and_then(|i| read(&marks[i].code)) {
+        if let Some((a, era)) = open.and_then(|i| read(&marks[i].code)) {
             self.sheet = Sheet::None;
             // Within the same universe one flies there, anywhere else is a jump.
-            if a.seed == self.x.home && a.rules == self.x.own && a.path.ring == self.x.ring() && a.path.knot.is_some() { let t = self.small(); self.x.travel(a.path.clone(), Some(a.lg), t); self.way = None } else { go = Go::Swap(Box::new(Explore::visit(&a))) }
+            if a.seed == self.x.home && a.rules == self.x.own && a.path.ring == self.x.ring() && a.path.knot.is_some() { let t = self.small(); self.x.travel(a.path.clone(), Some(a.lg), t); self.way = None } else { go = Go::Swap(Box::new(Explore::visit(&a, era))) }
         }
         match other { Some(true) => cx.host.ask("用一句话创造一个宇宙", "", false), Some(false) => go = Go::Swap(Box::new(Explore::born(hash::seed(time.to_bits(), self.x.home)))), None => {} }
         if apply { let mut a = self.x.address(); a.rules = (self.rules != Rules::home()).then_some(self.rules); a.path.star = a.path.star.filter(|_| true); let (loops, crossed) = (self.x.loops, self.x.crossed); self.x = Explorer::at(&a); (self.x.loops, self.x.crossed) = (loops, crossed); self.c.forget(cx.r); self.cores = quest::cores(self.x.home, self.x.own); cx.play(Kind::Boom, 0.4, 1.0) }
@@ -495,18 +516,18 @@ impl Explore {
     }
 }
 /// A small golden stone.
-fn gem(p: &mut Pen, x: f32, y: f32, r: f32, a: f32) {
+pub(super) fn gem(p: &mut Pen, x: f32, y: f32, r: f32, a: f32) {
     p.ui.glow(x, y, r * 3.4, of(BRASS, 0.45 * a));
     let c = of([1.0, 0.86, 0.56], a);
     for k in 0..5 { let s = r * (1.0 - k as f32 * 0.2); p.ui.line(x, y - s, x + s, y, 1.2, c); p.ui.line(x + s, y, x, y + s, 1.2, c); p.ui.line(x, y + s, x - s, y, 1.2, c); p.ui.line(x - s, y, x, y - s, 1.2, c) }
 }
-fn read(c: &str) -> Option<Address> { Save::from_code(c, &[]).ok()?.get::<Address>(b"ADDR").ok()?.filter(|a| a.sane()) }
+fn read(c: &str) -> Option<(Address, Option<Era>)> { let s = Save::from_code(c, &[]).ok()?; Some((s.get::<Address>(b"ADDR").ok()?.filter(|a| a.sane())?, s.get(b"FOLK").ok().flatten())) }
 
 impl Screen for Explore {
     fn name(&self) -> &'static str { "explore" }
     fn peek(&self) -> String {
         let p = &self.x.here.path;
-        format!("{{\"ring\":{},\"lg\":{:.4},\"stage\":\"{}\",\"name\":\"{}\",\"flying\":{},\"solid\":{},\"feet\":{},\"loops\":{},\"crossed\":{},\"knot\":{},\"star\":{},\"body\":{},\"years\":{:.6},{}}}", self.x.ring(), self.x.lg, self.stage.name(), self.about().0, self.x.goal.is_some(), self.c.solid, self.x.feet.is_some(), self.x.loops, self.x.crossed, p.knot.is_some(), p.star.is_some(), p.body.is_some(), self.x.years, self.about_beasts())
+        format!("{{\"ring\":{},\"lg\":{:.4},\"stage\":\"{}\",\"name\":\"{}\",\"flying\":{},\"solid\":{},\"feet\":{},\"loops\":{},\"crossed\":{},\"knot\":{},\"star\":{},\"body\":{},\"years\":{:.6},{},{}}}", self.x.ring(), self.x.lg, self.stage.name(), self.about().0, self.x.goal.is_some(), self.c.solid, self.x.feet.is_some(), self.x.loops, self.x.crossed, p.knot.is_some(), p.star.is_some(), p.body.is_some(), self.x.years, self.about_beasts(), self.about_folk())
     }
     fn hide(&mut self, cx: &mut Cx) { self.keep(cx) }
     fn probe(&mut self, cx: &mut Cx, what: &str) -> bool {
@@ -570,6 +591,9 @@ impl Screen for Explore {
         }
         // Who is already falling need not be told how.
         if self.x.vel.abs() > 1.2 && let Some(s) = self.said.first_mut() && s.2.is_none() && s.1 > 0.6 { s.1 += cx.dt * 6.0 }
+        self.recall(cx);
+        if self.stage == Stage::Planet && self.since > 1.5 && self.said.is_empty() && self.peopled() && cx.profile.once(26) { cx.keep(); self.say("这里有人。\n轻点「年」，看他们从哪里来，往哪里去。") }
+        if self.dial.open && cx.profile.once(27) { cx.keep(); self.said.clear(); self.say("拖动这条线，就是拖动他们的历史。\n轻点大地上的一处，可以给他们一个征兆。") }
         if self.open > 1.6 && cx.profile.once(0) { cx.keep(); self.say("双指张开，落进去。\n也可以按住右边的尺。"); self.say("金色的光是路标。轻点它，它会带你去。") }
         if self.stage == Stage::Ground && self.x.lg < 1.2 && self.x.seed.is_some() && self.since > 5.0 && cx.profile.once(1) { cx.keep(); self.say("左手行走，右手环视。\n脚边的晶体，是通往更小世界的路。") }
         if self.stage == Stage::Ground && self.x.lg < 1.6 && self.since > 14.0 && self.said.is_empty() && self.c.beasts.seen.len() > 2 && cx.profile.once(20) { cx.keep(); self.say("站着不动，它们会慢慢不再怕你。\n轻点一只，看它是怎样变成这样的。") }
@@ -605,16 +629,20 @@ impl Screen for Explore {
             self.gem = [-1e3; 2];
             if let Some(c) = &next && !sheet && !riding && let Some(g) = self.guide(&mut p, c) { go = g }
             self.names(&mut p);
+            self.annals(&mut p, sheet);
             if !sheet { become_ = self.card(&mut p); leave = self.body(&mut p) }
             // ---- time ----
             let (cx0, cy0) = (sl + 32.0 * u, h - sb - 34.0 * u);
             let still = self.x.pace == 0.0;
-            if p.orb(id("time"), cx0, cy0, 18.0 * u, if still { Icon::Play } else { Icon::Hourglass }, ((self.x.pace - 1.0).abs() / 8.0) as f32).clicked { self.clock = !self.clock }
+            if self.dial.room > 0.0 { self.clock = false }
+            // Who lives here, and since when.
+            if self.peopled() && self.dial.room <= 0.0 && !sheet && p.sign(id("annals-on"), cx0 + 46.0 * u, cy0, 18.0 * u, "年", 0.0).clicked { self.dial.open = true; self.clock = false; self.pet = None }
+            if self.dial.room <= 0.0 && p.orb(id("time"), cx0, cy0, 18.0 * u, if still { Icon::Play } else { Icon::Hourglass }, ((self.x.pace - 1.0).abs() / 8.0) as f32).clicked { self.clock = !self.clock }
             let k = { let dt = p.dt; p.touch.ease(id("clock"), if self.clock { 1.0 } else { 0.0 }, 12.0, dt) };
             let bw = if tall { w - 150.0 * u } else { 0.34 * w };
             if k > 0.01 {
                 p.ui.alpha = a * k;
-                let x0 = cx0 + 40.0 * u;
+                let x0 = cx0 + if self.peopled() { 86.0 } else { 40.0 } * u;
                 p.ui.shade(x0 - 20.0 * u, cy0 - 34.0 * u, bw + 40.0 * u, 60.0 * u, 20.0 * u, 16.0 * u, of(INK, 0.55));
                 let far = if time { 64.0 } else { 8.0 };
                 // Small speeds get as much room as great ones.
@@ -626,7 +654,7 @@ impl Screen for Explore {
                 p.ui.alpha = a;
             }
             // ---- buttons ----
-            if p.orb(id("back"), sl + 30.0 * u, st + 32.0 * u, 18.0 * u, Icon::Back, 0.0).clicked || (!sheet && (p.touch.struck(Key::Escape) || p.touch.back)) { if riding { leave = true } else { go = Go::Pop(Reply::Left) } }
+            if p.orb(id("back"), sl + 30.0 * u, st + 32.0 * u, 18.0 * u, Icon::Back, 0.0).clicked || (!sheet && (p.touch.struck(Key::Escape) || p.touch.back)) { if self.dial.open { self.dial.open = false } else if riding { leave = true } else { go = Go::Pop(Reply::Left) } }
             if p.orb(id("menu"), w - sr - 30.0 * u, st + 32.0 * u, 18.0 * u, Icon::Rings, 0.0).clicked { self.sheet = Sheet::Laws }
             if p.orb(id("photo"), w - sr - 30.0 * u, st + 78.0 * u, 14.0 * u, Icon::Eye, 0.0).clicked { self.photo = true }
             if let Some((_, b)) = self.stick {
@@ -643,7 +671,7 @@ impl Screen for Explore {
                 *t += p.dt;
                 let stay = 2.2 + 0.13 * s.chars().count() as f32;
                 let k = swell(*t, 0.5, stay, 0.7);
-                let y = h - sb - if tall { 168.0 } else { 84.0 } * u;
+                let y = h - sb - if self.dial.room > 0.0 { self.dial.room + if self.dial.pick.is_some() { 176.0 } else { 52.0 } * u } else if tall { 168.0 * u } else { 84.0 * u };
                 p.caption(0.5 * w, y, 15.5 * u, w - 120.0 * u, s, k);
                 if *t > stay + 1.2 { self.said.remove(0); }
             }

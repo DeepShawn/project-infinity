@@ -5,6 +5,7 @@
 //! nothing of pictures; [`view`] turns it into layers for the renderer.
 
 pub mod beasts;
+pub mod folk;
 pub mod ground;
 pub mod micro;
 pub mod path;

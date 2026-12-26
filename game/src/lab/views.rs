@@ -11,7 +11,7 @@ pub fn views() -> [(&'static str, &'static str, String); 4] {
     let clash = Recipe::new(find("clash").expect("a scene"), 1, 300);
     let w = World::new(clash, 1);
     let eye = Eye::new(&clash, w.now());
-    [("宇宙网", "home", String::new()), ("折叠的房间", "chamber", room.to_code()), ("星系相撞", "sandbox", w.code(&eye, 100_000).0), ("行星的地面", "explore", explore::code(&meadow(3).address()))]
+    [("宇宙网", "home", String::new()), ("折叠的房间", "chamber", room.to_code()), ("星系相撞", "sandbox", w.code(&eye, 100_000).0), ("行星的地面", "explore", explore::code(&meadow(3).address(), None))]
 }
 /// Someone who stands in the morning on the ground of a living world.
 pub fn meadow(seed: u64) -> Explorer {

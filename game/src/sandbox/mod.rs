@@ -34,6 +34,11 @@ pub const DETENT: f64 = 1.0 / 3.0;
 /// How many times faster than its own pace time runs, negative when backwards.
 pub fn speed(lever: f64) -> f64 { let a = lever.abs(); if a < 0.05 { 0.0 } else { lever.signum() * m::pow(4.0, (a - DETENT) / DETENT) } }
 
+/// The last moment of a history as its sender has seen it. Whoever receives it lives through
+/// everything again; if one bit is different in the end, this tells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Seal { pub tick: u64, pub hash: u64, pub holds: Option<bool> }
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Acted { Done, /** History has split; the old future is still there. */ Forked, /** Too many histories. */ Full }
 
@@ -49,6 +54,8 @@ pub struct World {
     /// Whether the first history begins with the recipe, so that a link can tell it.
     pub pure: bool,
     pub tier: usize, due: f64, inside: Vec<u32>, tilt: V3,
+    /// How a history that came with a link has to end, and whether it did so here.
+    pub seal: Option<Seal>,
     /// What the hand did since the last tick, for a program that listens.
     fingers: Vec<Finger>, lean: Option<V3>,
 }
@@ -61,7 +68,7 @@ fn price(c: &Cosmos) -> f64 {
 impl World {
     pub fn new(recipe: Recipe, tier: usize) -> World {
         let s = recipe.scene();
-        World { many: Multiverse::new(Timeline::new(recipe.realm(), EVERY, BUDGET[tier.min(3)])), recipe, unit: s.unit, rate: s.rate, lever: DETENT, gate: None, twin: None, shadow: None, happened: vec![], crossed: vec![], limited: false, goal: None, pure: true, tier: tier.min(3), due: 0.0, inside: vec![], tilt: V3::ZERO, fingers: vec![], lean: None }
+        World { many: Multiverse::new(Timeline::new(recipe.realm(), EVERY, BUDGET[tier.min(3)])), recipe, unit: s.unit, rate: s.rate, lever: DETENT, gate: None, twin: None, shadow: None, happened: vec![], crossed: vec![], limited: false, goal: None, pure: true, tier: tier.min(3), due: 0.0, inside: vec![], tilt: V3::ZERO, fingers: vec![], lean: None, seal: None }
     }
     pub fn now(&self) -> &Cosmos { &self.many.cur().now.cosmos }
     /// The program that rules here, if there is one.
@@ -268,7 +275,12 @@ impl World {
 
     // ---- time ----------------------------------------------------------------------------------------
     /// Lets time go by. `dt` is the time since the last picture.
-    pub fn live(&mut self, dt: f64) {
+    pub fn live(&mut self, dt: f64) { self.on(dt); self.compare() }
+    fn compare(&mut self) {
+        let t = &self.many.lines[0].time;
+        if let Some(s) = &mut self.seal && s.holds.is_none() && t.tick == s.tick { s.holds = Some(inf_spacetime::World::hash(&t.now) == s.hash) }
+    }
+    fn on(&mut self, dt: f64) {
         self.happened.clear();
         self.crossed.clear();
         self.limited = false;
@@ -382,6 +394,7 @@ impl World {
             log.truncate(t);
             // The newest text, not the one it began with.
             if let Some(x) = text { let mut at = None; self.holder(t).follow(&mut at, t); log.push(Turn { law: Some(Scroll::new(at.as_ref().and_then(|a| a.1.mind.as_ref()).map_or("", |m| &m.law.program.source), x, false)), ..Turn::default() }) }
+            if text.is_none() && t == self.tick() { s.put(b"SEAL", &(t, inf_spacetime::World::hash(&self.many.cur().now))) }
             s.put(b"TALE", &Tale { recipe: self.recipe, rate: self.rate, log, eye: *eye });
             let c = s.to_code();
             if c.len() <= most { return (c, true) }
@@ -413,6 +426,7 @@ impl World {
             let mut w = World::new(t.recipe, tier);
             w.rate = t.rate;
             w.many = Multiverse::new(Timeline::awaiting(t.recipe.realm(), t.log, EVERY, BUDGET[tier.min(3)]));
+            w.seal = s.get::<(u64, u64)>(b"SEAL").ok().flatten().map(|(tick, hash)| Seal { tick, hash, holds: None });
             return Some((w, t.eye));
         }
         let (recipe, b) = s.get::<(Recipe, Vec<u8>)>(b"STIL").ok()??;
@@ -630,6 +644,12 @@ mod tests {
         v.goal = Some(u64::MAX);
         for _ in 0..200 { v.live(0.02) }
         assert_eq!((v.tick(), v.now().hash()), (w.tick(), w.now().hash()));
+        // The receiver's machine compares the end with what the sender has seen.
+        assert_eq!(v.seal.unwrap().holds, Some(true));
+        let (mut v, _) = World::from_save(&Save::from_code(&code, &[]).unwrap(), 0).unwrap();
+        v.seal.as_mut().unwrap().hash ^= 1;
+        for _ in 0..200 { v.live(0.02); if v.tick() < w.tick() { assert_eq!(v.seal.unwrap().holds, None) } }
+        assert_eq!(v.seal.unwrap().holds, Some(false));
         // If there is no room for the tale, the present alone is sent.
         let (code, told) = w.code(&eye, 10);
         let (v, _) = World::from_save(&Save::from_code(&code, &[]).unwrap(), 0).unwrap();

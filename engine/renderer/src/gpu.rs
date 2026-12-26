@@ -5,7 +5,7 @@
 //! with dynamic offsets, so nothing is allocated while a frame is drawn.
 
 use bytemuck::Pod;
-use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+use std::sync::{Arc, atomic::{AtomicBool, AtomicU32, Ordering}};
 use wgpu::*;
 
 pub const DEPTH: TextureFormat = TextureFormat::Depth24PlusStencil8;
@@ -17,11 +17,21 @@ pub struct Caps { /** Colour format of the scene: half floats where possible. */
 pub struct Gpu {
     pub device: Device, pub queue: Queue,
     pub surface: Option<Surface<'static>>, pub config: SurfaceConfiguration,
-    pub caps: Caps, lost: Arc<AtomicBool>, adapter: Adapter,
+    pub caps: Caps, lost: Arc<AtomicBool>, adapter: Adapter, /** Pictures that have been handed over but are not finished; counted only where nobody else holds us back. */ flying: Option<Arc<AtomicU32>>,
 }
 impl Gpu {
     /// Whether the system has taken the device away. Nothing can be drawn with it any more.
     pub fn lost(&self) -> bool { self.lost.load(Ordering::Relaxed) }
+    /// Hands over the work of a picture. Windows of the system hold back whoever draws faster than
+    /// they can show; a browser's WebGPU takes everything, and the queue grows without a word.
+    pub fn hand_over(&self, work: CommandBuffer) {
+        self.queue.submit([work]);
+        let Some(f) = self.flying.clone() else { return };
+        f.fetch_add(1, Ordering::Relaxed);
+        self.queue.on_submitted_work_done(move || { f.fetch_sub(1, Ordering::Relaxed); });
+    }
+    /// Whether the device still has more to do than it should. Whoever draws now only waits longer.
+    pub fn behind(&self) -> bool { self.flying.as_ref().is_some_and(|f| f.load(Ordering::Relaxed) >= 2) }
     pub async fn new(instance: &Instance, surface: Option<Surface<'static>>, w: u32, h: u32) -> Result<Gpu, String> {
         let adapter = instance.request_adapter(&RequestAdapterOptions { compatible_surface: surface.as_ref(), power_preference: PowerPreference::HighPerformance, ..Default::default() }).await.map_err(|e| format!("没有可用的图形适配器：{e}"))?;
         Gpu::with(adapter, surface, w, h).await
@@ -54,7 +64,7 @@ impl Gpu {
             s.configure(&device, &config);
         }
         log::info!("图形：{} / {} / 画布 {:?} / 场景 {:?}", caps.backend, caps.name, config.format, hdr);
-        Ok(Gpu { device, queue, surface, config, caps, lost, adapter })
+        Ok(Gpu { device, queue, surface, config, caps, lost, adapter, flying: (info.backend == Backend::BrowserWebGpu).then(Default::default) })
     }
     /// The window goes away for a while, as when a phone shows another program. All else stays.
     pub fn detach(&mut self) { self.surface = None }

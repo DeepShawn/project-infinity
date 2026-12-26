@@ -10,7 +10,7 @@ use inf_renderer::{Layer, Look, Renderer, deep::*, land::{Land as _Land, LandVie
 use inf_universe::{atom::Orbital, blackbody, planet::TileId, stars::Point};
 use std::collections::{HashMap, HashSet};
 
-enum Ask { Web(u64), Tiles(Vec<TileId>), Chart(u64), Wild(u64, wild::Errand), Beasts(u64) }
+enum Ask { Web(u64), Tiles(Vec<TileId>), Chart(u64), Wild(u64, wild::Errand), Beasts(u64), Folk(u64) }
 /// What the electrons of the atom in focus are doing.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Atom { /** Share of the excited state. */ pub mix: f64, pub phase: f64 }
@@ -23,7 +23,7 @@ pub struct Canvas {
     balls: Vec<Ball>, lines: Vec<Line>, specks: Vec<Speck>, tiles: Vec<TileId>, shown: Vec<TileId>, lattice: Vec<Bead>, core: Vec<Bead>, gate: Vec<Bead>,
     pub(super) cluster: Option<(u64, u32, Vec<(V3, Galaxy)>)>, isles: Vec<Isle>,
     /// Whether the ground in view is complete.
-    pub solid: bool, pub atom: Atom, pub wild: wild::Wild, pub beasts: beasts::Beasts,
+    pub solid: bool, pub atom: Atom, pub wild: wild::Wild, pub beasts: beasts::Beasts, pub folk: folk::Folk,
 }
 /// Sizes of things by quality.
 struct Scope { web: (u32, u32), isles: u32, stars: usize, sky: u32, squares: u32, reach: i32, fine: f64, tiles: usize, belt: usize }
@@ -44,6 +44,7 @@ impl Canvas {
     /// The errand with this number has been run.
     pub fn done(&mut self, x: &mut Explorer, r: &mut Renderer, id: u64, d: &mut Done) -> bool {
         let Some(a) = self.asked.remove(&id) else { return false };
+        if let Ask::Folk(w) = a { match std::mem::replace(d, Done::Nothing) { Done::Folk(h, m) => self.folk.came(x, w, h, m), _ => self.folk.lost() } return true }
         match (a, d) {
             (Ask::Web(s), Done::Web(w)) => { self.busy.remove(&s); r.deep.add_web(&r.gpu, s, w); self.learn(x, r) }
             (Ask::Tiles(ids), Done::Tiles(t)) => { for i in &ids { self.wanted.remove(i); } if let Some(l) = &x.here.land { let key = l.seed; if ids.len() == t.len() { for (t, turf) in t { r.land.add(&r.gpu, key, t); r.land.wild.sow(&r.gpu, key, t.id, turf) } } } }
@@ -55,13 +56,14 @@ impl Canvas {
             (Ask::Chart(k), Done::Chart(c)) => { self.busy.remove(&k); let i = self.slot(k); r.space.add_chart(&r.gpu, &mut r.shared, i as u32, c) }
             (Ask::Tiles(ids), _) => for i in &ids { self.wanted.remove(i); },
             (Ask::Web(k) | Ask::Chart(k), _) => { self.busy.remove(&k); }
+            (Ask::Folk(_), _) => {}
         }
         true
     }
     /// The laws have changed: nothing that was worked out holds any longer.
-    pub fn forget(&mut self, r: &mut Renderer) { let f = self.frame; *self = Canvas { frame: f, ..Canvas::default() }; r.land.clear(); r.deep.forget_galaxies() }
+    pub fn forget(&mut self, r: &mut Renderer) { let f = self.frame; self.folk.forget(); *self = Canvas { frame: f, folk: std::mem::take(&mut self.folk), ..Canvas::default() }; r.land.clear(); r.deep.forget_galaxies() }
     /// Another screen has painted over the faces of the worlds and over the sky.
-    pub fn lent(&mut self) { self.charts.clear(); self.sky = None }
+    pub fn lent(&mut self) { self.charts.clear(); self.sky = None; self.folk.lent() }
     fn learn(&self, x: &mut Explorer, r: &Renderer) { for k in 0..RING { if x.knots[k as usize].is_empty() && let Some(v) = r.deep.knots(universe(x.home, k, x.own).0) { x.knots[k as usize] = v.to_vec() } } }
     /// A layer of the chart texture for a body, taken from the one that was not seen for longest.
     fn slot(&mut self, key: u64) -> usize {
@@ -119,6 +121,11 @@ impl Canvas {
                 self.asked.insert(id, Ask::Chart(k));
             }
         }
+        // ---- the people of the world in focus ----
+        let body = x.here.path.body;
+        let to = |w: Where| match w { Where::Moon(i, k) => (i as u16, k as u16), Where::Planet(i) | Where::Star(i) => (i as u16, u16::MAX) };
+        if let Some(t) = self.folk.tend(x, tier, || { let (s, (planet, moon)) = (x.here.system.as_ref()?, to(body?)); Some(Ground { system: s.seed, rules: x.here.rules, planet, moon, sites: vec![] }) }) { let id = submit(t); self.asked.insert(id, Ask::Folk(self.folk.world())); }
+        self.folk.paint(r);
         // ---- ground ----
         r.land.begin();
         self.tiles.clear();
@@ -222,7 +229,7 @@ impl Canvas {
             let hole = sys.stars.iter().enumerate().find(|t| t.1.kind == BodyKind::Hole).map(|(i, t)| Hole { pos: sys.place(Where::Star(i as u8), x.years, &place.rules), horizon: t.mass * HORIZON, axis: v3(0.12, 1.0, 0.16).norm(), glow: if sys.stars.len() > 1 || place.path.star == Some(HEART) { 1.0 } else { 0.55 } });
             let near = (x.d() / AU * 1e-3).clamp(1e-12, 1.0);
             // The light of the sky is always there; the world in front of it only once we are close.
-            out.push(Layer::Space(SpaceView { cam: cam(x.system_eye(), x.gaze()), fade: 1.0, near, far: 3e3, balls: &s.balls, suns, hole, lines: &s.lines, specks: &s.specks, speck_size: (r.scene_size().1 as f32 / 260.0).clamp(2.6, 5.6), sky: inside, sky_turn: Quat::ID, living: None, stars: place.galaxy.as_ref().filter(|g| inside > 0.0 && r.deep.has_galaxy(g.seed)).map(|g| GalaxyView { key: g.seed, cam: cam(x.galaxy_eye(), axes), fade: inside, time: x.age, bright: 1.0, key_light: false, stars: 2.4 }) }));
+            out.push(Layer::Space(SpaceView { cam: cam(x.system_eye(), x.gaze()), fade: 1.0, near, far: 3e3, balls: &s.balls, suns, hole, lines: &s.lines, specks: &s.specks, speck_size: (r.scene_size().1 as f32 / 260.0).clamp(2.6, 5.6), sky: inside, sky_turn: Quat::ID, living: place.land.as_ref().zip(place.path.body).filter(|(l, _)| s.folk.shows(l.seed)).and_then(|(_, b)| s.charts.iter().position(|c| c.0 == chart_key(sys, b))).map(|i| i as u32), realm: s.folk.lands, stars: place.galaxy.as_ref().filter(|g| inside > 0.0 && r.deep.has_galaxy(g.seed)).map(|g| GalaxyView { key: g.seed, cam: cam(x.galaxy_eye(), axes), fade: inside, time: x.age, bright: 1.0, key_light: false, stars: 2.4 }) }));
         }
         if let (Some(l), Some(sys), Some(b)) = (&place.land, &place.system, place.path.body) && !s.tiles.is_empty() && lg > -1.45 {
             let turn = x.spin();
@@ -231,7 +238,7 @@ impl Canvas {
             let to = turn.conj().rot((sys.place(Where::Star(sys.sun() as u8), x.years, &place.rules) - sys.place(b, x.years, &place.rules)).norm());
             let fade = if s.solid { down(land_from(place) - 0.45, land_from(place) - 0.05) } else { 0.0 };
             if fade > 0.0 || x.feet.is_some() {
-                out.push(Layer::Land(LandView { planet: l.seed, cam: cam(eye, axes), radius: l.radius, tiles: &s.shown, fade: if x.feet.is_some() && !show_space { 1.0 } else { fade }, sun: to, sun_color: sunlight(sun.temp), bright: 1.0, air: l.air.blue.map(|v| v * l.air.dense as f32), scale: l.air.scale, cloud: l.air.cloud, cloud_tint: l.air.cloud_tint, cloud_height: 4200.0, seed: (l.seed % 997) as f32 / 997.0, sea: if l.climate == Climate::Lava { 2 } else { l.has_sea() as u8 }, plant: f3(l.plant), living: false, sky: 1.0, sky_turn: turn, wild: if x.feet.is_some() && lg < 3.4 { s.wild.view(l, tier).map(|w| WildView { herd: s.beasts.view(), open: s.beasts.open, ..w }) } else { None } }));
+                out.push(Layer::Land(LandView { planet: l.seed, cam: cam(eye, axes), radius: l.radius, tiles: &s.shown, fade: if x.feet.is_some() && !show_space { 1.0 } else { fade }, sun: to, sun_color: sunlight(sun.temp), bright: 1.0, air: l.air.blue.map(|v| v * l.air.dense as f32), scale: l.air.scale, cloud: l.air.cloud, cloud_tint: l.air.cloud_tint, cloud_height: 4200.0, seed: (l.seed % 997) as f32 / 997.0, sea: if l.climate == Climate::Lava { 2 } else { l.has_sea() as u8 }, plant: f3(l.plant), living: s.folk.shows(l.seed), realm: s.folk.lands, sky: 1.0, sky_turn: turn, wild: if x.feet.is_some() && lg < 3.4 { s.wild.view(l, tier).map(|w| WildView { herd: s.beasts.view(), open: s.beasts.open, ..w }) } else { None } }));
             }
             look.ao = 0.0;
             // Under the trees it is dark, on ice it is glaring: the eye gets used to both.

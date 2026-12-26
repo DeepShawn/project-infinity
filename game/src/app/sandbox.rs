@@ -606,7 +606,7 @@ impl Screen for Sandbox {
     fn name(&self) -> &'static str { "sandbox" }
     fn peek(&self) -> String {
         let c = self.w.now();
-        format!("{{\"scene\":\"{}\",\"tick\":{},\"end\":{},\"years\":{:.6},\"bodies\":{},\"dust\":{},\"lines\":{},\"active\":{},\"twin\":{},\"lever\":{:.3},\"pick\":{},\"tool\":{},\"gate\":{},\"dim\":{},\"lg\":{:.3},\"hash\":\"{:016x}\",\"desk\":{},\"law\":{},\"over\":{}}}", SCENES[self.w.recipe.scene as usize].id, self.w.tick(), self.w.many.cur().end(), c.years, c.bodies.len(), c.dust.len(), self.w.many.lines.len(), self.w.many.active, self.w.twin.map_or(-1, |t| t as i64), self.w.lever, self.pick.map_or(-1, |t| t as i64), self.tool.map_or(-1, |t| t as i64), self.w.gate.is_some(), c.laws.dim, self.eye.lg, inf_spacetime::World::hash(c), self.desk.as_ref().map_or("null".into(), |d| d.peek()), self.w.mind().map_or("null".into(), |m| format!("{{\"name\":\"{}\",\"seconds\":{:.2},\"broken\":{}}}", realm::title(&m.law.program.source).0, m.time, m.machine.broken.is_some())), self.w.mind().and_then(|m| m.show.over.as_ref()).map_or("null", |o| if o.0 { "true" } else { "false" }))
+        format!("{{\"scene\":\"{}\",\"tick\":{},\"end\":{},\"years\":{:.6},\"bodies\":{},\"dust\":{},\"lines\":{},\"active\":{},\"twin\":{},\"lever\":{:.3},\"pick\":{},\"tool\":{},\"gate\":{},\"dim\":{},\"lg\":{:.3},\"hash\":\"{:016x}\",\"desk\":{},\"law\":{},\"over\":{},\"proof\":{}}}", SCENES[self.w.recipe.scene as usize].id, self.w.tick(), self.w.many.cur().end(), c.years, c.bodies.len(), c.dust.len(), self.w.many.lines.len(), self.w.many.active, self.w.twin.map_or(-1, |t| t as i64), self.w.lever, self.pick.map_or(-1, |t| t as i64), self.tool.map_or(-1, |t| t as i64), self.w.gate.is_some(), c.laws.dim, self.eye.lg, inf_spacetime::World::hash(c), self.desk.as_ref().map_or("null".into(), |d| d.peek()), self.w.mind().map_or("null".into(), |m| format!("{{\"name\":\"{}\",\"seconds\":{:.2},\"broken\":{}}}", realm::title(&m.law.program.source).0, m.time, m.machine.broken.is_some())), self.w.mind().and_then(|m| m.show.over.as_ref()).map_or("null", |o| if o.0 { "true" } else { "false" }), self.w.seal.and_then(|s| s.holds).map_or("null".into(), |b| b.to_string()))
     }
     fn writing(&self) -> bool { self.desk.is_some() }
     fn hide(&mut self, cx: &mut Cx) { if self.desk.is_some() { self.shelve(cx) } self.keep(cx) }
@@ -648,7 +648,12 @@ impl Screen for Sandbox {
         self.t += cx.dt;
         // ---- time ----
         let before = self.eye.middle(self.w.now());
+        let open = self.w.seal.is_some_and(|s| s.holds.is_none());
         self.w.live(dt.min(0.1));
+        if open && let Some(ok) = self.w.seal.and_then(|s| s.holds) {
+            self.say(if ok { "这段历史在你的设备上重演完了，每一位都和寄出时一样。" } else { "重演完了，结果却和寄出时不同。这不该发生，请告诉作者。" });
+            cx.play(if ok { Kind::Bell } else { Kind::Deny }, 0.7, 1.0);
+        }
         if let Some(d) = &mut self.desk { d.follow(&mut self.w, cx.dt); }
         self.look(dt);
         self.eye.settle(self.w.now(), before, dt);
