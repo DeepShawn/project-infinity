@@ -15,7 +15,7 @@ struct Ping { place: usize, text: String, t: f32, big: f32 }
 #[derive(Default)]
 pub struct Dial {
     pub open: bool, /** The years pass by themselves. */ pub run: bool, /** The region somebody has touched. */ pub pick: Option<usize>,
-    /** The sign under the finger, and for how long it has been held. */ seal: Option<usize>, hold: f32, /** A sign on the curve that has been touched. */ mark: Option<usize>,
+    /** The sign under the finger. */ seal: Option<usize>, /** A sign on the curve that has been touched. */ mark: Option<usize>,
     was: f64, pings: Vec<Ping>, /** The sign whose consequences are still being lived. */ given: Option<Sign>, /** Where it came down, and when. */ stamp: Option<(V3, f32)>,
     /** Points the panel takes from the bottom of the picture. */ pub room: f32, told: Option<usize>, since: f32,
 }
@@ -299,21 +299,18 @@ impl Explore {
         let waits = folk.waits();
         let dir = t.places[i].dir;
         let mut give = None;
-        let mut held = false;
         for (j, s) in SIGNS.iter().enumerate() {
             let x = l + 18.0 * u + j as f32 * 44.0 * u;
             let y = y0 + 78.0 * u;
             let q = p.sign(nth(id("seal"), j), x, y, 17.0 * u, s.0, if self.dial.seal == Some(j) { 1.0 } else { 0.0 });
-            if q.fresh && !waits { self.dial.seal = Some(j); self.dial.hold = 0.0 }
+            if q.fresh && !waits { self.dial.seal = Some(j) }
             if q.down && self.dial.seal == Some(j) && !waits && !full {
-                held = true;
-                self.dial.hold += p.dt;
-                let f = (self.dial.hold / 0.9).min(1.0);
+                // By the clock: where a picture takes half a second, a short touch is still a short touch.
+                let f = (q.age / 0.9).min(1.0);
                 p.ui.arc(x, y, 21.0 * u, 2.4, -FRAC_PI_2, -FRAC_PI_2 + TAU * f, of(BRASS, 1.0));
                 if f >= 1.0 { give = Some(j); self.dial.seal = None }
             }
         }
-        if !held { self.dial.hold = 0.0 }
         let word = if full { "你已经伸手太多次了。".into() } else if waits { "他们正在重新活过这几千年。".into() } else if let Some(j) = self.dial.seal { if tall { format!("{}。按住，直到它落下。", SIGNS[j].1) } else { SIGNS[j].1.into() } } else if tall { "按住一枚印，给他们一个征兆。历史会从这一年起重新发生。".to_string() } else { "按住一枚印，历史从这一年起重新发生。".into() };
         p.text(l, y0 + 108.0 * u, 10.0 * u, &word, Align::Left, of(if self.dial.seal.is_some() { BRASS } else { IVORY }, 0.78));
         if let Some(j) = give {

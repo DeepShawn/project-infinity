@@ -192,10 +192,11 @@ test('编年：拖动一万两千年，给一座城一个征兆，历史从那�
     await page.waitForTimeout(400)
     return (await folk())!.pick
   }, { timeout: 60_000 }).not.toBe(null)
-  // The seal has to be held until it falls.
+  // The seal has to be held until it falls. A tap sends both of its events at once: on a slow
+  // machine every answer to a slower finger takes a whole picture, and it would really hold.
   const seal = await g.spot('seal:2')
   const mid: [number, number] = [seal.x + seal.w / 2, seal.y + seal.h / 2]
-  await g.drag(mid, mid, 200)
+  await g.tap('seal:2')
   expect((await folk())!.signs).toBe(0)
   await expect.poll(async () => { if ((await folk())!.signs === 0) await g.drag(mid, mid, 4000); return (await folk())!.signs }, { timeout: 60_000 }).toBe(1)
   await expect.poll(async () => (await folk())!.waits, { timeout: 60_000 }).toBe(false)
