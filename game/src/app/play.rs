@@ -21,7 +21,7 @@ pub struct Play {
     stick: Option<(i64, [f32; 2])>, look: [f64; 2], turn: f64, acts: VecDeque<(Act, [i16; 2])>, cmds: Vec<Cmd>,
     sheet: Sheet, fork: bool, back_for: f32, drag: bool,
     tilt: [f32; 2], sensor: bool, zero: Option<[f32; 2]>, twist: bool,
-    age: f32, over: Option<f32>, said: Option<(usize, f32)>, hint_at: f32, guide: Option<Guide>, asked: bool,
+    age: f32, over: Option<f32>, said: Option<(usize, f32)>, hint_at: f32, guide: Option<Guide>, asked: Option<u64>,
     flash: f32, shake: f32, laws: Laws, moved: bool, first: bool, still: f32,
 }
 const LOOK: f64 = 0.0052;
@@ -53,7 +53,7 @@ impl Play {
     pub fn new(level: Level, origin: Origin) -> Play { Play::of(Session::new(level), origin) }
     pub fn of(s: Session, origin: Origin) -> Play {
         let laws = s.now().laws;
-        Play { s, scene: Default::default(), clock: FixedClock::new(60.0), origin, stick: None, look: [0.0; 2], turn: 0.0, acts: VecDeque::new(), cmds: vec![], sheet: Sheet::None, fork: false, back_for: 0.0, drag: false, tilt: [0.0; 2], sensor: false, zero: None, twist: false, age: 0.0, over: None, said: None, hint_at: 0.0, guide: None, asked: false, flash: 0.0, shake: 0.0, laws, moved: false, first: true, still: 0.0 }
+        Play { s, scene: Default::default(), clock: FixedClock::new(60.0), origin, stick: None, look: [0.0; 2], turn: 0.0, acts: VecDeque::new(), cmds: vec![], sheet: Sheet::None, fork: false, back_for: 0.0, drag: false, tilt: [0.0; 2], sensor: false, zero: None, twist: false, age: 0.0, over: None, said: None, hint_at: 0.0, guide: None, asked: None, flash: 0.0, shake: 0.0, laws, moved: false, first: true, still: 0.0 }
     }
     pub fn stage(i: usize) -> Play { Play::new(levels::build(&levels::STAGES[i]), Origin::Stage(i)) }
     pub fn maze(seed: u64, run: u32) -> Play {
@@ -400,7 +400,7 @@ impl Play {
     fn menu(&mut self, cx: &mut Cx) -> Go {
         let mut go = Go::Stay;
         let name = self.s.level().name.clone();
-        let ask = self.origin.stage().is_some() && !self.asked;
+        let ask = self.origin.stage().is_some() && self.asked.is_none();
         let guiding = self.guide.is_some();
         let tilts = self.allowed(power::TILT) || self.allowed(power::TURN);
         let mut p = cx.pen();
@@ -414,7 +414,15 @@ impl Play {
         let mut item = |p: &mut Pen, k: &str, s: &str| { let r = p.word(id(k), 0.5 * w, y, 17.0 * u, 0.22, s, of(IVORY, 0.92)); y += 43.0 * u; r };
         if item(&mut p, "m0", "继续") || p.touch.struck(Key::Escape) || p.touch.back { self.sheet = Sheet::None }
         if item(&mut p, "m1", "重新开始") { let l = self.s.level().clone(); *self = Play::new(l, self.origin.clone()); return Go::Stay }
-        if (ask || guiding) && item(&mut p, "m2", if guiding { "送走先知" } else { "请先知带路" }) { self.sheet = Sheet::None; if guiding { self.guide = None; self.asked = false } else { self.asked = true; if let Origin::Stage(i) = self.origin { cx.submit(Task::Solve { stage: i as u32 }); } return Go::Stay } }
+        if (ask || guiding) && item(&mut p, "m2", if guiding { "送走先知" } else { "请先知带路" }) {
+            self.sheet = Sheet::None;
+            if guiding {
+                self.guide = None;
+            } else if let Some(i) = self.origin.stage() {
+                self.asked = Some(cx.submit(Task::Solve { stage: i as u32 }));
+            }
+            return Go::Stay
+        }
         if tilts { let on = self.sensor || self.twist; if item(&mut p, "m3", if on { "不再用手机的转动" } else { "用手机的转动操控" }) {
             self.sheet = Sheet::None;
             if on { self.sensor = false; self.twist = false; self.tilt = [0.0; 2] }
@@ -500,9 +508,9 @@ impl Play {
         }
         if warn > 0.0 { p.caption(0.5 * w, 0.30 * h, 14.0 * u, w - 80.0 * u, if self.s.now().lives.len() >= self.s.level().lives as usize { "已经没有多余的人生了。重来一次吧。" } else { "先把时间拨回过去。" }, smooth(warn)); }
     }
-    fn guide(&mut self, cx: &mut Cx) {
+    fn guide(&mut self, dt: f32) {
         let Some(g) = &mut self.guide else { return };
-        g.acc += cx.dt * 60.0 * 1.35;
+        g.acc += dt * 60.0 * 1.35;
         while g.acc >= 1.0 {
             g.acc -= 1.0;
             match g.deeds.pop_front() {
@@ -541,7 +549,7 @@ impl Screen for Play {
     fn peek(&self) -> String {
         let c = self.s.now();
         let (p, w, held) = self.s.me().map_or((V4::ZERO, 0.0, false), |a| (a.feet, a.frame.c[3].w, a.held.is_some()));
-        format!("{{\"level\":\"{}\",\"tick\":{},\"x\":{:.4},\"y\":{:.4},\"z\":{:.4},\"w\":{:.4},\"hidden\":{:.4},\"held\":{},\"lives\":{},\"done\":{},\"outside\":{},\"hash\":\"{:016x}\"}}", c.level.name, c.tick, p.x, p.y, p.z, p.w, w, held, c.lives.len(), c.done, self.s.outside.is_some(), inf_spacetime::World::hash(c))
+        format!("{{\"level\":{},\"guide\":{},\"guideTick\":{},\"tick\":{},\"x\":{:.4},\"y\":{:.4},\"z\":{:.4},\"w\":{:.4},\"hidden\":{:.4},\"held\":{},\"lives\":{},\"done\":{},\"outside\":{},\"hash\":\"{:016x}\"}}", inf_core::codec::quoted(&c.level.name), self.guide.is_some(), self.guide.as_ref().map_or(0, |g| g.s.now().tick), c.tick, p.x, p.y, p.z, p.w, w, held, c.lives.len(), c.done, self.s.outside.is_some(), inf_spacetime::World::hash(c))
     }
     fn frame(&mut self, cx: &mut Cx) -> Go {
         let tan = lens(cx.w, cx.h);
@@ -598,7 +606,7 @@ impl Screen for Play {
         }
         let k = if paused { 1.0 } else { self.clock.alpha() };
         self.scene.update(&self.s, k, cx.time);
-        self.guide(cx);
+        self.guide(if paused { 0.0 } else { cx.dt });
         let mut e = view::eye(&self.s, k);
         self.shake *= (-9.0 * cx.dt).exp();
         self.flash *= (-4.5 * cx.dt).exp();
@@ -622,9 +630,9 @@ impl Screen for Play {
         cx.show(&[Layer::Room(room, false)], look, mirror);
         go
     }
-    fn done(&mut self, _cx: &mut Cx, _id: u64, d: &mut Done) -> bool {
-        let Done::Solve(log) = d else { return false };
-        if let Some(i) = self.origin.stage() && self.asked {
+    fn done(&mut self, _cx: &mut Cx, id: u64, d: &mut Done) -> bool {
+        if !super::work::claim(&mut self.asked, id) { return false }
+        if let Some(i) = self.origin.stage() && let Done::Solve(log) = d && !log.is_empty() {
             let level = levels::build(&levels::STAGES[i]);
             let all = std::mem::take(log);
             self.guide = Some(Guide { s: Session::new(level.clone()), deeds: all.iter().cloned().collect(), acc: 0.0, start: level, all });

@@ -1,9 +1,19 @@
 # 测量方式与结果
 
+- [正式实验室](https://deepshawn.github.io/project-infinity/lab.html) 可以导出本机 JSON。读数含义与降档条件见[性能架构](../architecture/performance.md)。
 - [两生街基线，五轮 CPU 数据](baseline/results.md) 和[原始样本](baseline/samples.json)。采样时仓库在 `e3e50f7`，使用该轮开发过程中构建的 release 实验室可执行文件。二进制摘要与机器信息随数据记录。采样在共享 Linux x86_64 环境、固定逻辑核 2 上完成。CPU 配额与主机可见逻辑核数可能不同。
 - [设备测试清单](../review/devices.md) 区分软件光栅器、模拟器和真实设备。以上吞吐量不能用于宣称手机帧率。不同运行时刻 CPU 竞争显著，比较时请先看逐轮范围。
 
 ## 复测
+
+浏览器耐久测试在 `platforms/web` 运行。先构建网页并启动 `node serve.mjs 4173 /project-infinity/`。另一个终端执行以下命令，分钟数可选 2、10、30。
+
+```bash
+npx playwright install chromium
+node endurance.mjs http://localhost:4173/project-infinity/ 30 test-results/endurance
+```
+
+此命令使用 360 × 720 的软件渲染视口，不缩短计时。每次完成采样先写 `partial.json`，正常结束后读取页面实际下载的 `report.json`，复算帧率并汇总到 `summary.md`。离开前台、停止和渲染失败不会得到完整测试结论。手动在手机上复测时请记录屏幕方向、系统设置和环境温度。
 
 在根目录运行 `python3 benchmarks/measure.py --passes 5`。默认重新构建同源的实验室。Linux 上如需固定到一个可用 CPU，可按本机分配的核号运行下列命令。
 

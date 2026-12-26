@@ -19,7 +19,12 @@ pub fn code(text: &str) -> Option<&str> {
 /// What came from the system since the last frame, from whichever thread it came.
 static MAIL: Mutex<Vec<Mail>> = Mutex::new(vec![]);
 #[derive(Clone, Debug)]
-pub enum Mail { /** Something for the game. */ Game(Event), /** An address or a code to open. */ Open(String), /** Covered edges in points: left, top, right, bottom. Only phones have them. */ #[cfg_attr(not(target_os = "android"), allow(dead_code))] Safe([f32; 4]) }
+pub enum Mail { /** Something for the game. */ Game(Event), /** An address or a code to open. */ Open(String), /** Covered edges in points: left, top, right, bottom. Only phones have them. */ #[cfg_attr(not(target_os = "android"), allow(dead_code))] Safe([f32; 4]),
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    Power(inf_game::app::Power),
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    Memory,
+}
 pub fn post(m: Mail) { if let Ok(mut q) = MAIL.lock() { q.push(m) } }
 pub fn mail() -> Vec<Mail> { MAIL.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default() }
 

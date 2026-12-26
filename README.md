@@ -1,5 +1,7 @@
 # PROJECT ∞ · 掌中无限
 
+[直接游玩](https://deepshawn.github.io/project-infinity/) · [技术实验室](https://deepshawn.github.io/project-infinity/lab.html) · [如何复测](docs/architecture/performance.md)
+
 在一座城里找到一块石碑，回到它尚未立起的年代。改写那段历史，再回到同一个路口。把两种历史印在不同的空间切片上，画一扇门，走进去试试。
 
 《掌中无限》是一款中文、触控优先的实验游戏。宇宙模拟、房间、时间线、人工生命、图纸和存档都在本机运行。Rust 工作区编译到 WebAssembly、Windows、Android 和 iOS。共享的 wgpu 渲染器使用平台图形接口，原生程序直接在系统上运行。

@@ -307,8 +307,8 @@ impl Screen for Studio {
     fn peek(&self) -> String {
         let p = &self.plan;
         format!(
-            r#"{{"name":"{}","page":{},"brush":{},"slot":{},"walls":{},"gates":{},"four":{},"echo":{},"mood":{},"undo":{},"redo":{},"valid":{},"solved":{},"preview":{},"paper":{:?}}}"#,
-            p.name,
+            r#"{{"name":{},"page":{},"brush":{},"slot":{},"walls":{},"gates":{},"four":{},"echo":{},"mood":{},"undo":{},"redo":{},"valid":{},"solved":{},"preview":{},"paper":{:?}}}"#,
+            inf_core::codec::quoted(&p.name),
             self.page,
             self.brush,
             self.slot.map_or(0, |i| i + 1),

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 from tools.apple_profile import BUNDLE, options
-from tools.evidence import hashes, version, web
+from tools.evidence import endurance, hashes, version, web
 
 
 class AppleProfileTests(unittest.TestCase):
@@ -85,6 +85,31 @@ class EvidenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 hashes(p)
 
+    def test_endurance_rejects_shortened_interrupted_or_stale_runs(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            src = root / "endurance"
+            src.mkdir()
+            (src / "summary.md").write_text("fixture")
+            run = {"state": "complete", "elapsed": 127000}
+            sample = {"minute": 2.05, "frames": 144, "elapsed": 12000, "fps": 12}
+            report = {"schema": "infinity-lab/1", "build": "0.0.1 · aaaaabb", "quick": False,
+                      "sessions": {"endurance": run}, "marks": [sample]}
+
+            def check():
+                (src / "report.json").write_text(json.dumps(report))
+                return endurance(root, root, "0.0.1", "aaaaabbbbb")
+
+            check()
+            for obj, key, bad in [(report, "build", "0.0.1 · local"), (report, "quick", True),
+                                  (run, "state", "stopped"), (run, "elapsed", 3500),
+                                  (sample, "minute", 1.0), (sample, "fps", 45)]:
+                old = obj[key]
+                obj[key] = bad
+                with self.assertRaises(ValueError):
+                    check()
+                obj[key] = old
+
     def test_report_must_include_all_shards_and_cannot_hide_failures(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -94,7 +119,7 @@ class EvidenceTests(unittest.TestCase):
                 f = root / "web" / name
                 f.parent.mkdir(parents=True, exist_ok=True)
                 f.touch()
-            for i, browser in enumerate(["chromium"] * 3 + ["webkit"]):
+            for i, browser in enumerate(["chromium"] * 5 + ["webkit"]):
                 with self.assertRaises(ValueError):
                     web(root, out)
                 folder = root / f"browser-{browser}-{i}"
@@ -102,7 +127,7 @@ class EvidenceTests(unittest.TestCase):
                 stats = dict(unexpected=0, expected=1, skipped=2, flaky=0)
                 (folder / "report.json").write_text(json.dumps({"stats": stats}))
                 (folder / "report.xml").touch()
-            self.assertIn("browser-webkit-3", "".join(web(root, out)))
+            self.assertIn("browser-webkit-5", "".join(web(root, out)))
             stats["unexpected"] = 1
             (folder / "report.json").write_text(json.dumps({"stats": stats}))
             with self.assertRaises(ValueError):

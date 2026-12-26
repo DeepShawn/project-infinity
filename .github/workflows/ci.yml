@@ -44,7 +44,7 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo clippy --locked -p inf-web -p inf-worklet --target wasm32-unknown-unknown -- -D warnings
       - run: python3 -m unittest discover -s tests -v
-      - run: shellcheck tools/archive-ios.sh tools/release-android.sh tools/test-android.sh
+      - run: shellcheck tools/*.sh
 
   web:
     name: 网页构建
@@ -74,9 +74,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { browser: chromium, part: 1/3 }
-          - { browser: chromium, part: 2/3 }
-          - { browser: chromium, part: 3/3 }
+          - { browser: chromium, part: 1/5 }
+          - { browser: chromium, part: 2/5 }
+          - { browser: chromium, part: 3/5 }
+          - { browser: chromium, part: 4/5 }
+          - { browser: chromium, part: 5/5 }
           - { browser: webkit, part: 1/1 }
     steps:
       - uses: actions/checkout@v5
@@ -91,7 +93,7 @@ jobs:
       # A Vulkan driver in software, so that headless Chromium has a WebGPU canvas at all.
       - if: matrix.browser == 'chromium'
         run: sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
-      - run: npx playwright test --trace off --shard ${{ matrix.part }} --reporter=list,json,junit
+      - run: npx playwright test --workers=1 --trace off --shard ${{ matrix.part }} --reporter=list,json,junit
         working-directory: platforms/web
         env:
           BROWSER: "${{ matrix.browser }}"
@@ -101,9 +103,34 @@ jobs:
         if: always()
         with: { name: "browser-${{ matrix.browser }}-${{ strategy.job-index }}", path: platforms/web/test-results, if-no-files-found: ignore }
 
+  endurance:
+    name: 前台观测两分钟
+    needs: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { name: web, path: platforms/web/dist }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm, cache-dependency-path: platforms/web/package-lock.json }
+      - run: npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
+        working-directory: platforms/web
+      - name: 核对真实采样时间和导出结果
+        working-directory: platforms/web
+        run: |
+          node serve.mjs 4176 /project-infinity/ &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          node endurance.mjs http://localhost:4176/project-infinity/ 2 test-results/endurance
+          cat test-results/endurance/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: web-endurance, path: platforms/web/test-results/endurance, if-no-files-found: error }
+
   evidence:
     name: Web 发行记录与校验值
-    needs: [engine, lint, web, browser]
+    needs: [engine, lint, web, browser, endurance]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -111,6 +138,8 @@ jobs:
         with: { name: web, path: packages/web }
       - uses: actions/download-artifact@v4
         with: { pattern: "browser-*", path: packages }
+      - uses: actions/download-artifact@v4
+        with: { name: web-endurance, path: packages/endurance }
       - run: python3 tools/evidence.py web packages evidence
       - uses: actions/upload-artifact@v4
         with: { name: web-evidence, path: evidence, if-no-files-found: error }
@@ -146,6 +175,8 @@ jobs:
     permissions: { contents: read, pages: write, id-token: write }
     environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
     concurrency: { group: pages, cancel-in-progress: false }
+    outputs:
+      address: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
@@ -157,3 +188,21 @@ jobs:
       - name: 线上资源与本次构建逐字节核对
         run: node tools/verify-pages.mjs dist "$SITE"
         env: { SITE: "${{ steps.deploy.outputs.page_url }}" }
+
+  live:
+    name: 正式网址触控、断网与实验室验收
+    needs: pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm, cache-dependency-path: platforms/web/package-lock.json }
+      - run: npm ci && npx playwright install --with-deps chromium
+        working-directory: platforms/web
+      - run: node platforms/web/live.mjs "$SITE" "$GITHUB_SHA" live
+        env: { SITE: "${{ needs.pages.outputs.address }}" }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: live-evidence, path: live, if-no-files-found: error }

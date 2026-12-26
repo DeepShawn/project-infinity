@@ -258,6 +258,31 @@ pub fn from_base64(s: &str) -> R<Vec<u8>> {
     Ok(o)
 }
 
+/// JSON string literal for measurements and inspection. Level names, titles
+/// and graphics adapter strings can all come from outside the application.
+pub fn quoted(s: &str) -> String {
+    use std::fmt::Write;
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' | '\\' => { out.push('\\'); out.push(c) }
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c < ' ' => write!(out, "\\u{:04x}", c as u32).unwrap(),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+#[test]
+fn names_can_be_inspected_verbatim() {
+    assert_eq!(quoted("门\"\\\u{0}\r\n\t∞"), "\"门\\\"\\\\\\u0000\\r\\n\\t∞\"");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -21,4 +21,6 @@ else
   "$OPT" -Oz "${FLAGS[@]}" "$OUT/infinity_bg.wasm" -o "$OUT/opt.wasm" && mv "$OUT/opt.wasm" "$OUT/infinity_bg.wasm"
   "$OPT" -O3 "${FLAGS[@]}" "$DIR/inf_worklet.wasm" -o platforms/web/public/wasm/audio.wasm
 fi
-ls -l "$OUT/infinity_bg.wasm" platforms/web/public/wasm/audio.wasm | awk '{print $5, $9}'
+for file in "$OUT/infinity_bg.wasm" platforms/web/public/wasm/audio.wasm; do
+    printf '%s %s\n' "$(wc -c < "$file")" "$file"
+done

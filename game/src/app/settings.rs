@@ -1,74 +1,465 @@
 //! Choices about the device and the hand that holds it.
 
-use super::{Cx, Go, Reply, Screen, TIER_NAMES, pen::*, touch::*};
+use super::{Cx, Go, Power, Profile, Reply, Screen, TIER_NAMES, pen::*, touch::*};
 use inf_renderer::{Align, Look};
 
-pub struct Settings { t: f32, sure: f32 }
-impl Settings { pub fn new() -> Settings { Settings { t: 0.0, sure: 0.0 } } }
-impl Default for Settings { fn default() -> Self { Self::new() } }
+#[derive(Default)]
+pub struct Settings {
+    confirm: bool,
+    cleared: f32,
+}
+
+impl Settings {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+fn clear_journey(q: &mut Profile) {
+    *q = Profile {
+        quality: q.quality,
+        sound: q.sound,
+        music: q.music,
+        sense: q.sense,
+        buzz: q.buzz,
+        gyro: q.gyro,
+        flip: q.flip,
+        calm: q.calm,
+        ..Default::default()
+    };
+}
+
+/// Lay out the hit areas first. There are at most eight rows in portrait and
+/// four in landscape, including phones with a cutout on either end.
+struct Layout {
+    center: f32,
+    bottom: f32,
+    left: f32,
+    width: f32,
+    right: f32,
+    edge: f32,
+    first: f32,
+    row: f32,
+    split: bool,
+    unit: f32,
+}
+
+impl Layout {
+    fn new(w: f32, h: f32, [sl, st, sr, sb]: [f32; 4], u: f32, motion: bool) -> Self {
+        let (aw, ah) = ((w - sl - sr).max(1.), (h - st - sb).max(1.));
+        let u = u.min(aw / 368.).min(ah / 310.);
+        let center = sl + aw * 0.5;
+        let split = ah < 510. * u || aw > ah * 1.16;
+        let rows = if split {
+            4.
+        } else if motion {
+            8.
+        } else {
+            7.
+        };
+        let pad = if aw < 530. * u && split { 10. } else { 24. };
+        let span = (aw - 2. * pad * u).min(if split { 790. } else { 456. } * u);
+        let left = center - span * 0.5;
+        let edge = center + span * 0.5;
+        let gap = (span * 0.078).clamp(16. * u, 64. * u);
+        let width = if split {
+            ((span - gap) * 0.55).max(202. * u)
+        } else {
+            span
+        };
+        let right = if split { left + width + gap } else { left };
+        let row = ((ah - 148. * u) / rows).min(68. * u);
+        let first = st + 0.5 * (ah - (rows - 1.) * row) + 4. * u;
+        Self {
+            center,
+            bottom: h - sb,
+            left,
+            width,
+            right,
+            edge,
+            first,
+            row,
+            split,
+            unit: u,
+        }
+    }
+}
+
 impl Screen for Settings {
-    fn name(&self) -> &'static str { "settings" }
+    fn name(&self) -> &'static str {
+        "settings"
+    }
+
+    fn peek(&self) -> String {
+        format!(
+            r#"{{"confirm":{},"cleared":{}}}"#,
+            self.confirm,
+            self.cleared > 0.0
+        )
+    }
+
     fn frame(&mut self, cx: &mut Cx) -> Go {
-        self.t += cx.dt;
-        self.sure -= cx.dt;
+        self.cleared = (self.cleared - cx.dt).max(0.0);
         let mut q = cx.profile.clone();
-        let old = q.clone();
-        let mut card = cx.r.gpu.caps.name.clone();
-        let info = |card: &str| format!("{} · {card} · {:.0} 毫秒 · {}×{}", cx.r.gpu.caps.backend, cx.gov.ms, cx.r.scene_size().0, cx.r.scene_size().1);
-        let mut info = [info(&card), { if card.chars().count() > 24 { card = card.chars().take(23).chain(['…']).collect() } info(&card) }];
-        let (tier, auto) = (cx.gov.tier, cx.gov.auto);
-        let motion = cx.host.caps().motion;
-        let (lab, mut leave) = (cx.host.caps().lab, false);
-        let mut wants = false;
-        let mut wipe = false;
+        let old_tier = cx.gov.tier;
+        let choice = cx.gov.choice();
+        let reason = if cx.gov.constrained() {
+            match cx.gov.power() {
+                Power::Hot | Power::Critical => "设备过热 · 暂用",
+                Power::Economise => "系统节能 · 暂用",
+                _ => "内存不足 · 暂用",
+            }
+        } else if !cx.gov.auto && choice as usize != old_tier {
+            "恢复中 · 暂用"
+        } else if choice != q.quality {
+            "本次运行"
+        } else if cx.gov.auto {
+            "自动调节"
+        } else {
+            "当前画质"
+        };
+        let status = if self.cleared > 0.0 {
+            "旅程已清除，设置已保留".to_owned()
+        } else {
+            format!("{reason}「{}」", TIER_NAMES[old_tier])
+        };
+        let caps = &cx.r.gpu.caps;
+        let (rw, rh) = cx.r.scene_size();
+        let timing = if cx.gov.ms > 0.0 {
+            format!(" · {:.0} 毫秒", cx.gov.ms)
+        } else {
+            String::new()
+        };
+        let info = |card: &str| {
+            format!(
+                "{}{}{} · {rw}×{rh}{timing}",
+                caps.backend,
+                if card.is_empty() { "" } else { " · " },
+                card
+            )
+        };
+        let adapter = [
+            info(&caps.name),
+            info(&caps.name.chars().take(20).chain(['…']).collect::<String>()),
+            info(""),
+        ];
+        let (motion, lab) = (cx.host.caps().motion, cx.host.caps().lab);
+        let (mut wants, mut leave, mut wipe, mut change_tier) = (false, false, false, false);
         let mut go = Go::Stay;
         {
             let mut p = cx.pen();
-            let (w, h, u) = (p.w, p.h, p.u);
-            let [sl, st, _, sb] = p.safe;
-            let bw = (w - 48.0 * u).min(460.0 * u);
-            let x = 0.5 * (w - bw);
+            let l = Layout::new(p.w, p.h, p.safe, p.u, motion);
+            let (c, u, x, bw) = (l.center, l.unit, l.left, l.width);
+            p.u = u;
+            let [sl, st, sr, sb] = p.safe;
+            let (w, h) = (p.w - sl - sr, p.h - st - sb);
             let turn = p.time as f32 * 0.25;
-            p.sphere(0.5 * w, 0.44 * h, w.max(h) * 0.46, 0.10, turn);
-            p.spaced(0.5 * w, st + 38.0 * u, 20.0 * u, 0.5, "设置", Align::Center, of(IVORY, 1.0));
-            let rows = 8.0;
-            let row = ((h - st - sb - if lab { 150.0 } else { 120.0 } * u) / rows).clamp(40.0 * u, 66.0 * u);
-            let mut y = st + 92.0 * u;
-            let label = |p: &mut Pen, y: f32, s: &str| { p.text(x, y + 5.0 * u, 14.5 * u, s, Align::Left, of(IVORY, 0.88)); };
-            label(&mut p, y, "画质");
-            let names = [TIER_NAMES[0], TIER_NAMES[1], TIER_NAMES[2], TIER_NAMES[3], "自动"];
-            if let Some(i) = p.choice(id("tier"), x + 58.0 * u, y - 16.0 * u, bw - 58.0 * u, 32.0 * u, &names, if q.quality > 3 { 4 } else { q.quality as usize }) { q.quality = i as u8 }
-            if auto { p.text(x + bw, y + 30.0 * u, 11.0 * u, &format!("正以「{}」运行", TIER_NAMES[tier]), Align::Right, of(BRASS, 0.7)); }
-            y += row * 1.12;
-            for (k, name, v, hi) in [("snd", "音量", &mut q.sound, 1.0), ("mus", "音乐", &mut q.music, 1.0), ("sen", "灵敏度", &mut q.sense, 2.5)] {
-                label(&mut p, y, name);
-                let mut d = *v as f64;
-                if p.slider(id(k), x + 84.0 * u, y, bw - 96.0 * u, &mut d, if hi > 2.0 { 0.3 } else { 0.0 }, hi, (hi > 2.0).then_some(1.0)) { *v = d as f32 }
-                y += row;
+            p.sphere(c, st + 0.44 * h, w.max(h) * 0.46, 0.10, turn);
+            let back = p.touch.struck(Key::Escape) || p.touch.back;
+            if self.confirm {
+                // No live sliders, navigation or destructive shortcut behind the sheet.
+                p.dim(id("veil"), 0.6);
+                let y = st + 0.5 * h;
+                let d = (w - 28. * u).min(360. * u);
+                p.panel(c - d * 0.5, y - 104. * u, d, 208. * u);
+                p.spaced(
+                    c,
+                    y - 58. * u,
+                    18. * u,
+                    0.12,
+                    "清除旅程？",
+                    Align::Center,
+                    of(IVORY, 1.0),
+                );
+                for (i, line) in [
+                    "探索、关卡、编年和信差进度将被清除。",
+                    "保留沙盒、律文和设备设置。",
+                    "这一步无法撤销。",
+                ]
+                .iter()
+                .enumerate()
+                {
+                    p.text(
+                        c,
+                        y + (-21. + 22. * i as f32) * u,
+                        13. * u,
+                        line,
+                        Align::Center,
+                        of(if i == 2 { RED } else { IVORY }, 0.83),
+                    );
+                }
+                let cancel = p.pill(
+                    id("dismiss"),
+                    c - 130. * u,
+                    y + 44. * u,
+                    116. * u,
+                    37. * u,
+                    "取消",
+                    true,
+                );
+                let erase = p.pill(
+                    id("confirm"),
+                    c + 14. * u,
+                    y + 44. * u,
+                    116. * u,
+                    37. * u,
+                    "确认清除",
+                    false,
+                );
+                wipe = erase && !cancel && !back;
+                self.confirm = !(cancel || back || wipe);
+            } else {
+                p.spaced(
+                    c,
+                    st + 35. * u,
+                    20. * u,
+                    0.5,
+                    "设置",
+                    Align::Center,
+                    of(IVORY, 1.0),
+                );
+                p.text(
+                    c,
+                    st + 61. * u,
+                    12. * u,
+                    &status,
+                    Align::Center,
+                    of(BRASS, 0.90),
+                );
+                let label = |p: &mut Pen, at: f32, y: f32, s: &str| {
+                    p.text(at, y + 5. * u, 14.5 * u, s, Align::Left, of(IVORY, 0.88));
+                };
+                let y = l.first;
+                let offset = if bw >= 260. * u {
+                    label(&mut p, x, y, "画质");
+                    58. * u
+                } else {
+                    0.
+                };
+                let names = [
+                    TIER_NAMES[0],
+                    TIER_NAMES[1],
+                    TIER_NAMES[2],
+                    TIER_NAMES[3],
+                    "自动",
+                ];
+                if let Some(i) = p.choice(
+                    id("tier"),
+                    x + offset,
+                    y - 16. * u,
+                    bw - offset,
+                    32. * u,
+                    &names,
+                    choice as usize,
+                ) {
+                    q.quality = i as u8;
+                    change_tier = true;
+                }
+                let mut y = y + l.row;
+                for (k, name, v, hi) in [
+                    ("snd", "音量", &mut q.sound, 1.0),
+                    ("mus", "音乐", &mut q.music, 1.0),
+                    ("sen", "灵敏度", &mut q.sense, 2.5),
+                ] {
+                    label(&mut p, x, y, name);
+                    let mut d = *v as f64;
+                    let sense = hi > 2.0;
+                    if p.slider(
+                        id(k),
+                        x + 73. * u,
+                        y,
+                        bw - 85. * u,
+                        &mut d,
+                        if sense { 0.3 } else { 0.0 },
+                        hi,
+                        sense.then_some(1.0),
+                    ) {
+                        *v = d as f32
+                    }
+                    y += l.row;
+                }
+                if l.split {
+                    y = l.first + if motion { 0. } else { 0.5 * l.row };
+                    let mid = (l.left + bw + l.right) * 0.5;
+                    p.ui.line(mid, l.first, mid, l.first + 3. * l.row, 1., of(BRASS, 0.18));
+                }
+                let short = l.edge - l.right < 196. * u;
+                let sw = if short { 52. } else { 68. } * u;
+                for (k, name, brief, v) in [
+                    ("buz", "振动", "振动", &mut q.buzz),
+                    ("gyr", "转动手机来环视", "转动环视", &mut q.gyro),
+                    ("flp", "反向拖动视角", "反向拖动", &mut q.flip),
+                    ("clm", "减弱闪动与晃动", "减弱闪动", &mut q.calm),
+                ] {
+                    if k == "gyr" && !motion {
+                        continue;
+                    }
+                    label(&mut p, l.right, y, if short { brief } else { name });
+                    if p.pill(
+                        id(k),
+                        l.edge - sw,
+                        y - 15. * u,
+                        sw,
+                        30. * u,
+                        if *v { "开" } else { "关" },
+                        *v,
+                    ) {
+                        *v = !*v;
+                        if k == "gyr" && *v {
+                            wants = true
+                        }
+                    }
+                    y += l.row;
+                }
+                let gap = if lab { (0.22 * w).min(120. * u) } else { 0. };
+                let y = l.bottom - 41. * u;
+                if lab
+                    && p.word(
+                        id("lab"),
+                        c - gap,
+                        y,
+                        14. * u,
+                        0.16,
+                        "技术实验室",
+                        of(BRASS, 0.95),
+                    )
+                {
+                    leave = true
+                }
+                if p.word(
+                    id("wipe"),
+                    c + gap,
+                    y,
+                    13. * u,
+                    0.10,
+                    "清除进度",
+                    of(IVORY, 0.68),
+                ) {
+                    self.confirm = true
+                }
+                if let Some(line) = adapter
+                    .iter()
+                    .find(|line| p.width(line, 10.5 * u) <= w - 32. * u)
+                {
+                    p.text(
+                        c,
+                        l.bottom - 11. * u,
+                        10.5 * u,
+                        line,
+                        Align::Center,
+                        of(IVORY, 0.54),
+                    );
+                }
+                if p.orb(
+                    id("back"),
+                    sl + 30. * u,
+                    st + 30. * u,
+                    18. * u,
+                    Icon::Back,
+                    0.0,
+                )
+                .clicked
+                    || back
+                {
+                    go = Go::Pop(Reply::Left)
+                }
             }
-            for (k, name, v) in [("buz", "振动", &mut q.buzz), ("gyr", "转动手机来环视", &mut q.gyro), ("flp", "反向拖动视角", &mut q.flip), ("clm", "减弱闪动与晃动", &mut q.calm)] {
-                if k == "gyr" && !motion { continue }
-                label(&mut p, y, name);
-                if p.pill(id(k), x + bw - 68.0 * u, y - 15.0 * u, 68.0 * u, 30.0 * u, if *v { "开" } else { "关" }, *v) { *v = !*v; if k == "gyr" && *v { wants = true } }
-                y += row;
-            }
-            if p.width(&info[0], 10.5 * u) > w - 24.0 * u { info.swap(0, 1) }
-            p.text(0.5 * w, h - sb - 42.0 * u, 10.5 * u, &info[0], Align::Center, of(IVORY, 0.35));
-            let s = if self.sure > 0.0 { "再点一次，忘记走过的一切；沙盒和律文会留下" } else { "清除进度" };
-            if lab && p.word(id("lab"), 0.5 * w, h - sb - 66.0 * u, 14.0 * u, 0.25, "技术实验室", of(BRASS, 0.9)) { leave = true }
-            if p.word(id("wipe"), 0.5 * w, h - sb - 16.0 * u, 12.0 * u, 0.1, s, of(if self.sure > 0.0 { RED } else { IVORY }, 0.55)) { if self.sure > 0.0 { wipe = true } else { self.sure = 4.0 } }
-            if p.orb(id("back"), sl + 30.0 * u, st + 30.0 * u, 18.0 * u, Icon::Back, 0.0).clicked || p.touch.struck(Key::Escape) || p.touch.back { go = Go::Pop(Reply::Left) }
         }
-        if wants { cx.host.want_motion() }
-        if leave { cx.host.lab() }
-        if wipe { q = super::Profile { quality: q.quality, sound: q.sound, music: q.music, sense: q.sense, ..Default::default() }; for k in ["visit", "explore", "annals", crate::courier::KEY] { cx.host.save(k, None) } self.sure = 0.0 }
-        if q != old {
-            if q.quality != old.quality { cx.gov.choose(q.quality); let k = cx.gov.quality(); cx.r.set_quality(k) }
-            if (q.sound, q.music) != (old.sound, old.music) { cx.sound.push(inf_audio::Cmd::Level(q.sound, q.music)) }
+        if wants {
+            cx.host.want_motion()
+        }
+        if leave {
+            cx.host.lab()
+        }
+        if wipe {
+            clear_journey(&mut q);
+            for k in ["visit", "explore", "annals", crate::courier::KEY] {
+                cx.host.save(k, None)
+            }
+            self.cleared = 3.0;
+        }
+        if change_tier {
+            cx.gov.choose(q.quality);
+            if cx.gov.tier < old_tier {
+                cx.r.trim()
+            }
+            cx.r.set_quality(cx.gov.quality());
+        }
+        if q != *cx.profile {
+            if (q.sound, q.music) != (cx.profile.sound, cx.profile.music) {
+                cx.sound.push(inf_audio::Cmd::Level(q.sound, q.music))
+            }
             *cx.profile = q;
             cx.keep();
         }
-        cx.show(&[], Look { vignette: 0.0, ..Look::default() }, false);
+        cx.show(
+            &[],
+            Look {
+                vignette: 0.0,
+                ..Look::default()
+            },
+            false,
+        );
         go
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clearing_a_journey_keeps_all_device_preferences() {
+        let mut q = Profile {
+            quality: 1,
+            gyro: true,
+            calm: true,
+            flip: true,
+            buzz: false,
+            sense: 1.65,
+            sound: 0.17,
+            music: 0.28,
+            ..Profile::default()
+        };
+        let preferences = q.clone();
+        q.solve("wake", 56, 1);
+        q.cores = 12;
+        q.once(3);
+        clear_journey(&mut q);
+        assert_eq!(q, preferences);
+    }
+
+    #[test]
+    fn safe_areas_leave_distinct_rows_and_footer() {
+        for (w, h, safe) in [
+            (320., 568., [0., 20., 0., 20.]),
+            (568., 320., [42., 0., 36., 21.]),
+            (844., 390., [64., 0., 44., 24.]),
+            (390., 390., [0.; 4]),
+            (1024., 768., [0.; 4]),
+            (390., 844., [0., 59., 0., 34.]),
+        ] {
+            for motion in [false, true] {
+                let l = Layout::new(
+                    w,
+                    h,
+                    safe,
+                    (f32::min(w, h) / 390.).clamp(0.82, 1.45),
+                    motion,
+                );
+                let u = l.unit;
+                assert!(l.row >= 40. * u && l.width >= 200. * u);
+                assert!(l.edge - l.right >= 118. * u);
+                let rows = if l.split {
+                    4.
+                } else if motion {
+                    8.
+                } else {
+                    7.
+                };
+                assert!(l.first - safe[1] > 84. * u);
+                assert!(l.first + (rows - 1.) * l.row < l.bottom - 85. * u);
+            }
+        }
     }
 }

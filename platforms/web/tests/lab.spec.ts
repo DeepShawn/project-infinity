@@ -1,6 +1,8 @@
+import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
+import type { Pace } from '../src/film'
 
-type Lab = { lab?: { done: boolean; outcomes: ({ id: string; ok: boolean; same: boolean; hash: string } | undefined)[]; speeds: Record<string, number>; paces: Record<string, { fps: number; memory: number }> } }
+type Lab = { lab?: { done: boolean; outcomes: ({ id: string; ok: boolean; same: boolean; hash: string } | undefined)[]; speeds: Record<string, number>; paces: Record<string, Pace> } }
 
 async function open(page: Page, query = ''): Promise<string[]> {
   const errors: string[] = []
@@ -44,8 +46,32 @@ test('测速与放映：真正的游戏在实验室里运行', async ({ page }) 
   await expect(page.locator('#stage')).toBeHidden({ timeout: 180_000 })
   const paces = await page.evaluate(() => (window as Lab).lab!.paces)
   expect(Object.keys(paces)).toEqual(['0 0', '1 0', '2 0', '3 0', '4 0'])
-  expect(Object.values(paces).every((p) => p.fps > 0 && p.memory > 1e6)).toBe(true)
+  for (const p of Object.values(paces)) {
+    expect(p.frames).toBeGreaterThanOrEqual(2)
+    expect(p.fps).toBeCloseTo(1000 * p.frames / p.elapsed, 6)
+    expect(p.memory).toBeGreaterThan(1e6)
+    expect(p.slow).toBeGreaterThanOrEqual(p.median)
+    expect(p.slow).toBeLessThanOrEqual(p.max)
+    expect(p.stall).toBe(Math.max(p.max, p.lead, p.tail))
+    expect(p.lead + p.tail + p.max).toBeLessThanOrEqual(p.elapsed + 0.1)
+    expect(p.width * p.height).toBeGreaterThan(0)
+  }
+  const data = page.waitForEvent('download')
+  await page.click('#export')
+  const report = JSON.parse(await readFile(await (await data).path(), 'utf8'))
+  expect(report.schema).toBe('infinity-lab/1')
+  expect(report.quick).toBe(true)
+  expect(report.sessions.roll.state).toBe('complete')
+  expect(report.sessions.roll.elapsed).toBeGreaterThan(0)
+  expect(report.paces).toEqual(paces)
+  expect(report.trials.length).toBeGreaterThanOrEqual(29)
   await expect(page.locator('#words')).toContainText('行星的地面：省电')
+  // Cancelling while the next engine is still loading leaves no active frame.
+  await page.click('[data-minutes="30"]')
+  await page.click('#stop')
+  await expect(page.locator('#stage')).toBeHidden()
+  await expect(page.locator('#words')).toContainText('已手动停止')
+  await expect(page.locator('#screen iframe')).toHaveCount(0)
   // The game that was measured has left nothing behind on this device.
   expect(await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))).toEqual([])
   expect(errors).toEqual([])

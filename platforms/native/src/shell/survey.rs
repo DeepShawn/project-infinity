@@ -18,7 +18,7 @@ struct Layout {
 
 impl Survey {
     pub(super) fn open(plan: &Plan) -> Option<Self> {
-        (plan.stop.is_some() || std::env::var_os("INFINITY_SURVEY").is_some() || std::env::args().any(|v| v == "--selftest"))
+        (plan.stop.is_some() || std::env::var_os("INFINITY_SURVEY").is_some() || std::env::var_os("INFINITY_SELFTEST").is_some() || std::env::args().any(|v| v == "--selftest"))
             .then(Self::default)
     }
     pub(super) fn wake(&mut self, on: bool) {
@@ -26,6 +26,8 @@ impl Survey {
         log::info!("PROBE {}", if on { "shown" } else { "hidden" });
     }
     pub(super) fn observe(&mut self, app: &App, size: (u32, u32), scale: f32) {
+        #[cfg(target_os = "ios")]
+        crate::simulator::submitted(app.r.presented);
         let view = app.screen();
         let control = match view {
             "home" => "letter",
@@ -47,6 +49,8 @@ impl Survey {
             // evidence the user can see or touch the settled control.
             self.since = None;
             log::info!("PROBE hit {view} {control} {} {} {} {}", at[0], at[1], size.0, size.1);
+            #[cfg(target_os = "ios")]
+            if view == "home" { crate::simulator::ready() }
         }
     }
 }

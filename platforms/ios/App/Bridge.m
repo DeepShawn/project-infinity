@@ -141,6 +141,13 @@ bool inf_call(const char *what, const char *a, const char *b, const uint8_t *dat
     return true;
 }
 
+static void powerLimits(void) {
+    NSProcessInfo *p = NSProcessInfo.processInfo;
+    NSInteger state = p.thermalState;
+    if (p.lowPowerModeEnabled && state < 1) state = 1;
+    say(@"power", @(state).stringValue);
+}
+
 /// Before the game starts: its sound goes along with the player's music and with the silent switch.
 void inf_prepare(void) {
     [AVAudioSession.sharedInstance setCategory:AVAudioSessionCategoryAmbient error:nil];
@@ -148,5 +155,8 @@ void inf_prepare(void) {
     NSNotificationCenter *c = NSNotificationCenter.defaultCenter;
     // Sensors cost power, so they rest while the game does.
     [c addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:nil usingBlock:^(NSNotification *_) { if (motion.deviceMotionActive) [motion stopDeviceMotionUpdates]; }];
-    [c addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:nil usingBlock:^(NSNotification *_) { if (motion) feel(); }];
+    [c addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:nil usingBlock:^(NSNotification *_) { if (motion) feel(); powerLimits(); }];
+    [c addObserverForName:NSProcessInfoThermalStateDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *_) { powerLimits(); }];
+    [c addObserverForName:NSProcessInfoPowerStateDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *_) { powerLimits(); }];
+    powerLimits();
 }

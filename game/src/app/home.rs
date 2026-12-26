@@ -5,17 +5,33 @@ use inf_audio::Cmd;
 use inf_core::{V3, m, v3};
 use inf_renderer::{Align, Layer, Look, deep::{Camera, WebView}};
 
-pub struct Home { mail: super::inbox::Inbox, seed: u64, asked: bool, ready: bool, t: f32, turn: [f64; 2], spin: f64, far: f64, heard: bool, visit: Option<Vec<u8>> }
-impl Home { pub fn new(seed: u64) -> Home { Home { mail: Default::default(), seed, asked: false, ready: false, t: 0.0, turn: [0.3, 0.25], spin: 0.06, far: 3.4, heard: false, visit: None } } }
+pub struct Home { mail: super::inbox::Inbox, seed: u64, request: Option<u64>, t: f32, turn: [f64; 2], spin: f64, far: f64, heard: bool, visit: Option<Vec<u8>> }
+impl Home { pub fn new(seed: u64) -> Home { Home { mail: Default::default(), seed, request: None, t: 0.0, turn: [0.3, 0.25], spin: 0.06, far: 3.4, heard: false, visit: None } } }
 impl Screen for Home {
     fn name(&self) -> &'static str { "home" }
     fn event(&mut self, cx: &mut Cx, e: &Event) { self.mail.event(cx, e) }
     fn back(&mut self, cx: &mut Cx, _: &super::Reply) { self.heard = false; self.visit = cx.host.load("visit") }
-    fn done(&mut self, cx: &mut Cx, _: u64, d: &mut Done) -> bool { let Done::Web(w) = d else { return false }; cx.r.deep.add_web(&cx.r.gpu, self.seed, w); self.ready = true; self.t = 0.0; cx.gov.reset(); true }
+    fn done(&mut self, cx: &mut Cx, id: u64, d: &mut Done) -> bool {
+        // Returning from a visit can leave a web for an entirely different
+        // seed in the queue. Only the request made by this screen is ours.
+        if !super::work::claim(&mut self.request, id) { return false }
+        if let Done::Web(w) = d {
+            cx.r.deep.add_web(&cx.r.gpu, self.seed, w);
+            cx.gov.reset();
+        }
+        true
+    }
     fn frame(&mut self, cx: &mut Cx) -> Go {
-        if !self.asked { self.asked = true; self.visit = cx.host.load("visit"); let (g, n) = [(32, 24_000), (64, 60_000), (64, 110_000), (64, 220_000)][cx.gov.tier]; cx.submit(Task::Web { seed: self.seed, grid: g, count: n }); }
-        if !self.heard { self.heard = true; cx.sound.push(Cmd::Pad { root: 41.2, scale: 4, bright: 0.45, gain: 0.55 }); cx.sound.push(Cmd::Space(1.0)); cx.sound.push(Cmd::Choir(vec![])); cx.sound.push(Cmd::Dive { at: 0.0, gain: 0.0 }) }
-        if self.ready { self.t += cx.dt }
+        // Check the actual GPU cache. Deep exploration and memory warnings
+        // may have evicted this web since the last visit to the title.
+        let ready = cx.r.deep.has_web(self.seed);
+        if !ready && self.request.is_none() {
+            let (grid, count) = [(32, 24_000), (64, 60_000), (64, 110_000), (64, 220_000)][cx.gov.tier];
+            self.request = Some(cx.submit(Task::Web { seed: self.seed, grid, count }));
+        }
+        if !self.heard { self.visit = cx.host.load("visit"); self.heard = true; cx.sound.push(Cmd::Pad { root: 41.2, scale: 4, bright: 0.45, gain: 0.55 }); cx.sound.push(Cmd::Space(1.0)); cx.sound.push(Cmd::Choir(vec![])); cx.sound.push(Cmd::Dive { at: 0.0, gain: 0.0 }) }
+        // Never gate navigation on the asynchronous sky.
+        self.t += cx.dt;
         let g = cx.touch.gesture();
         if g.n > 0 { self.spin = (g.pan[0] * 0.006) as f64 / cx.dt.max(0.004) as f64; self.turn[1] = (self.turn[1] + g.pan[1] as f64 * 0.005).clamp(-1.3, 1.3) }
         self.spin += (0.06 - self.spin) * (1.0 - m::exp(-1.8 * cx.dt as f64));
@@ -24,7 +40,6 @@ impl Screen for Home {
         let mut go = Go::Stay;
         let mut read = false;
         let (mut enter, mut table, mut studio) = (false, false, false);
-        let ready = self.ready;
         let t = self.t;
         let visit = self.visit.is_some();
         {

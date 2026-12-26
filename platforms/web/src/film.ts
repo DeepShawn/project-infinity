@@ -1,13 +1,21 @@
 /** Plays the real game inside a frame of the page and watches how fast its pictures come. */
 export type View = { name: string; screen: string; code: string; ready?: string | null }
-/** Pictures a second, the time of the slowest one in twenty, and the memory of the engine. */
-export type Pace = { fps: number; slow: number; memory: number }
-type Inside = Window & { infinity?: { frames: number; memory(): number; game: { screen(): string; home(): void; open(c: string): boolean; stats(): string; spot(key: string): Float32Array | undefined; peek(): string } } }
+/** Successful presentation requests, with wall-clock gaps in milliseconds.
+ * memory counts linear pages of the main and worker Wasm modules only. */
+export type Pace = {
+  fps: number; slow: number; median: number; max: number; memory: number
+  lead: number; tail: number; stall: number
+  frames: number; elapsed: number; tier: number; scale: number; width: number; height: number
+  warnings: number; webs: number; galaxies: number; backend: string
+}
+type Stats = Pick<Pace, 'backend' | 'width' | 'height' | 'tier' | 'scale' | 'warnings' | 'webs' | 'galaxies'> & { gpu: string }
+type Inside = Window & { infinity?: { frames: number; memory(): number; onPicture?: () => void; game: { screen(): string; home(): void; open(c: string): boolean; stats(): string; spot(key: string): Float32Array | undefined; peek(): string } } }
 export class Stopped extends Error {}
 
 export class Film {
   private readonly frame = document.createElement('iframe')
   private times = 0
+  private cancel?: () => void
   stopped = false
   constructor(box: HTMLElement) {
     this.frame.title = '正在测量的游戏'
@@ -15,7 +23,13 @@ export class Film {
     box.replaceChildren(this.frame)
   }
   private get inside(): Inside { return this.frame.contentWindow as Inside }
-  private wait(ms: number): Promise<void> { return new Promise((ok, no) => setTimeout(() => (this.stopped ? no(new Stopped()) : ok()), ms)) }
+  private wait(ms: number): Promise<void> {
+    if (this.stopped) return Promise.reject(new Stopped())
+    return new Promise((ok, no) => {
+      const timer = setTimeout(() => { this.cancel = undefined; ok() }, ms)
+      this.cancel = () => { clearTimeout(timer); this.cancel = undefined; no(new Stopped()) }
+    })
+  }
   private async until(f: () => boolean | undefined, limit = 90_000): Promise<void> {
     const from = performance.now()
     while (!f()) { if (performance.now() - from > limit) throw new Error('等得太久了'); await this.wait(60) }
@@ -44,19 +58,40 @@ export class Film {
     await this.until(() => g.screen() === v.screen)
     await this.loaded(v)
   }
-  stats(): { backend: string; gpu: string; width: number; height: number } { return JSON.parse(this.inside.infinity!.game.stats()) }
+  stats(): Stats { return JSON.parse(this.inside.infinity!.game.stats()) }
   async watch(settle: number, time: number): Promise<Pace> {
     await this.wait(settle)
-    const w = this.inside, gaps: number[] = []
-    let on = true, last = 0, seen = w.infinity!.frames
-    const from = performance.now(), first = seen
-    const f = (t: number) => { if (!on) return; if (w.infinity && w.infinity.frames !== seen) { if (last) gaps.push(t - last); last = t; seen = w.infinity.frames } w.requestAnimationFrame(f) }
-    w.requestAnimationFrame(f)
-    await this.wait(time)
-    on = false
-    const took = performance.now() - from
-    gaps.sort((a, b) => a - b)
-    return { fps: ((w.infinity!.frames - first) * 1000) / took, slow: gaps[Math.floor(gaps.length * 0.95)] ?? took, memory: w.infinity!.memory() }
+    const current = this.inside.infinity!, gaps: number[] = []
+    const from = performance.now(), first = current.frames
+    let last = 0, lead = 0, hidden = document.hidden
+    const visibility = () => { hidden ||= document.hidden }
+    document.addEventListener('visibilitychange', visibility)
+    current.onPicture = () => {
+      const t = performance.now()
+      if (last) gaps.push(t - last)
+      else lead = t - from
+      last = t
+    }
+    try {
+      await this.wait(time)
+      // Even a short smoke run must contain real pictures, not just calls
+      // of requestAnimationFrame while a queue is still full.
+      await this.until(() => gaps.length > 0, 30_000)
+      if (hidden) throw new Error('页面已离开前台，请保持亮屏重测')
+      if (this.inside.infinity !== current) throw new Error('测量期间引擎发生重载')
+      const end = performance.now(), elapsed = end - from, tail = end - last, frames = current.frames - first
+      const { tier, scale, width, height, warnings, webs, galaxies, backend } = this.stats()
+      gaps.sort((a, b) => a - b)
+      return {
+        lead, tail, stall: Math.max(lead, tail, gaps.at(-1)!),
+        frames, elapsed, fps: frames * 1000 / elapsed, slow: gaps[Math.ceil(gaps.length * 0.95) - 1]!,
+        median: gaps[Math.floor((gaps.length - 1) / 2)]!, max: gaps.at(-1)!, memory: current.memory(),
+        tier, scale, width, height, warnings, webs, galaxies, backend,
+      }
+    } finally {
+      delete current.onPicture
+      document.removeEventListener('visibilitychange', visibility)
+    }
   }
-  close(): void { this.stopped = true; this.frame.remove() }
+  close(): void { this.stopped = true; this.cancel?.(); this.frame.remove() }
 }

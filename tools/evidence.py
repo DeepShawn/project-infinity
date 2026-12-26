@@ -54,7 +54,7 @@ def web(folder, out):
         require((folder / "web" / name).is_file(), "缺少 " + name)
     require(any((folder / "web/assets").glob("*.wasm")), "缺少主程序")
     reports = sorted(folder.glob("browser-*/report.json"))
-    require(sum(p.parent.name.startswith("browser-chromium-") for p in reports) == 3, "缺少 Chromium 分片")
+    require(sum(p.parent.name.startswith("browser-chromium-") for p in reports) == 5, "缺少 Chromium 分片")
     require(sum(p.parent.name.startswith("browser-webkit-") for p in reports) == 1, "缺少 WebKit 报告")
     rows = ["| 浏览器任务 | 首次通过 | 重试后通过 | 跳过 | 失败 |", "|---|---:|---:|---:|---:|"]
     for p in reports:
@@ -66,6 +66,23 @@ def web(folder, out):
     rows += ["", "移动端数据来自浏览器模拟。重试与跳过项请查阅对应的 JUnit XML 和浏览器原始报告。", "",
              "静态文件的完整性和首屏体积由构建任务检查。Pages 地址与部署结果见独立的发布任务。"]
     return rows
+
+
+def endurance(folder, out, version, sha):
+    src = folder / "endurance" / "report.json"
+    data = json.loads(src.read_text())
+    require(data["schema"] == "infinity-lab/1" and data["build"] == f"{version} · {sha[:7]}", "耐久测试版本不匹配")
+    run = data["sessions"]["endurance"]
+    require(run["state"] == "complete" and data["quick"] is False and run["elapsed"] >= 120000, "没有完成两分钟实测")
+    marks = data["marks"]
+    require(marks and marks[-1]["minute"] >= 2, "记录过短")
+    for item in marks:
+        require(item["frames"] >= 2 and item["elapsed"] >= 11995, "采样时间或帧数不足")
+        actual = 1000 * item["frames"] / item["elapsed"]
+        require(abs(actual - item["fps"]) < 1e-6, "帧率与原始样本不符")
+    shutil.copyfile(src, out / "endurance.json")
+    shutil.copyfile(src.with_name("summary.md"), out / "endurance.md")
+    return ["", f"另附 {len(marks)} 份连续观测样本，前台运行 {run['elapsed']/1000:.1f} 秒。软件渲染视口的结果见 endurance.md 和 endurance.json。"]
 
 
 def native(folder, out):
@@ -115,6 +132,8 @@ def collect(kind, folder, out):
     url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{int(os.environ['GITHUB_RUN_ID'])}"
     summary = ["# 掌中无限 " + v, "", f"提交 `{sha}` · [构建与测试记录]({url})", ""]
     summary += (web if kind == "web" else native)(folder, out)
+    if kind == "web":
+        summary += endurance(folder, out, v, sha)
     (out / "TEST-REPORT.md").write_text("\n".join(summary) + "\n")
     for src in ["CHANGELOG.md", "docs/review/devices.md", "assets/fonts/OFL.txt"]:
         shutil.copyfile(ROOT / src, out / Path(src).name)

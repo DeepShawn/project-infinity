@@ -9,6 +9,7 @@ const CODE = /[#&]w=([A-Za-z0-9_-]+)/
 export class Page {
   game: Game | undefined
   private worker: Worker | undefined
+  workerBytes = 0
   // Keep the small instructions, never a second copy of the generated mesh.
   // A tab may lose its worker with a whole planet of requests still in flight.
   private readonly pending = new Map<number, Uint8Array>()
@@ -20,8 +21,9 @@ export class Page {
     try {
       const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'infinity' })
       this.worker = w
-      w.onmessage = ({ data }: MessageEvent<{ ready?: true; id: number; out: Uint8Array }>) => {
+      w.onmessage = ({ data }: MessageEvent<{ ready?: true; id: number; out: Uint8Array; bytes: number }>) => {
         if (this.worker !== w) return
+        if (Number.isSafeInteger(data.bytes) && data.bytes >= 0) this.workerBytes = data.bytes
         if (data.ready) this.ready = true
         else if (this.pending.delete(data.id)) {
           this.watch()
@@ -150,6 +152,7 @@ export class Page {
     clearTimeout(this.watchdog)
     this.worker?.terminate()
     this.worker = undefined
+    this.workerBytes = 0
     this.ready = false
     // Do not call back into Wasm during submit. The caller is borrowing the game.
     const next = () => {

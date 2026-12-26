@@ -30,7 +30,7 @@ pub const GOLDEN: &str = include_str!("../../../tests/golden.txt");
 pub fn golden(id: &str) -> Option<u64> { GOLDEN.lines().filter_map(|l| l.split_once(' ')).find(|l| l.0 == id).and_then(|l| u64::from_str_radix(l.1.trim(), 16).ok()) }
 pub fn trial(id: &str) -> Option<&'static Trial> { TRIALS.iter().find(|t| t.id == id) }
 
-fn quote(s: &str) -> String { format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n")) }
+use inf_core::codec::quoted as quote;
 /// All experiments, measurements and views, as JSON.
 pub fn index() -> String {
     let t: Vec<String> = TRIALS.iter().map(|t| format!("{{\"id\":{},\"group\":{},\"name\":{},\"about\":{}}}", quote(t.id), quote(t.group), quote(t.name), quote(t.about))).collect();

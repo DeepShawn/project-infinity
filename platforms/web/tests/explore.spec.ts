@@ -29,6 +29,18 @@ test('探索：一触之后，从宇宙网落到一颗行星的地面', async ({
   // The law stands within reach, and opens its first room.
   await g.tap('core')
   await g.reaches('chamber')
+  // A law room shares its solver with the star atlas. Pause has to freeze
+  // both the traveller and the guide, even while the worker finishes.
+  await g.tap('pause')
+  await g.tap('m2')
+  await expect.poll(async () => Number((await g.peek()).guideTick)).toBeGreaterThan(0)
+  await g.tap('pause')
+  const paused = await g.peek()
+  const frame = await g.frames()
+  await expect.poll(() => g.frames()).toBeGreaterThan(frame + 3)
+  expect((await g.peek()).guideTick).toBe(paused.guideTick)
+  await g.tap('m2')
+  await expect.poll(async () => (await g.peek()).guide).toBe(false)
   g.clean()
 })
 })

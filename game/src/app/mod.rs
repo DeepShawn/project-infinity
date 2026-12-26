@@ -9,6 +9,7 @@ pub mod atlas;
 pub mod beast;
 pub mod ride;
 pub mod explore;
+mod governor;
 pub mod home;
 mod inbox;
 mod letter;
@@ -23,11 +24,12 @@ pub mod touch;
 mod town;
 pub mod work;
 
+pub use governor::{Governor, Power, TIERS, TIER_NAMES};
 pub use profile::Profile;
 pub use touch::{Event, Key, Touch};
 use inf_audio::{Cmd, Hit, Kind};
-use inf_core::{clock::FrameStats, save::{Kind as Kind2, Save}};
-use inf_renderer::{Frame, Gpu, Layer, Look, Quality, Renderer, wgpu};
+use inf_core::save::{Kind as Kind2, Save};
+use inf_renderer::{Frame, Gpu, Layer, Look, Renderer, wgpu};
 use pen::*;
 use work::{Done, Task};
 
@@ -136,50 +138,6 @@ fn dotted(c: char, px: f32) -> inf_renderer::text::Raster {
     let data = (0..n * n).map(|i| { let mut s = 0; for k in 0..16 { let (x, y) = ((i % n) as f32 + (k % 4) as f32 * 0.25 + 0.125, (i / n) as f32 + (k / 4) as f32 * 0.25 + 0.125); s += on(x * 16.0 / n as f32, y * 16.0 / n as f32) as u32 } (s * 255 / 16) as u8 }).collect();
     inf_renderer::text::Raster { w: n, h: n, left: 0.0, top: (px * 0.86).round(), adv: px, data }
 }
-/// Keeps the picture smooth by drawing fewer pixels, and on weak devices fewer things.
-pub struct Governor { stats: FrameStats, wait: f32, pub tier: usize, pub auto: bool, scale: f32, good: f32, patience: f32, /** Milliseconds a frame may take. */ pub budget: f32, pub ms: f32, /** Very long frames in a row. */ late: u32 }
-pub const TIERS: [Quality; 4] = [Quality::LOW, Quality::NORMAL, Quality::ULTRA, Quality::EXTREME];
-pub const TIER_NAMES: [&str; 4] = ["省电", "标准", "精致", "极限"];
-impl Governor {
-    pub fn new(choice: u8, caps: &Caps, gpu: &Gpu) -> Governor {
-        let guess = if gpu.caps.name.to_lowercase().contains("swiftshader") || gpu.caps.name.contains("llvmpipe") { 0 } else if caps.phone { if gpu.caps.gl || (caps.memory > 0.0 && caps.memory < 4.0) { 0 } else { 1 } } else if gpu.caps.gl { 1 } else { 2 };
-        Governor { stats: FrameStats::default(), wait: 2.0, tier: if choice < 4 { choice as usize } else { guess }, auto: choice >= 4, scale: 1.0, good: 0.0, patience: 5.0, budget: 17.5, ms: 0.0, late: 0 }
-    }
-    pub fn quality(&self) -> Quality { Quality { scale: self.scale, ..TIERS[self.tier] } }
-    pub fn choose(&mut self, choice: u8) { if choice < 4 { self.tier = choice as usize; self.auto = false } else { self.auto = true } self.scale = 1.0; self.reset() }
-    /// Forgets the past after something that takes long once.
-    pub fn reset(&mut self) { self.stats.clear(); self.wait = 1.2 }
-    /// Takes the time since the last frame. Returns true when the quality should change.
-    pub fn frame(&mut self, dt: f32) -> bool {
-        if dt <= 0.0 { return false }
-        // One very long frame is an interruption. Several in a row are a device out of breath, and
-        // it should not have to wait for forty of them.
-        if dt > 0.4 { self.late += 1; if self.late < 5 { return false } self.late = 0; self.ms = dt * 1000.0; return self.lower(0.62) }
-        self.late = 0;
-        self.wait -= dt;
-        if self.wait > 0.0 { return false }
-        self.stats.push(dt * 1000.0);
-        if self.stats.len() < 40 { return false }
-        let ms = self.stats.quantile(0.6);
-        self.ms = ms;
-        let limit = if self.tier == 0 { self.budget.max(34.0) } else { self.budget };
-        if ms > limit * 1.18 {
-            // Pixels cost about in proportion to their number.
-            return self.lower((limit / ms).sqrt().clamp(0.8, 0.97));
-        } else if ms < limit * 1.05 && self.scale < 1.0 {
-            self.good += dt;
-            if self.good > self.patience { self.good = 0.0; self.scale = (self.scale * 1.08).min(1.0); self.stats.clear(); return true }
-        }
-        false
-    }
-    fn lower(&mut self, by: f32) -> bool {
-        self.good = 0.0;
-        if self.scale > 0.52 { self.scale = (self.scale * by).max(0.5); self.patience = (self.patience * 1.6).min(60.0); self.reset(); self.wait = 0.3; return true }
-        if self.auto && self.tier > 0 { self.tier -= 1; self.scale = 0.85; self.reset(); return true }
-        false
-    }
-}
-
 pub struct App {
     pub r: Renderer, pub host: Box<dyn Host>, pub touch: Touch, pub profile: Profile, sound: Vec<Cmd>,
     stack: Vec<Box<dyn Screen>>, next: Option<Go>, veil: f32,
@@ -216,11 +174,34 @@ impl App {
         self.touch.event(&e);
         match e {
             Event::Hide => { self.hidden = true; self.each(|s, cx| s.hide(cx)); self.remember(); self.host.sound(vec![Cmd::Level(0.0, 0.0)]) }
-            Event::Show => { self.hidden = false; self.gov.reset(); self.volume() }
+            Event::Show => {
+                self.hidden = false;
+                self.debt = 0.0;
+                self.unseen = 0.0;
+                self.pace = [0.0; 3];
+                self.gov.reset();
+                self.volume()
+            }
             Event::Text(_) | Event::File { .. } => self.answers.push(e),
             _ => {}
         }
     }
+    /// The system needs memory now. Immutable skies can be regenerated
+    /// from the seed. Never touch the user's save or a running timeline.
+    pub fn memory_warning(&mut self) {
+        self.gov.memory_warning();
+        self.r.trim();
+        self.r.set_quality(self.gov.quality());
+    }
+
+    /// React to thermal and power-saving signals without persisting them.
+    pub fn thermal(&mut self, power: Power) {
+        let old = self.gov.tier;
+        self.gov.thermal(power);
+        if self.gov.tier < old { self.r.trim() }
+        self.r.set_quality(self.gov.quality());
+    }
+
     pub fn volume(&mut self) { self.sound.push(Cmd::Level(self.profile.sound, self.profile.music)) }
     fn remember(&mut self) { self.host.save("profile", Some(&self.profile.store())); self.dirty = false }
     /// Where a control is on the screen: `name`, or `name:3` for one of a row.
@@ -280,14 +261,18 @@ impl App {
     pub fn live(&mut self, dt: f32) { self.run(dt, false) }
     /// One picture. `dt` is the time since the last one, in seconds.
     pub fn frame(&mut self, dt: f32) {
-        if self.hidden { return }
+        if self.hidden || !dt.is_finite() || dt < 0.0 { return }
         // While the device still works at the last pictures, time goes on without a new one.
         // But the world goes on, and fingers are heard.
         self.debt += dt;
         self.unseen += dt;
         if self.r.gpu.behind() && self.debt < 3.0 { if self.unseen > 0.03 { let dt = std::mem::take(&mut self.unseen); self.step(dt.min(0.1)) } return }
         let dt = std::mem::take(&mut self.debt);
-        if self.gov.frame(dt) { let q = self.gov.quality(); self.r.set_quality(q) }
+        let tier = self.gov.tier;
+        if self.gov.frame(dt) {
+            if self.gov.tier < tier { self.r.trim() }
+            self.r.set_quality(self.gov.quality());
+        }
         // Where a picture takes half a second, nobody shall live in slow motion: what was not seen
         // happens all the same, as long as the processor has time for it. One hiccup is forgiven.
         let past = std::mem::take(&mut self.unseen);
@@ -378,27 +363,4 @@ impl Host for Quiet {
     fn copy(&mut self, text: &str) -> bool { self.copied.push(text.into()); true }
     fn submit(&mut self, id: u64, t: Task) { self.work.submit(id, t) }
     fn poll(&mut self) -> Option<(u64, Done)> { self.work.poll() }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn governor(tier: usize, auto: bool) -> Governor { Governor { stats: FrameStats::default(), wait: 0.0, tier, auto, scale: 1.0, good: 0.0, patience: 5.0, budget: 17.5, ms: 0.0, late: 0 } }
-    #[test] fn a_device_out_of_breath_gets_help() {
-        // So slow that every frame could be an interruption.
-        let mut g = governor(1, true);
-        let changes = (0..40).filter(|_| g.frame(0.9)).count();
-        assert!(changes >= 3 && g.tier == 0 && g.scale <= 0.86, "{changes} {} {}", g.tier, g.scale);
-        // A real interruption changes nothing.
-        let mut g = governor(1, true);
-        for k in 0..30 { assert!(!g.frame(if k % 7 == 0 { 3.0 } else { 0.0166 })) }
-        assert_eq!((g.tier, g.scale), (1, 1.0));
-    }
-    #[test] fn quality_follows_the_time_a_frame_takes() {
-        let mut g = governor(2, false);
-        for _ in 0..4000 { g.frame(0.040); }
-        assert!(g.tier == 2 && g.scale < 0.55, "who chose a level keeps it, with fewer pixels: {}", g.scale);
-        for _ in 0..40000 { g.frame(0.0166); }
-        assert_eq!(g.scale, 1.0, "and gets them back");
-    }
 }

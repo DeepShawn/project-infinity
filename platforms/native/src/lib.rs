@@ -47,14 +47,32 @@ pub fn main(args: &[String]) -> i32 {
     match shell::run(el, dir, plan) { Ok(()) => 0, Err(e) => { log::error!("{e}"); os::regret(&e); 1 } }
 }
 
-/// On iOS the simulator collects this process's console and the app's report.
+/// Keep the second Metal device, physics benchmarks and shader compilation
+/// out of UIApplication launch. The window must present again after the test.
 #[cfg(target_os = "ios")]
-fn on_request(dir: &std::path::Path) {
-    if std::env::var_os("INFINITY_SELFTEST").is_none() && !std::env::args().any(|a| a == "--selftest") { return }
-    let dir = dir.join("selftest");
-    let work = move || { let ok = selftest::run(&dir); log::info!("SELFTEST {}", if ok { "PASSED" } else { "FAILED" }) };
-    // Shaders are compiled on this thread, and that takes a deep stack.
-    let _ = std::thread::Builder::new().name("selftest".into()).stack_size(16 << 20).spawn(work);
+mod simulator {
+    use std::sync::{Once, atomic::{AtomicBool, Ordering}};
+    static START: Once = Once::new();
+    static FINISHED: AtomicBool = AtomicBool::new(false);
+
+    pub fn ready() {
+        START.call_once(|| {
+            if std::env::var_os("INFINITY_SELFTEST").is_none() && !std::env::args().any(|a| a == "--selftest") { return }
+            let dir = crate::os::data().join("selftest");
+            let work = move || {
+                let ok = crate::selftest::run(&dir);
+                log::info!("SELFTEST {}", if ok { "PASSED" } else { "FAILED" });
+                FINISHED.store(true, Ordering::Release);
+            };
+            if let Err(e) = std::thread::Builder::new().name("selftest".into()).stack_size(16 << 20).spawn(work) {
+                log::error!("SELFTEST FAILED {e}");
+            }
+        });
+    }
+
+    pub fn submitted(count: u64) {
+        if FINISHED.swap(false, Ordering::AcqRel) { log::info!("PROBE after selftest {count}") }
+    }
 }
 
 /// `main.m` calls this.
@@ -64,7 +82,6 @@ pub extern "C" fn infinity_start() {
     let dir = os::data();
     note::begin(Some(&dir));
     log::info!("{}", selftest::version());
-    on_request(&dir);
     let el = winit::event_loop::EventLoop::new().expect("an event loop");
     if let Err(e) = shell::run(el, dir, shell::Plan::default()) { log::error!("{e}") }
 }

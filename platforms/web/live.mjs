@@ -1,0 +1,106 @@
+// Exercise the exact URL and its installed offline copy in a clean browser.
+// Only navigate, read and touch. This script neither deploys nor uploads data.
+import { chromium, devices } from '@playwright/test'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import assert from 'node:assert/strict'
+
+const [address, revision, out] = process.argv.slice(2)
+if (!address || !revision || !out) throw new Error('node live.mjs <pages-url> <revision> <proof-dir>')
+const url = new URL(address)
+if (!url.pathname.endsWith('/')) url.pathname += '/'
+if (url.hostname === 'localhost') url.search = '?sw=1'
+const browser = await chromium.launch({
+  channel: 'chromium',
+  args: ['--headless=new', '--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
+})
+const result = { address: url.href, revision, browser: browser.version(), steps: [], errors: [] }
+const context = await browser.newContext({ ...devices['Pixel 7'], viewport: { width: 360, height: 720 }, deviceScaleFactor: 1 })
+const page = await context.newPage()
+page.setDefaultTimeout(90000)
+page.on('pageerror', (e) => result.errors.push(e.message))
+page.on('console', (m) => { if (m.type() === 'error') result.errors.push(m.text().slice(0, 340)) })
+page.on('request', (r) => {
+  if (!r.url().startsWith(url.origin + url.pathname) && !/^(data|blob):/.test(r.url())) result.errors.push('跨域或跨目录请求 ' + r.url())
+})
+await mkdir(out, { recursive: true })
+const picture = async (name) => {
+  // A control is laid out before the transition has fully uncovered it.
+  if (name === 'home' || name === 'filter' || name === 'offline') {
+    const t = await page.evaluate(() => JSON.parse(window.infinity.game.stats()).time)
+    const ready = name === 'home' ? Math.max(3.5, t + 1.2) : t + 0.75
+    await page.waitForFunction(at => JSON.parse(window.infinity.game.stats()).time >= at, ready)
+  }
+  const state = await page.evaluate(() => ({
+    page: location.pathname, screen: window.infinity?.game.screen(),
+    frames: window.infinity?.frames, online: navigator.onLine, time: performance.now(),
+  }))
+  result.steps.push({ name, ...state })
+  console.log(name, state)
+  await page.screenshot({ path: join(out, name + '.png') })
+}
+const enter = async (screen) => {
+  await page.waitForFunction(s => window.infinity?.game.screen() === s && window.infinity.frames > 3, screen)
+  const build = await page.evaluate(() => window.infinity.build)
+  assert.ok(build.endsWith(revision.slice(0, 7)), '服务端版本与期望提交不同 ' + build)
+  result.build = build
+}
+const tap = async (name) => {
+  const handle = await page.waitForFunction(id => {
+    const r = window.infinity.game.spot(id)
+    return r ? [r[0] + r[2] / 2, r[1] + r[3] / 2] : null
+  }, name)
+  const [x, y] = await handle.jsonValue()
+  assert.ok(x > 0 && y > 0 && x < 360 && y < 720, '触摸超出窗口')
+  await page.touchscreen.tap(x, y)
+}
+try {
+  const response = await page.goto(url.href, { waitUntil: 'domcontentloaded' })
+  assert.equal(response?.status(), 200)
+  await enter('home')
+  await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated')
+  result.device = await page.evaluate(() => JSON.parse(window.infinity.game.stats()))
+  await picture('home')
+  await tap('letter')
+  await enter('letter')
+  await tap('send-star')
+  await enter('sandbox')
+  await page.waitForFunction(() => !!window.infinity.game.spot('collect'))
+  await picture('collision')
+  await tap('collect')
+  await enter('letter')
+  const collected = await page.evaluate(() => JSON.parse(window.infinity.game.peek()))
+  assert.equal(collected.stage, 1)
+  assert.ok(Math.abs(collected.joules / 1e31 - 3.507171116) < 1e-5)
+  result.joules = collected.joules
+  await page.waitForFunction(() => !!window.infinity.game.spot('add-layer'))
+  await picture('filter')
+  await context.setOffline(true)
+  const cached = await page.reload()
+  assert.equal(cached?.fromServiceWorker(), true, '未由离线缓存响应')
+  await enter('home')
+  await tap('letter')
+  await enter('letter')
+  await page.waitForFunction(() => JSON.parse(window.infinity.game.peek()).stage === 1)
+  await page.waitForFunction(() => !!window.infinity.game.spot('add-layer'))
+  await picture('offline')
+  await context.setOffline(false)
+  const lab = await page.goto(new URL('lab.html', url).href)
+  assert.equal(lab?.status(), 200)
+  await page.waitForFunction(() => window.lab?.done, undefined, { timeout: 180000 })
+  result.trials = await page.evaluate(() => window.lab.outcomes.map(t => ({ id: t.id, ok: t.ok, same: t.same, hash: t.hash })))
+  assert.ok(result.trials.length >= 29 && result.trials.every(t => t.ok && t.same))
+  assert.ok((await page.locator('#words').textContent()).includes(result.build))
+  await picture('lab')
+  assert.deepEqual(result.errors, [])
+  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开通过')
+  result.complete = true
+} catch (e) {
+  result.errors.push(String(e))
+  console.error(result.errors, (await page.locator('body').innerText({ timeout: 4000 }).catch(() => '')).slice(0, 120))
+  await page.screenshot({ path: join(out, 'failed.png'), timeout: 9000 }).catch(() => {})
+  throw e
+} finally {
+  await writeFile(join(out, 'live.json'), JSON.stringify(result, null, 2) + '\n')
+  await browser.close()
+}

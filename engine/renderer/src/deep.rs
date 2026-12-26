@@ -4,7 +4,7 @@ use crate::gpu::*;
 use bytemuck::{Pod, Zeroable};
 use inf_core::V3;
 use inf_universe::{galaxy::{Form, Galaxy, Mote}, web::{Parcel, Web}};
-use std::collections::HashMap;
+use crate::recent::Recent;
 use wgpu::*;
 
 /// A camera in open space. Positions are f64 in the layer's own unit of length.
@@ -45,12 +45,14 @@ static THREE: [VertexAttribute; 3] = vertex_attr_array![0 => Float32x4, 1 => Flo
 struct WebBuf { buf: Buffer, n: u32, knots: Vec<V3> }
 struct GalBuf { buf: Buffer, n: [usize; 3], g: Galaxy }
 struct Pipes { web: RenderPipeline, star: RenderPipeline, cloud: RenderPipeline, dust: RenderPipeline, glass: RenderPipeline, isle: RenderPipeline, band: RenderPipeline, samples: u32 }
-pub struct Deep { module: Option<ShaderModule>, pipes: Vec<Pipes>, webs: HashMap<u64, WebBuf>, gals: HashMap<u64, GalBuf> }
+pub struct Deep { module: Option<ShaderModule>, pipes: Vec<Pipes>, webs: Recent<WebBuf, 3>, gals: Recent<GalBuf, 4> }
 /// What to draw this frame, after its uniforms were written.
 pub enum Ready { Web(u64, u32, bool), Galaxy(u64, u32), Isles(u32, u32, u32) }
 
 impl Deep {
-    pub fn new() -> Deep { Deep { module: None, pipes: vec![], webs: HashMap::new(), gals: HashMap::new() } }
+    pub fn new() -> Deep { Deep { module: None, pipes: vec![], webs: Recent::new(), gals: Recent::new() } }
+    pub fn clear(&mut self) { self.webs.clear(); self.gals.clear() }
+    pub fn cached(&self) -> (usize, usize) { (self.webs.len(), self.gals.len()) }
     pub fn has_web(&self, key: u64) -> bool { self.webs.contains_key(&key) }
     /// Where the galaxies of a web are, richest first.
     pub fn knots(&self, key: u64) -> Option<&[V3]> { self.webs.get(&key).map(|w| &w.knots[..]) }
@@ -58,14 +60,12 @@ impl Deep {
     pub fn forget_galaxies(&mut self) { self.gals.clear() }
     pub fn has_galaxy(&self, key: u64) -> bool { self.gals.contains_key(&key) }
     pub fn add_web(&mut self, g: &Gpu, key: u64, w: &Web) {
-        if self.webs.len() > 2 { self.webs.clear() }
         debug_assert_eq!(size_of::<Parcel>(), 32);
-        self.webs.insert(key, WebBuf { buf: g.sprites("web", bytemuck::cast_slice(&w.parcels), 32), n: w.parcels.len() as u32, knots: w.knots.clone() });
+        self.webs.insert(key, || WebBuf { buf: g.sprites("web", bytemuck::cast_slice(&w.parcels), 32), n: w.parcels.len() as u32, knots: w.knots.clone() });
     }
     pub fn add_galaxy(&mut self, g: &Gpu, key: u64, gal: &Galaxy, stars: usize) {
-        if self.gals.len() > 3 { self.gals.clear() }
         let (v, n) = gal.motes(stars);
-        self.gals.insert(key, GalBuf { buf: g.sprites("galaxy", bytemuck::cast_slice::<Mote, u8>(&v), 32), n, g: gal.clone() });
+        self.gals.insert(key, || GalBuf { buf: g.sprites("galaxy", bytemuck::cast_slice::<Mote, u8>(&v), 32), n, g: gal.clone() });
     }
     fn pipes(&mut self, g: &Gpu, s: &Shared, samples: u32) {
         if self.pipes.iter().any(|p| p.samples == samples) { return }
@@ -81,7 +81,7 @@ impl Deep {
     }
     pub fn prepare_web(&mut self, g: &Gpu, s: &mut Shared, v: &WebView, size: (u32, u32), samples: u32) -> Option<Ready> {
         self.pipes(g, s, samples);
-        let b = self.webs.get(&v.key)?;
+        let b = self.webs.touch(&v.key)?;
         s.make_quads(g, b.n);
         // The same light spread over more parcels.
         let share = 90_000.0 / b.n as f32;
@@ -90,7 +90,7 @@ impl Deep {
     }
     pub fn prepare_galaxy(&mut self, g: &Gpu, s: &mut Shared, v: &GalaxyView, size: (u32, u32), samples: u32) -> Option<Ready> {
         self.pipes(g, s, samples);
-        let b = self.gals.get(&v.key)?;
+        let b = self.gals.touch(&v.key)?;
         s.make_quads(g, b.n.iter().sum::<usize>() as u32);
         // The disc's own axes: its spin is `tilt`.
         let y = b.g.tilt;

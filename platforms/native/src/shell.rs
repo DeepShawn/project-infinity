@@ -3,7 +3,7 @@
 mod survey;
 
 use crate::{files::Files, host::{self, Local, Mail, Wishes, post}, os, voice::Voice};
-use inf_game::app::{App, Event, Key};
+use inf_game::app::{App, Event, Key, Power};
 use inf_renderer::{Gpu, wgpu::{Backends, Instance, InstanceDescriptor}};
 use std::{cell::RefCell, collections::HashSet, path::PathBuf, rc::Rc, sync::Arc, time::{Duration, Instant}};
 use winit::{
@@ -48,9 +48,10 @@ pub struct Plan { /** Closes the window after so many seconds. */ pub stop: Opti
 
 pub struct Shell {
     survey: Option<survey::Survey>,
+    power: Power,
     files: Rc<RefCell<Files>>, voice: Rc<RefCell<Voice>>, wishes: Rc<RefCell<Wishes>>, trust: Trust,
     window: Option<Arc<Window>>, instance: Option<Instance>, app: Option<App>, kind: &'static str,
-    last: Option<Instant>, from: Instant, frames: u64, slow: f32, mouse: [f32; 2], buttons: u8, keys: HashSet<Key>, mods: ModifiersState,
+    last: Option<Instant>, submitted: Option<Instant>, from: Instant, frames: u64, slow: f32, mouse: [f32; 2], buttons: u8, keys: HashSet<Key>, mods: ModifiersState,
     awake: bool, /** The graphics device was lost: go on where the game was. */ again: Option<&'static str>, safe: [f32; 4], writes: bool, deaf: f32, plan: Plan, pub failed: Option<String>,
 }
 impl Shell {
@@ -60,7 +61,8 @@ impl Shell {
         if let Some(t) = plan.open.clone() { post(Mail::Open(t)) }
         Shell {
             survey: survey::Survey::open(&plan),
-            files: Rc::new(RefCell::new(files)), voice: Rc::default(), wishes: Rc::default(), trust, window: None, instance: None, app: None, kind: "", last: None, from: Instant::now(), frames: 0, slow: 0.0, mouse: [0.0; 2], buttons: 0,
+            power: Power::Normal,
+            files: Rc::new(RefCell::new(files)), voice: Rc::default(), wishes: Rc::default(), trust, window: None, instance: None, app: None, kind: "", last: None, submitted: None, from: Instant::now(), frames: 0, slow: 0.0, mouse: [0.0; 2], buttons: 0,
             keys: HashSet::new(), mods: ModifiersState::empty(), awake: false, again: None, safe: [0.0; 4], writes: false, deaf: 0.0, plan, failed: None,
         }
     }
@@ -94,8 +96,9 @@ impl Shell {
             let host = Local::new(self.files.clone(), self.voice.clone(), self.wishes.clone());
             match gpu.and_then(|g| App::new(g, FONT, Box::new(host))) {
                 Ok(mut a) => {
+                    a.thermal(self.power);
                     if let Some(screen) = self.again.take() { a.resume_at(screen) }
-                    (self.app, self.instance, self.kind, self.frames) = (Some(a), Some(made), name, 0);
+                    (self.app, self.instance, self.kind) = (Some(a), Some(made), name);
                     self.fit();
                     return;
                 }
@@ -112,6 +115,7 @@ impl Shell {
         if let Some(s) = &mut self.survey { s.wake(on) }
         self.awake = on;
         self.last = None;
+        self.submitted = None;
         let e = if on { Event::Show } else { Event::Hide };
         if let Some(a) = &mut self.app { a.event(e) }
         if on { self.voice.borrow_mut().wake() } else { self.release(); self.voice.borrow_mut().rest(); self.files.borrow().flush() }
@@ -156,19 +160,31 @@ impl Shell {
                 Mail::Game(e) => if let Some(a) = &mut self.app { a.event(e) },
                 Mail::Open(t) => if let Some(a) = &mut self.app { let ok = host::code(&t).is_some_and(|c| a.link(c)); if !ok { log::info!("这不是一个世界的地址") } },
                 Mail::Safe(s) => { self.safe = s; self.fit() }
+                #[cfg(any(target_os = "android", target_os = "ios"))]
+                Mail::Power(level) => {
+                    if self.power != level { log::info!("系统功耗限制 {level:?}") }
+                    self.power = level;
+                    if let Some(a) = &mut self.app { a.thermal(level) }
+                }
+                #[cfg(any(target_os = "android", target_os = "ios"))]
+                Mail::Memory => self.memory_warning(el),
             }
         }
         let now = Instant::now();
         let dt = self.last.map_or(1.0 / 60.0, |l| (now - l).as_secs_f32());
         self.last = Some(now);
         let Some(a) = &mut self.app else { return };
+        let previous = a.r.presented;
         a.frame(dt.min(2.0));
-        if let Some(s) = &mut self.survey { s.observe(a, (w, h), window.scale_factor() as f32) }
-        self.frames += 1;
-        // A few words for the log, so that one can see from outside that pictures come and how fast.
-        if self.frames <= 3000 && self.frames.is_power_of_two() { log::info!("第 {} 帧，{:.1} 秒", self.frames, self.from.elapsed().as_secs_f32()) }
-        self.slow = self.slow.max(if self.frames > 30 { dt } else { 0.0 });
-        if self.frames == 120 && self.trust.failures(self.kind) > 0 { self.trust.note(self.kind, 0); self.files.borrow_mut().save("graphics", Some(&self.trust.write())) }
+        // A wake-up or a lost surface need not produce a picture.
+        if a.r.presented != previous {
+            if let Some(s) = &mut self.survey { s.observe(a, (w, h), window.scale_factor() as f32) }
+            self.frames += 1;
+            if self.frames <= 3000 && self.frames.is_power_of_two() { log::info!("第 {} 帧，{:.1} 秒", self.frames, self.from.elapsed().as_secs_f32()) }
+            let at = Instant::now();
+            if let Some(last) = self.submitted.replace(at) { self.slow = self.slow.max((at - last).as_secs_f32()) }
+            if a.r.presented == 120 && self.trust.failures(self.kind) > 0 { self.trust.note(self.kind, 0); self.files.borrow_mut().save("graphics", Some(&self.trust.write())) }
+        }
         let writes = a.writing() && !cfg!(any(target_os = "android", target_os = "ios"));
         if writes != self.writes { self.writes = writes; window.set_ime_allowed(writes) }
         if std::mem::take(&mut self.wishes.borrow_mut().full) { window.set_fullscreen(if window.fullscreen().is_some() { None } else { Some(Fullscreen::Borderless(None)) }) }
@@ -228,10 +244,21 @@ impl ApplicationHandler for Shell {
         el.set_control_flow(ControlFlow::Wait);
     }
     fn exiting(&mut self, _: &ActiveEventLoop) { self.wake(false); self.files.borrow().flush() }
-    fn memory_warning(&mut self, _: &ActiveEventLoop) { log::warn!("系统内存不足"); if let Some(a) = &mut self.app { a.gov.choose(0); a.gov.auto = true; let q = a.gov.quality(); a.r.set_quality(q) } }
+    fn memory_warning(&mut self, _: &ActiveEventLoop) { log::warn!("系统内存不足"); if let Some(a) = &mut self.app { a.memory_warning() } }
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         if self.failed.is_some() { return }
-        if self.awake { if let Some(w) = &self.window { w.request_redraw() } } else if self.window.is_some() && cfg!(not(any(target_os = "android", target_os = "ios"))) { el.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(200))); if let Some(w) = &self.window { w.request_redraw() } }
+        if self.awake {
+            // Sleep the event loop, not the renderer thread. Actual input
+            // still wakes it between pictures, even on a hot phone.
+            if let (Some(last), Some(fps)) = (self.last, self.power.fps()) {
+                let next = last + Duration::from_secs_f64(1.0 / fps as f64);
+                if next > Instant::now() {
+                    el.set_control_flow(ControlFlow::WaitUntil(next));
+                    return;
+                }
+            }
+            if let Some(w) = &self.window { w.request_redraw() }
+        } else if self.window.is_some() && cfg!(not(any(target_os = "android", target_os = "ios"))) { el.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(200))); if let Some(w) = &self.window { w.request_redraw() } }
     }
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
         let k = self.window.as_ref().map_or(1.0, |w| w.scale_factor()) as f32;

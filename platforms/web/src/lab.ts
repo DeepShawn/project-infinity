@@ -158,31 +158,71 @@ async function measure(benches: Bench[]): Promise<void> {
 
 const paces = new Map<string, Pace>()
 let film: Film | undefined, gpu = 'webgl', drawn = ''
+type Run = {
+  kind: 'roll' | 'endurance'
+  requestedMinutes?: number
+  state: 'running' | 'complete' | 'stopped' | 'hidden' | 'error'
+  detail: string
+  elapsed: number
+}
+const sessions: Partial<Record<Run['kind'], Run>> = {}
+const labels = { running: '进行中', complete: '完成', stopped: '已手动停止', hidden: '离开前台，已中止', error: '中断' }
 /** Shows the game over the whole screen while something is watched. */
-async function show(f: (m: Film) => Promise<void>): Promise<void> {
+async function show(f: (m: Film) => Promise<void>, minutes?: number): Promise<void> {
+  if (film) return
   const stage = $('stage')
+  const from = performance.now()
+  const session: Run = { kind: minutes ? 'endurance' : 'roll', state: 'running', detail: '', elapsed: 0 }
+  if (minutes) session.requestedMinutes = minutes
+  sessions[session.kind] = session
   stage.hidden = false
-  film = new Film($('screen'))
-  // A screen that goes dark in the middle would spoil the numbers.
-  const lock = await navigator.wakeLock?.request('screen').catch(() => undefined)
-  try { await f(film) } catch (e) { if (!(e instanceof Stopped)) { console.error(e); $('wear').textContent = `没能放完：${e instanceof Error ? e.message : String(e)}` } }
-  void lock?.release()
-  film.close()
-  film = undefined
-  stage.hidden = true
-  report()
+  const current = new Film($('screen'))
+  film = current
+  const foreground = () => {
+    if (document.hidden && !current.stopped) { session.state = 'hidden'; current.close() }
+  }
+  // Cover loading, warm-up and scene changes too. Never resume a half-observed interval.
+  document.addEventListener('visibilitychange', foreground)
+  foreground()
+  let lock: WakeLockSentinel | undefined
+  void navigator.wakeLock?.request('screen').then((v) => {
+    if (current.stopped) void v.release()
+    else lock = v
+  }).catch(() => undefined)
+  try {
+    if (!current.stopped) await f(current)
+    if (!current.stopped) session.state = 'complete'
+  } catch (e) {
+    if (!(e instanceof Stopped) && !current.stopped) {
+      session.state = 'error'
+      session.detail = e instanceof Error ? e.message : String(e)
+      console.error(e)
+    }
+  } finally {
+    if (session.state === 'running') session.state = 'stopped'
+    session.elapsed = performance.now() - from
+    document.removeEventListener('visibilitychange', foreground)
+    void lock?.release()
+    current.close()
+    film = undefined
+    stage.hidden = true
+    report()
+  }
 }
 function paceTable(views: View[]): void {
   const t = $('pace'), head = make('tr')
   head.append(make('th', '', '每秒几张'), ...TIERS.map((n) => make('th', '', n)))
   t.replaceChildren(head, ...views.map((v, i) => {
     const r = make('tr')
-    r.append(make('td', '', v.name), ...TIERS.map((_, k) => { const p = paces.get(`${i} ${k}`), d = make('td', '', p ? p.fps.toFixed(p.fps < 10 ? 1 : 0) : '—'); if (p) d.append(make('small', '', `最慢 ${p.slow.toFixed(0)} 毫秒`)); return d }))
+    r.append(make('td', '', v.name), ...TIERS.map((_, k) => { const p = paces.get(`${i} ${k}`), d = make('td', '', p ? p.fps.toFixed(p.fps < 10 ? 1 : 0) : '—'); if (p) d.append(make('small', '', `P95 ${p.slow.toFixed(0)} 毫秒`)); return d }))
     return r
   }))
 }
 const roll = (views: View[]) => show(async (m) => {
   const wanted = [...document.querySelectorAll<HTMLInputElement>('#choose input[type=checkbox]')].flatMap((c, i) => (c.checked ? [i] : []))
+  if (!wanted.length) throw new Error('请先选择画质')
+  paces.clear()
+  paceTable(views)
   for (const k of wanted) for (const [i, v] of views.entries()) {
     $('caption').textContent = `${TIERS[k]} · ${v.name}`
     await m.play(v, k, gpu)
@@ -194,11 +234,14 @@ const roll = (views: View[]) => show(async (m) => {
     paceTable(views)
   }
 })
-type Mark = { minute: number; fps: number; memory: number }
+type Mark = Pace & { minute: number; view: string }
 let marks: Mark[] = []
 let line: Chart | undefined
 const endure = (views: View[], minutes: number) => show(async (m) => {
   marks = []
+  document.querySelector<HTMLElement>('.long')!.hidden = true
+  $('wear').textContent = ''
+  report()
   await m.play(views[0]!, 1, gpu)
   const from = performance.now(), end = from + minutes * 60_000 * HASTE
   for (let i = 1; performance.now() < end; i++) {
@@ -206,17 +249,29 @@ const endure = (views: View[], minutes: number) => show(async (m) => {
     $('caption').textContent = `耐久 · ${v.name} · 还有 ${Math.ceil((end - performance.now()) / 60_000)} 分钟`
     await m.go(v)
     const p = await m.watch(3000 * HASTE, 12_000 * HASTE)
-    marks.push({ minute: (performance.now() - from) / 60_000, fps: p.fps, memory: p.memory })
+    marks.push({ minute: (performance.now() - from) / 60_000, view: v.name, ...p })
     wear()
+    report()
   }
-})
+}, minutes)
 function wear(): void {
   const f = document.querySelector<HTMLElement>('.long')!
   f.hidden = false
   line ??= new Chart($('long') as unknown as HTMLCanvasElement, '耐久：每秒几张')
   line.show({ x: '分钟', y: '每秒几张', even: false, lines: [{ name: '每秒几张', dots: false, at: marks.map((k) => [k.minute, k.fps]) }] })
-  const a = marks.slice(0, 4), b = marks.slice(-4), mid = (l: Mark[]) => l.reduce((s, k) => s + k.fps, 0) / l.length
-  $('wear').textContent = `${marks.length} 次停留。开头平均每秒 ${mid(a).toFixed(1)} 张，最近平均 ${mid(b).toFixed(1)} 张；引擎占用内存 ${(marks[0]!.memory / 1e6).toFixed(0)} MB，现在 ${(marks.at(-1)!.memory / 1e6).toFixed(0)} MB。`
+  // Compare like with like. A forest can cost far more than empty sky.
+  const mb = (x: number) => (x / 1024 / 1024).toFixed(1)
+  const trend = views.flatMap((v) => {
+    const a = marks.filter((m) => m.view === v.name)
+    return a.length ? [v.name + ' ' + a[0]!.fps.toFixed(1) + ' → ' + a.at(-1)!.fps.toFixed(1)] : []
+  })
+  $('wear').textContent = [
+    marks.length + ' 次停留。首次与最近的每秒画面数',
+    trend.join('，') + '。',
+    '最长未提交画面的时间为 ' + Math.round(Math.max(...marks.map(m => m.stall))) + ' 毫秒（计入首尾等待）。',
+    'Wasm 分配 ' + mb(marks[0]!.memory) + ' → ' + mb(marks.at(-1)!.memory) + ' MiB。',
+    '内存预警 ' + marks.at(-1)!.warnings + ' 次。',
+  ].join(' ')
 }
 
 // ---- the report ---------------------------------------------------------------------------------------------------------
@@ -225,6 +280,11 @@ let findings: Finding[] = [], benches: Bench[] = [], views: View[] = []
 function report(): void {
   const done = plates.filter((p) => p.outcome), good = done.filter((p) => p.outcome!.ok).length, same = done.filter((p) => p.outcome!.same).length
   const l = [`掌中无限 · 设备报告 · ${new Date().toISOString().slice(0, 10)} · 版本 ${__BUILD__}`, `浏览器：${navigator.userAgent}`, ...findings.map((f) => `${f.name}：${f.value}`), `实验：${good}/${plates.length} 成立，${same}/${plates.length} 与原生逐位相同`]
+  if (HASTE < 1) l.push('快速功能检查，采样时长缩短，不能作为日常性能基准。')
+  for (const run of Object.values(sessions)) {
+    const what = run.kind === 'roll' ? '放映' : `耐久（计划 ${run.requestedMinutes} 分钟）`
+    l.push(`${what} · ${labels[run.state]}${run.elapsed ? ' · ' + (run.elapsed / 1000).toFixed(1) + ' 秒' : ''}${run.detail ? ' · ' + run.detail : ''}`)
+  }
   const odd = done.filter((p) => !p.outcome!.ok || p.outcome!.same === false)
   if (odd.length) l.push(`没有通过：${odd.map((p) => `${p.t.id} ${p.outcome!.hash}`).join('，')}`)
   if (speeds.size) l.push(`速度：${benches.filter((b) => speeds.has(b.id)).map((b) => `${b.name} ${brief(speeds.get(b.id)!)} ${b.unit}`).join('；')}`)
@@ -248,6 +308,22 @@ async function start(): Promise<void> {
   $('stop').onclick = () => film?.close()
   $('again').onclick = () => void experiments()
   for (const b of document.querySelectorAll<HTMLButtonElement>('[data-minutes]')) b.onclick = () => void endure(views, Number(b.dataset.minutes))
+  $('export').onclick = () => {
+    const payload = {
+      schema: 'infinity-lab/1', build: __BUILD__, at: new Date().toISOString(),
+      quick: HASTE < 1, viewport: [innerWidth, innerHeight, devicePixelRatio], browser: navigator.userAgent,
+      findings, trials: plates.map((p) => p.outcome && { id: p.outcome.id, ok: p.outcome.ok, same: p.outcome.same, hash: p.outcome.hash }),
+      speeds: Object.fromEntries(speeds), views: views.map((v) => v.name), tiers: TIERS,
+      paces: Object.fromEntries(paces), marks, sessions,
+    }
+    const link = make('a')
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }))
+    link.download = 'infinity-lab-' + __BUILD__ + '.json'
+    document.body.append(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(link.href), 30_000)
+  }
   $('copy').onclick = () => {
     const words = $('words'), b = $('copy'), said = b.textContent
     const mark = (t: string) => { b.textContent = t; setTimeout(() => { b.textContent = said }, 1800) }

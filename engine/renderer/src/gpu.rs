@@ -288,6 +288,14 @@ impl Shared {
         let v = Views { screen: screen.clone(), ..self.views.clone() };
         Self::bind(g, &self.layout, self.uni.buf(), &v, &self.linear, &self.clamp, &self.compare)
     }
+    pub(crate) fn trim(&mut self, g: &Gpu) {
+        // Index buffers are rebuilt in prepare_* before their next draw.
+        self.quads = None;
+        if self.stream.cpu.is_empty() && self.stream.cap > 1024 * 1024 {
+            let s = &self.stream;
+            self.stream = Stream::new(g, s.name, s.usage, 1024 * 1024, s.align, s.tail);
+        }
+    }
     /// Makes sure that so many sprites can be drawn with [`Shared::sprites`].
     pub fn make_quads(&mut self, g: &Gpu, n: u32) {
         if self.quads.as_ref().is_some_and(|q| q.1 >= n) { return }

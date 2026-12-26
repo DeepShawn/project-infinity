@@ -5,9 +5,11 @@
 ## Web
 
 1. 根目录用 `tools/build-web.sh` 编译同源游戏和音频工作线程。在 `platforms/web` 运行 `npm ci` 和 `npm run build`。Vite 生成相对资源路径、离线清单、字体与两个页面。校验脚本检查静态引用和体积预算。
-2. Playwright 使用 `/project-infinity/` 子路径运行 Chromium 的三个分片及 WebKit。各 JSON 与 JUnit 报告随对应任务保存。脚本按报告分别列出首过、重试后通过、跳过与失败。
+2. Playwright 使用 `/project-infinity/` 子路径运行 Chromium 的五个分片及 WebKit，每台虚拟机运行一个浏览器工作进程以避免软件渲染互相争用。各 JSON 与 JUnit 报告随对应任务保存。脚本按报告分别列出首过、重试后通过、跳过与失败。
 3. 默认分支还会检查 Pages 是否启用且源为 GitHub Actions。条件满足时部署实际通过测试的工件。未启用时会标注跳过，不能用整个工作流的绿色状态判断是否上线。
 4. 发布后运行 `node tools/verify-pages.mjs dist https://站点/项目路径/` 核对实际响应。Service Worker 使用部署范围及内容版本标记缓存，同源多个仓库互不清理。重要内容不要只放在浏览器缓存里。
+
+5. 另起只读任务用 Playwright 在正式网址启动验证。触屏操作触发碰撞，收集能量，断网重新加载，读取本机任务进度，再联网访问实验室并核对实验摘要。保留真实状态和截图到 `live-evidence`。发布成功与上线后验收分开报告。
 
 ## Android
 

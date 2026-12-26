@@ -27,6 +27,10 @@ fn said(what: &str, text: Option<String>, data: Vec<u8>) {
         "file" => post(Mail::Game(Event::File { name: t, data })),
         "open" => post(Mail::Open(t)),
         "back" => post(Mail::Game(Event::Back)),
+        "power" => if let Ok(level) = t.parse::<u8>() {
+            post(Mail::Power(inf_game::app::Power::from_level(level)))
+        },
+        "memory" => post(Mail::Memory),
         "safe" => { let v: Vec<f32> = t.split(',').filter_map(|v| v.parse().ok()).collect(); if let Ok(v) = v.try_into() { post(Mail::Safe(v)) } }
         _ => log::warn!("不认识的消息 {what}"),
     }

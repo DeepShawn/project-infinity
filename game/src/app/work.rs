@@ -147,8 +147,28 @@ impl Inline {
     pub fn poll(&mut self) -> Option<(u64, Done)> { let (id, t) = self.0.pop_front()?; Some((id, run(&t))) }
     pub fn waiting(&self) -> usize { self.0.len() }
 }
+/// Match a single outstanding job exactly once. A late, duplicated or
+/// unrelated completion must not cancel a newer request.
+pub(super) fn claim(pending: &mut Option<u64>, result: u64) -> bool {
+    if *pending != Some(result) { return false }
+    *pending = None;
+    true
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn completions_cannot_cross_screens_or_overwrite_fresher_requests() {
+        let mut sky = Some(13);
+        let mut guide = Some(17);
+        assert!(!super::claim(&mut sky, 11));
+        assert!(!super::claim(&mut guide, 13));
+        assert_eq!(guide, Some(17));
+        assert!(super::claim(&mut sky, 13));
+        assert!(!super::claim(&mut sky, 13));
+        assert!(super::claim(&mut guide, 17));
+        assert_eq!((sky, guide), (None, None));
+    }
     use super::*;
     #[test] fn work_survives_the_wire() {
         let rules = Rules::home();

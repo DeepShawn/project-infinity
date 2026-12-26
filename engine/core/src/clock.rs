@@ -20,12 +20,15 @@ impl FixedClock {
     pub fn reset(&mut self) { self.acc = 0.0 }
 }
 
+const WINDOW: usize = 90;
+
 /// A smoothed frame-time estimate that ignores isolated spikes.
 #[derive(Clone, Debug, Default)]
 pub struct FrameStats { ring: Vec<f32>, at: usize }
 impl FrameStats {
     pub fn push(&mut self, ms: f32) {
-        if self.ring.len() < 90 { self.ring.push(ms) } else { self.ring[self.at] = ms; self.at = (self.at + 1) % 90 }
+        if !ms.is_finite() || ms < 0.0 { return }
+        if self.ring.len() < WINDOW { self.ring.push(ms) } else { self.ring[self.at] = ms; self.at = (self.at + 1) % WINDOW }
     }
     pub fn len(&self) -> usize { self.ring.len() }
     pub fn is_empty(&self) -> bool { self.ring.is_empty() }
@@ -33,9 +36,13 @@ impl FrameStats {
     /// The `q` quantile (0.5 is the median) of the last 90 frames, in milliseconds.
     pub fn quantile(&self, q: f32) -> f32 {
         if self.ring.is_empty() { return 0.0 }
-        let mut v = self.ring.clone();
-        v.sort_by(|a, b| a.total_cmp(b));
-        v[((v.len() - 1) as f32 * q).round() as usize]
+        // Hot path on every frame. Select a rank on the stack without
+        // changing the ring (its order determines the next eviction).
+        let mut temp = [0.0_f32; WINDOW];
+        let v = &mut temp[..self.ring.len()];
+        v.copy_from_slice(&self.ring);
+        let index = ((v.len() - 1) as f32 * q.clamp(0.0, 1.0)).round() as usize;
+        *v.select_nth_unstable_by(index, f32::total_cmp).1
     }
 }
 
@@ -59,5 +66,22 @@ mod tests {
         for i in 0..200 { s.push(if i % 30 == 0 { 100.0 } else { 16.0 }) }
         assert_eq!(s.quantile(0.5), 16.0);
         assert_eq!(s.quantile(1.0), 100.0);
+    }
+    #[test] fn rolling_ranks_match_a_sorted_window() {
+        let mut s = FrameStats::default();
+        let mut values = Vec::new();
+        for i in 0..300 {
+            if i == 112 { s.clear(); values.clear() }
+            let f = ((i * 89) % 47) as f32 + 0.5;
+            s.push(f);
+            s.push(f32::NAN);
+            values.push(f);
+            let mut sample = values[values.len().saturating_sub(WINDOW)..].to_vec();
+            sample.sort_unstable_by(f32::total_cmp);
+            for q in [-1.0, 0.05, 0.5, 0.6, 0.95, 3.0_f32] {
+                let i = ((sample.len() - 1) as f32 * q.clamp(0.0, 1.0)).round() as usize;
+                assert_eq!(s.quantile(q), sample[i]);
+            }
+        }
     }
 }

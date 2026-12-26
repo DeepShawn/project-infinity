@@ -9,6 +9,7 @@ pub mod gpu;
 pub mod land;
 pub mod micro;
 pub mod post;
+mod recent;
 pub mod space;
 pub mod text;
 pub mod ui;
@@ -51,6 +52,8 @@ pub struct Renderer {
     post: Post, ui_pass: ui::UiPass, chamber: chamber::Chamber,
     pub deep: deep::Deep, pub space: space::Space, pub land: land::Land, micro: micro::Micro,
     targets: Targets, quality: Quality, epoch: u64,
+    /// Surface submissions only. Excludes readbacks and skipped updates.
+    pub presented: u64,
     /// The part of the screen through which the world is seen: left, top, width and height, from 0 to 1.
     /// What lies outside is not drawn, for something else covers it.
     pub window: [f32; 4],
@@ -60,12 +63,19 @@ impl Renderer {
         let shared = gpu::Shared::new(&gpu);
         let text = text::Text::new(&gpu, font)?;
         let targets = Self::targets(&gpu, &quality);
-        Ok(Renderer { post: Post::new(&gpu), ui_pass: ui::UiPass::new(&gpu, &shared), chamber: chamber::Chamber::new(&gpu), deep: Default::default(), space: Default::default(), land: Default::default(), micro: Default::default(), text, ui: Ui::new(), targets, quality, epoch: 1, window: [0.0, 0.0, 1.0, 1.0], shared, gpu })
+        Ok(Renderer { post: Post::new(&gpu), ui_pass: ui::UiPass::new(&gpu, &shared), chamber: chamber::Chamber::new(&gpu), deep: Default::default(), space: Default::default(), land: Default::default(), micro: Default::default(), text, ui: Ui::new(), targets, quality, epoch: 1, presented: 0, window: [0.0, 0.0, 1.0, 1.0], shared, gpu })
     }
     fn targets(g: &Gpu, q: &Quality) -> Targets {
         let (w, h) = (g.config.width, g.config.height);
         let k = (q.pixels as f32 / w.max(h) as f32).min(1.0);
         Targets::new(g, ((w as f32 * k) as u32).max(8), ((h as f32 * k) as u32).max(8), if q.msaa && g.caps.msaa { 4 } else { 1 })
+    }
+    /// Only drop reproducible resources between frames. Keep the live
+    /// terrain and the skeletons of animals in the current world.
+    pub fn trim(&mut self) {
+        self.deep.clear();
+        self.land.trim(0);
+        self.shared.trim(&self.gpu);
     }
     pub fn quality(&self) -> Quality { self.quality }
     pub fn set_quality(&mut self, q: Quality) {
@@ -96,6 +106,7 @@ impl Renderer {
         let v = t.texture.create_view(&TextureViewDescriptor { format: Some(self.gpu.config.format), ..Default::default() });
         self.render_to(f, &v);
         self.gpu.queue.present(t);
+        self.presented += 1;
         true
     }
     pub fn render_to(&mut self, f: &Frame, out: &TextureView) {

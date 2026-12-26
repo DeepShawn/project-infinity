@@ -3,10 +3,13 @@ package io.github.deepshawn.infinity;
 import android.app.AlertDialog;
 import android.app.NativeActivity;
 import android.content.ActivityNotFoundException;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.database.Cursor;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
@@ -16,6 +19,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.PowerManager;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.provider.MediaStore;
@@ -74,8 +78,56 @@ public final class Game extends NativeActivity implements SensorEventListener {
     }
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); opened(i); }
     @Override public void onWindowFocusChanged(boolean has) { super.onWindowFocusChanged(has); if (has) full(); }
-    @Override protected void onResume() { super.onResume(); here = true; listen(); }
-    @Override protected void onPause() { here = false; listen(); super.onPause(); }
+    @Override protected void onResume() { super.onResume(); here = true; listen(); power(true); }
+    @Override protected void onPause() { here = false; power(false); listen(); super.onPause(); }
+
+    // Publish an operating limit, not an estimated temperature. Keep the API
+    // 29 listener in a separate class so Android 8/9 never has to load it.
+    private static final class Thermal implements PowerManager.OnThermalStatusChangedListener {
+        final PowerManager manager;
+        Thermal(PowerManager m) { manager = m; }
+        @Override public void onThermalStatusChanged(int status) {
+            limits(manager, status);
+        }
+    }
+    private Thermal heat;
+    private final BroadcastReceiver saver = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            PowerManager m = getSystemService(PowerManager.class);
+            if (m != null) limits(m, Build.VERSION.SDK_INT >= 29 ? m.getCurrentThermalStatus() : 0);
+        }
+    };
+    private static void limits(PowerManager m, int status) {
+        int k = status >= PowerManager.THERMAL_STATUS_CRITICAL ? 3
+                : status >= PowerManager.THERMAL_STATUS_SEVERE ? 2
+                : status >= PowerManager.THERMAL_STATUS_MODERATE || m.isPowerSaveMode() ? 1 : 0;
+        said("power", Integer.toString(k), null);
+    }
+    private void power(boolean active) {
+        PowerManager m = getSystemService(PowerManager.class);
+        if (m == null) return;
+        if (active) {
+            IntentFilter f = new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(saver, f, Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(saver, f);
+            limits(m, Build.VERSION.SDK_INT >= 29 ? m.getCurrentThermalStatus() : 0);
+            if (Build.VERSION.SDK_INT >= 29) {
+                heat = new Thermal(m);
+                m.addThermalStatusListener(heat);
+            }
+        } else {
+            unregisterReceiver(saver);
+            if (Build.VERSION.SDK_INT >= 29 && heat != null) {
+                m.removeThermalStatusListener(heat);
+                heat = null;
+            }
+        }
+    }
+    @Override @SuppressWarnings("deprecation") public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        // UI_HIDDEN alone just means we went to the background.
+        if (level >= TRIM_MEMORY_RUNNING_LOW && level != TRIM_MEMORY_UI_HIDDEN) said("memory", null, null);
+    }
 
     /** A world that someone has sent, as an address or as text with an address in it. */
     private void opened(Intent i) {

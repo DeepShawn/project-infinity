@@ -4,6 +4,7 @@ import wasmUrl from './wasm/infinity_bg.wasm?url'
 import fontUrl from '../../../assets/fonts/infinity.otf?url'
 import { Graphics } from './graphics'
 import { Page } from './host'
+import { ReserveWatch } from './reserve'
 import * as motion from './motion'
 import { Sound } from './sound'
 import { Store } from './store'
@@ -82,14 +83,16 @@ async function start(): Promise<void> {
   }
   page.game = game
   if (query.has('tier')) game.quality(Number(query.get('tier')))
-  Object.assign(window, { infinity: { game, page, voice, store, build: __BUILD__, frames: 0, memory: () => memory.buffer.byteLength } })
-  run(game, page, voice, view, graphics, store)
+  const reserve = new ReserveWatch(phone, caps[4]!)
+  const bytes = () => memory.buffer.byteLength + page.workerBytes
+  Object.assign(window, { infinity: { game, page, voice, store, build: __BUILD__, frames: 0, memory: bytes } })
+  run(game, page, voice, view, graphics, store, (t) => reserve.sample(t, bytes()))
   if (!updating) requestAnimationFrame(() => requestAnimationFrame(() => { void refresh() }))
   try { sessionStorage.removeItem('fresh') } catch { /* private tab */ }
 }
 
-function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, graphics: Graphics, store: Store): void {
-  let alive = true, frames = 0, last = 0
+function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, graphics: Graphics, store: Store, pressure: (time: number) => boolean): void {
+  let alive = true, frames = 0, last = 0, callbacks = 0
   const dead = (e: unknown) => {
     if (!alive) return
     alive = false
@@ -179,9 +182,17 @@ function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, grap
     if (!shown || (last && now - last < 9.4)) return
     const dt = last ? (now - last) / 1000 : 1 / 60
     last = now
-    safely(() => { game.frame(dt); page.drawn(view); if (frames % 64 === 63 && game.lost()) lost() })
-    const w = window as { infinity?: { frames: number } }
-    if (w.infinity) w.infinity.frames = ++frames
+    let submitted = false
+    safely(() => {
+      if (pressure(now)) game.memory_warning()
+      submitted = game.frame(dt)
+      if (submitted) page.drawn(view)
+      if (++callbacks % 64 === 0 && game.lost()) lost()
+    })
+    if (!submitted) return
+    const w = window as { infinity?: { frames: number; onPicture?: () => void } }
+    frames++
+    if (w.infinity) { w.infinity.frames = frames; w.infinity.onPicture?.() }
     if (frames === 2) { progress(1); wait.classList.add('gone') }
     if (frames < 400) graphics.frame(frames, now)
   }

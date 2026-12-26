@@ -88,7 +88,12 @@ impl Game {
         let host = Browser { page, caps, done: done.clone(), here: Default::default() };
         Ok(Game { app: App::new(gpu, &font, Box::new(host)).map_err(e)?, done })
     }
-    pub fn frame(&mut self, dt: f32) { self.app.frame(dt) }
+    pub fn frame(&mut self, dt: f32) -> bool {
+        let before = self.app.r.presented;
+        self.app.frame(dt);
+        self.app.r.presented > before
+    }
+    pub fn memory_warning(&mut self) { self.app.memory_warning() }
     /// 0 down, 1 move, 2 up, 3 cancelled.
     #[allow(clippy::too_many_arguments)]
     pub fn pointer(&mut self, kind: u8, id: i32, x: f32, y: f32, mouse: bool, button: u8, at: f64) {
@@ -121,7 +126,19 @@ impl Game {
     pub fn spot(&self, name: &str) -> Option<Vec<f32>> { self.app.spot(name).map(|v| v.to_vec()) }
     pub fn peek(&self) -> String { self.app.peek() }
     /// For tests and the curious: backend, adapter, quality, frame time.
-    pub fn stats(&self) -> String { let g = &self.app.gov; let s = self.app.r.scene_size(); format!("{{\"backend\":\"{}\",\"gpu\":\"{}\",\"tier\":{},\"ms\":{:.2},\"time\":{:.3},\"width\":{},\"height\":{}}}", self.app.r.gpu.caps.backend, self.app.r.gpu.caps.name.replace(['"', '\\'], " "), g.tier, g.ms, self.app.time(), s.0, s.1) }
+    pub fn stats(&self) -> String {
+        use inf_core::codec::quoted;
+        let g = &self.app.gov;
+        let r = &self.app.r;
+        let s = r.scene_size();
+        let cached = r.deep.cached();
+        let q = r.quality();
+        format!(r#"{{"backend":{},"gpu":{},"tier":{},"choice":{},"scale":{:.3},"depth":{},"views":{},"warnings":{},"limited":{},"webs":{},"galaxies":{},"submitted":{},"ms":{:.2},"time":{:.3},"width":{},"height":{}}}"#,
+            quoted(&r.gpu.caps.backend), quoted(&r.gpu.caps.name),
+            g.tier, g.choice(), q.scale, q.depth, q.views,
+            g.warnings, g.constrained(), cached.0, cached.1, r.presented,
+            g.ms, self.app.time(), s.0, s.1)
+    }
     /// What the engine draws right now, as RGBA of `width × height` in [`Game::stats`], read back
     /// from the graphics card. Shows what was computed even where the page's canvas cannot be seen.
     pub fn picture(&mut self) -> js_sys::Promise {
