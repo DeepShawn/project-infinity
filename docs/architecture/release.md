@@ -18,7 +18,10 @@ rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-and
 tools/build-android.sh engine
 tools/build-android.sh debug
 tools/release-android.sh
+tools/test-android.sh platforms/android/app/build/outputs/apk/debug/app-x86_64-debug.apk target/proof/android
 ```
+
+模拟器测试需要可用的 KVM 和 Android Emulator。Debug 包中单独注册 `EngineCheck` 仪器测试，先在该进程完成同源引擎的数值实验、基准和离屏读回。随后单独打开原生游戏。窗口报告处于稳定位置的控件中心，驱动通过 ADB 发送真实系统事件。从取火、收集到屏幕转向、切后台和回到原信件，都要求是同一个窗口进程。一旦进程异常、无响应、没有切换页面或没有生成对应截图便失败。
 
 任何核心代码变动后都要重新执行 engine 步骤。检查各 ABI 的 ELF 段和 APK 文件对齐。产物在 `platforms/android/app/build/outputs`。Debug 用调试签名，Release 在缺少凭据时显式标记 unsigned。AAB 用于分发流程，无法当作 APK 直接安装。
 
@@ -41,6 +44,8 @@ tools/archive-ios.sh
 缺少签名材料时只在 `platforms/ios/build/delivery` 输出待签名的设备归档。合法分发需要 `INFINITY_IOS_P12` 和 `INFINITY_IOS_PROFILE` 分别保存 p12 证书与 mobileprovision 的 Base64 内容，并由 `INFINITY_IOS_PASSWORD` 提供导出密码。脚本检查应用标识 `io.github.deepshawn.infinity`、证书身份、团队、期限与分发类型。临时钥匙串在退出时移除。仅上传归档或导出的 IPA。取得合法签名后还要验证实际渠道的安装与启动。工作流不会自动提交应用商店。
 
 ## 桌面与测试证据
+
+Linux 在 Xvfb 下还会用系统鼠标完成同一段操作。需要 xdotool 与 ImageMagick，命令是 `xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/window_check.py linux target/proof/touch target/release/infinity`。该检查使用临时存档目录。交付时会再次核对窗口日志、操作顺序、屏幕方向和逐张截图的校验值。常规启动时没有控件日志。
 
 Windows 使用 MSVC，Linux 使用 GNU，macOS 使用 Apple Silicon。分别构建 Debug 和 Release，Windows 分开上传两个 EXE。Release 用 `--selftest` 做状态摘要、模拟基准和图形接口读回，用 `--window 12` 运行窗口。模拟器测试把游戏自己的报告和截屏取回。原生设备、模拟器、软件光栅器、浏览器视口应分栏解释。
 

@@ -12,7 +12,7 @@ use inf_life::town::{House, PITCH, Town};
 pub const WIDTH: usize = 7;
 pub const PAGE: usize = WIDTH * WIDTH;
 pub const COUNT: usize = 3 * PAGE;
-const CELL: f64 = 2.8;
+pub(crate) const CELL: f64 = 2.8;
 const EDITION: u8 = 1;
 pub const TITLES: [&str; 4] = ["空白", "纸背", "两扇门", "借影"];
 
@@ -274,7 +274,7 @@ impl Plan {
         l.intro = match (pads > 0, self.echo, self.four, self.count(GOLD) + self.count(BLUE)) {
             (true, true, _, _) => "让过去的自己踩住踏板，\n再去找出口。",
             (true, _, _, _) => "同时压下所有踏板，\n出口才会亮起。",
-            (_, _, true, _) => "三张纸叠成了一个房间。\n转动切面，试着走到纸背。",
+            (_, _, true, _) => "三张纸叠成了一个房间。\n轻点或滑动圆盘，试着走到纸背。",
             (_, _, _, 4) => "两种颜色，两条路。\n也可以重新连接这些门。",
             (_, _, _, 2) => "穿过一道门，\n走到墙的另一侧。",
             _ => "找到发光的出口。",

@@ -15,7 +15,8 @@ async function open(page: Page, query = ''): Promise<string[]> {
 test('每个实验都成立，并且与原生逐位相同', async ({ page }, info) => {
   const errors = await open(page)
   const out = await page.evaluate(() => (window as Lab).lab!.outcomes)
-  expect(out.length).toBeGreaterThan(20)
+  expect(out.length).toBeGreaterThanOrEqual(29)
+  expect(out.find((o) => o?.id === 'courier')).toMatchObject({ ok: true, same: true })
   // The numbers in tests/golden.txt were written by the native engine.
   expect(out.filter((o) => !o?.ok || !o.same)).toEqual([])
   await expect(page.locator('#score')).toContainText('全部成立')

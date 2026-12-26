@@ -47,9 +47,8 @@ pub fn main(args: &[String]) -> i32 {
     match shell::run(el, dir, plan) { Ok(()) => 0, Err(e) => { log::error!("{e}"); os::regret(&e); 1 } }
 }
 
-/// Runs the self-test beside the game when a test asks for it. Phones have no exit codes, so the
-/// verdict is a line in the log.
-#[cfg(any(target_os = "android", target_os = "ios"))]
+/// On iOS the simulator collects this process's console and the app's report.
+#[cfg(target_os = "ios")]
 fn on_request(dir: &std::path::Path) {
     if std::env::var_os("INFINITY_SELFTEST").is_none() && !std::env::args().any(|a| a == "--selftest") { return }
     let dir = dir.join("selftest");
@@ -79,7 +78,6 @@ fn android_main(app: winit::platform::android::activity::AndroidApp) {
     log::info!("{}", selftest::version());
     os::begin(&app);
     let dir = app.internal_data_path().unwrap_or_else(|| "/data/local/tmp".into());
-    on_request(&dir);
     let el = winit::event_loop::EventLoop::builder().with_android_app(app).build().expect("an event loop");
     if let Err(e) = shell::run(el, dir, shell::Plan::default()) { log::error!("{e}") }
     // Android may keep the process and start the game in it once more, but an event loop exists

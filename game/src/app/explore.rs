@@ -14,6 +14,7 @@ use inf_universe::{atom, galaxy::Form, planet::Climate, rules::Rules, system::{A
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sheet { None, Laws, Places, World }
 pub struct Explore {
+    delivery: Option<super::letter::Delivery>,
     pub(super) subject: Option<town::Subject>,
     pub x: Explorer, pub(super) c: Canvas, pub(super) tan: [f64; 2], cores: Vec<Core>,
     /// The animal somebody has touched.
@@ -52,11 +53,20 @@ impl Explore {
         let cores = quest::cores(x.home, x.own);
         let rules = x.own.unwrap_or(Rules::home());
         let stage = x.stage();
-        Explore { cores, rules, stage, dial: Dial::default(), ruled: [0.0; 4], guest: None, read: false, loops: x.loops, x, c: Canvas::new(), tan: [0.3, 0.62], way: None, pull: 0.0, spin: [0.0; 2], stick: None, since: 0.0, open: 0.0, heard: false, said: vec![], ping: None, gem: [-1e3; 2], sheet: Sheet::None, page: 0, clock: false, photo: false, flash: 0.0, photon: None, undone: false, will: Will::default(), sing: 0.0, kept: 0.0, pet: None, subject: None, around: Nature::default(), ears: 0.0 }
+        Explore { delivery:None, cores, rules, stage, dial: Dial::default(), ruled: [0.0; 4], guest: None, read: false, loops: x.loops, x, c: Canvas::new(), tan: [0.3, 0.62], way: None, pull: 0.0, spin: [0.0; 2], stick: None, since: 0.0, open: 0.0, heard: false, said: vec![], ping: None, gem: [-1e3; 2], sheet: Sheet::None, page: 0, clock: false, photo: false, flash: 0.0, photon: None, undone: false, will: Will::default(), sing: 0.0, kept: 0.0, pet: None, subject: None, around: Nature::default(), ears: 0.0 }
     }
     /// Goes on where one was last, or starts outside the universe that belongs to the player.
     pub fn new(seed: u64, last: Option<Vec<u8>>) -> Explore {
         match last.and_then(|b| Address::from_bytes(&b).ok()) { Some(a) if a.sane() => Explore::of(Explorer::at(&a)), _ => Explore::of(Explorer::new(seed, None)) }
+    }
+    /// The mission owns neither the traveller's position nor the personal chronicle.
+    pub(super) fn delivery(letter:crate::courier::Letter) -> Self {
+        let (x,era)=crate::courier::square();
+        let mut e=Explore::of(x);
+        e.c.folk.eras.push(era);
+        e.read=true;
+        e.delivery=Some(super::letter::Delivery::new(letter, e.x.feet.expect("a town square")));
+        e
     }
     pub fn visit(a: &Address, era: Option<Era>, other: Option<Era>) -> Explore {
         let mut e = Explore::of(Explorer::at(a));
@@ -71,6 +81,7 @@ impl Explore {
     pub(super) fn say(&mut self, s: &str) { if self.said.iter().all(|t| t.0 != s) { self.said.push((s.into(), 0.0, None)) } }
     fn small(&self) -> f64 { self.tan[0].min(self.tan[1]) }
     fn keep(&mut self, cx: &mut Cx) {
+        if self.delivery.is_some() {self.c.folk.changed=false;self.kept=0.;return}
         cx.host.save("explore", Some(&self.x.address().to_bytes()));
         if std::mem::take(&mut self.c.folk.changed) {
             let mut s = Save::new(Kept::Profile);
@@ -571,6 +582,7 @@ fn read(c: &str) -> Option<(Address, Option<Era>, Option<Era>)> {
 
 impl Screen for Explore {
     fn name(&self) -> &'static str { "explore" }
+    fn checkpoint(&self) -> Option<&'static str> { if self.delivery.is_some() {None} else {Some("explore")} }
     fn peek(&self) -> String {
         let p = &self.x.here.path;
         format!("{{\"ring\":{},\"lg\":{:.4},\"stage\":\"{}\",\"name\":\"{}\",\"flying\":{},\"solid\":{},\"feet\":{},\"loops\":{},\"crossed\":{},\"knot\":{},\"star\":{},\"body\":{},\"years\":{:.6},{},{}}}", self.x.ring(), self.x.lg, self.stage.name(), self.about().0, self.x.goal.is_some(), self.c.solid, self.x.feet.is_some(), self.x.loops, self.x.crossed, p.knot.is_some(), p.star.is_some(), p.body.is_some(), self.x.years, self.about_beasts(), self.about_folk())
@@ -598,6 +610,13 @@ impl Screen for Explore {
         // ---- the hand moves the traveller ----
         let mut tap = None;
         let mut s = if self.sheet == Sheet::None { self.hands(cx, &mut tap) } else { Steer::default() };
+        if self.delivery.is_some() {
+            // Pinching also imparts inertia directly in hands(). Keep the
+            // player on the ground while a delivery is in progress.
+            self.x.vel=0.;
+            s=Steer{walk:s.walk,look:s.look,..Default::default()};
+            tap=None;
+        }
         if self.open < 0.4 { s.push = 0.0 }
         if let Some((at, px)) = tap && !self.riding() { self.point(cx, at, px) }
         self.drive(cx, &s);
@@ -638,6 +657,7 @@ impl Screen for Explore {
         // Who is already falling need not be told how.
         if self.x.vel.abs() > 1.2 && let Some(s) = self.said.first_mut() && s.2.is_none() && s.1 > 0.6 { s.1 += cx.dt * 6.0 }
         self.recall(cx);
+        if self.delivery.is_none() {
         if self.stage == Stage::Planet && self.since > 1.5 && self.said.is_empty() && self.peopled() && cx.profile.once(26) { cx.keep(); self.say("这里有人。\n轻点「年」，看他们从哪里来，往哪里去。") }
         if self.here_in_town().is_some() && !self.dial.open && self.said.is_empty() && self.subject.is_none()
             && self.c.wild.town.as_ref().is_some_and(|v| v.plan.homes > 0) && cx.profile.once(28) {
@@ -653,6 +673,7 @@ impl Screen for Explore {
         if self.open > 1.6 && cx.profile.once(0) { cx.keep(); self.say("双指张开，落进去。\n也可以按住右边的尺。"); self.say("金色的光是路标。轻点它，它会带你去。") }
         if self.stage == Stage::Ground && self.x.lg < 1.2 && self.x.seed.is_some() && self.since > 5.0 && cx.profile.once(1) { cx.keep(); self.say("左手行走，右手环视。\n脚边的晶体，是通往更小世界的路。") }
         if self.stage == Stage::Ground && self.x.lg < 1.6 && self.since > 14.0 && self.said.is_empty() && self.c.beasts.seen.len() > 2 && cx.profile.once(20) { cx.keep(); self.say("站着不动，它们会慢慢不再怕你。\n轻点一只，看它是怎样变成这样的。") }
+        }
         self.kept += cx.dt;
         // A sign or a switch is a save point, even if its history is still being
         // calculated. A continuous slide along the curve writes only on release.
@@ -670,7 +691,10 @@ impl Screen for Explore {
         let riding = self.riding();
         let (mut become_, mut leave) = (None, false);
         let sheet = self.sheet != Sheet::None;
-        if !self.photo {
+        let here=self.here_in_town();
+        if let Some(m)=&mut self.delivery {
+            go=m.frame(cx,&mut self.c,&mut self.x,here);
+        } else if !self.photo {
             let mut p = cx.pen();
             let (w, h, u) = (p.w, p.h, p.u);
             let [sl, st, sr, sb] = p.safe;

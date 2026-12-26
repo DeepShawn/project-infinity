@@ -31,7 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev libudev-dev pkg-config mesa-vulkan-drivers libegl1 libgles2 xvfb libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev libudev-dev pkg-config mesa-vulkan-drivers libegl1 libgles2 xvfb libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 xdotool imagemagick
       - uses: Swatinem/rust-cache@v2
         with: { shared-key: "native-${{ matrix.pack }}" }
       - name: 测试（Debug）
@@ -57,6 +57,9 @@ jobs:
           target/release/infinity --selftest --out proof
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1280x800x24" target/release/infinity --window 12 --out proof/window; else target/release/infinity --window 12 --out proof/window; fi
           test -s proof/window/window.png
+      - name: X11 窗口操作与转屏
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/window_check.py linux proof/touch target/release/infinity
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "proof-${{ matrix.pack }}", path: proof, if-no-files-found: ignore }

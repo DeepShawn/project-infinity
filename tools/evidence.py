@@ -10,6 +10,11 @@ import shutil
 import tomllib
 from zipfile import ZipFile
 
+if __package__:
+    from .window_check import confirm
+else:
+    from window_check import confirm
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -73,6 +78,10 @@ def native(folder, out):
         report = reports[0]
         require(report.read_text().strip().endswith("全部通过。"), "自检未通过 " + target)
         require(any(proof.rglob("*.png")), "无读回画面 " + target)
+        if target in ("android", "linux-x64"):
+            ui = proof if target == "android" else proof / "touch"
+            confirm(ui, target == "android")
+            shutil.copyfile(ui / "window.json", out / f"{target}-window.json")
         if target not in ("android", "ios"):
             binary = folder / ("infinity-" + target) / ("infinity.exe" if target == "windows-x64" else "infinity")
             require(binary.is_file() and binary.stat().st_size, "缺少可执行文件 " + target)
@@ -85,7 +94,8 @@ def native(folder, out):
     require(any("debug" in p.name for p in apks) and any("release" in p.name for p in apks) and aabs, "Android 包不完整")
     unsigned = ["unsigned" in p.name for p in apks + aabs if "debug" not in p.name]
     require(len(set(unsigned)) == 1, "Android 签名状态不一致")
-    rows += ["", "- Android Release " + ("待签名" if unsigned[0] else "已验签")]
+    rows += ["", "- Android 模拟器和 Linux 虚拟显示器均用系统输入完成取火、收集与转屏。Android 另验前后台恢复。",
+             "- Android Release " + ("待签名" if unsigned[0] else "已验签")]
     ios = [p for p in paths if p.suffix == ".ipa" or p.name.endswith(".xcarchive.zip")]
     require(len(ios) == 1, "需要一个 iOS 归档或 IPA")
     sealed = ios[0].suffix == ".ipa"

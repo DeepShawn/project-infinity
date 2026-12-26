@@ -1,5 +1,7 @@
 //! The window: brings what the system reports to the game, and calls it once per picture.
 
+mod survey;
+
 use crate::{files::Files, host::{self, Local, Mail, Wishes, post}, os, voice::Voice};
 use inf_game::app::{App, Event, Key};
 use inf_renderer::{Gpu, wgpu::{Backends, Instance, InstanceDescriptor}};
@@ -45,6 +47,7 @@ impl Trust {
 pub struct Plan { /** Closes the window after so many seconds. */ pub stop: Option<f32>, /** Where to put a picture of the last moment. */ pub out: Option<PathBuf>, /** Something to open. */ pub open: Option<String> }
 
 pub struct Shell {
+    survey: Option<survey::Survey>,
     files: Rc<RefCell<Files>>, voice: Rc<RefCell<Voice>>, wishes: Rc<RefCell<Wishes>>, trust: Trust,
     window: Option<Arc<Window>>, instance: Option<Instance>, app: Option<App>, kind: &'static str,
     last: Option<Instant>, from: Instant, frames: u64, slow: f32, mouse: [f32; 2], buttons: u8, keys: HashSet<Key>, mods: ModifiersState,
@@ -56,6 +59,7 @@ impl Shell {
         let trust = Trust::read(files.load("graphics"));
         if let Some(t) = plan.open.clone() { post(Mail::Open(t)) }
         Shell {
+            survey: survey::Survey::open(&plan),
             files: Rc::new(RefCell::new(files)), voice: Rc::default(), wishes: Rc::default(), trust, window: None, instance: None, app: None, kind: "", last: None, from: Instant::now(), frames: 0, slow: 0.0, mouse: [0.0; 2], buttons: 0,
             keys: HashSet::new(), mods: ModifiersState::empty(), awake: false, again: None, safe: [0.0; 4], writes: false, deaf: 0.0, plan, failed: None,
         }
@@ -105,6 +109,7 @@ impl Shell {
     }
     fn wake(&mut self, on: bool) {
         if on == self.awake { return }
+        if let Some(s) = &mut self.survey { s.wake(on) }
         self.awake = on;
         self.last = None;
         let e = if on { Event::Show } else { Event::Hide };
@@ -158,6 +163,7 @@ impl Shell {
         self.last = Some(now);
         let Some(a) = &mut self.app else { return };
         a.frame(dt.min(2.0));
+        if let Some(s) = &mut self.survey { s.observe(a, (w, h), window.scale_factor() as f32) }
         self.frames += 1;
         // A few words for the log, so that one can see from outside that pictures come and how fast.
         if self.frames <= 3000 && self.frames.is_power_of_two() { log::info!("第 {} 帧，{:.1} 秒", self.frames, self.from.elapsed().as_secs_f32()) }

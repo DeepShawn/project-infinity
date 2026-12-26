@@ -435,7 +435,7 @@ impl Explore {
         let waits = folk.waits();
         let dir = t.places[i].dir;
         let mut give = None;
-        for (j, s) in SIGNS.iter().enumerate() {
+        for (j, s) in SIGNS[..inf_life::folk::COMMON_SIGNS].iter().enumerate() {
             let x = l + 18.0 * u + j as f32 * 44.0 * u;
             let y = y0 + 78.0 * u;
             let q = p.sign(nth(id("seal"), j), x, y, 17.0 * u, s.0, if self.dial.seal == Some(j) { 1.0 } else { 0.0 });

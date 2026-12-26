@@ -1,0 +1,70 @@
+//! Read-only diagnostics for window tests. The driver touches OS coordinates.
+//! It cannot set the screen, bypass a transition, or modify a saved game.
+use super::{App, Plan};
+
+#[derive(Default)]
+pub(super) struct Survey {
+    last: Option<Layout>,
+    since: Option<f64>,
+}
+
+#[derive(PartialEq)]
+struct Layout {
+    view: &'static str,
+    size: (u32, u32),
+    control: &'static str,
+    at: [u32; 2],
+}
+
+impl Survey {
+    pub(super) fn open(plan: &Plan) -> Option<Self> {
+        (plan.stop.is_some() || std::env::var_os("INFINITY_SURVEY").is_some() || std::env::args().any(|v| v == "--selftest"))
+            .then(Self::default)
+    }
+    pub(super) fn wake(&mut self, on: bool) {
+        self.last = None;
+        log::info!("PROBE {}", if on { "shown" } else { "hidden" });
+    }
+    pub(super) fn observe(&mut self, app: &App, size: (u32, u32), scale: f32) {
+        let view = app.screen();
+        let control = match view {
+            "home" => "letter",
+            "letter" if app.spot("add-layer").is_some() => "add-layer",
+            "letter" => "send-star",
+            "sandbox" => "collect",
+            "studio" => "test",
+            "chamber" => "pause",
+            _ => "back",
+        };
+        let Some(rect) = app.spot(control) else { return };
+        let Some(at) = center(rect, size, scale) else { return };
+        let next = Layout { view, size, control, at };
+        if self.last.as_ref() != Some(&next) {
+            self.last = Some(next);
+            self.since = Some(app.time());
+        } else if self.since.is_some_and(|t| app.time() - t >= 0.8) {
+            // A hit target during a fade, resize or screen change is not
+            // evidence the user can see or touch the settled control.
+            self.since = None;
+            log::info!("PROBE hit {view} {control} {} {} {} {}", at[0], at[1], size.0, size.1);
+        }
+    }
+}
+
+fn center([x, y, w, h]: [f32; 4], (pw, ph): (u32, u32), scale: f32) -> Option<[u32; 2]> {
+    let [a, b] = [x + 0.5 * w, y + 0.5 * h].map(|c| (c * scale).round());
+    (w > 0. && h > 0. && scale > 0. && (0.0..pw as f32).contains(&a) && (0.0..ph as f32).contains(&b))
+        .then_some([a as u32, b as u32])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn touch_the_actual_control_center_in_physical_pixels() {
+        let at = [50.0, 16.0, 89.0, 32.0];
+        assert_eq!(center(at, (1080, 2160), 2.75), Some([260, 88]));
+        assert_eq!(center(at, (108, 216), 2.75), None);
+        assert_eq!(center(at, (1080, 2160), f32::NAN), None);
+    }
+}

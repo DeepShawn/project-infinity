@@ -50,6 +50,7 @@ impl Screen for Home {
                 if item(&mut p, 3, 4, "studio", "创作") { studio = true }
                 p.ui.alpha = b;
                 read = p.orb(id("inbox"), sl + 30.0 * u, st + 32.0 * u, 17.0 * u, Icon::Open, 0.0).clicked;
+                if p.pill(id("letter"), sl+56.0*u,st+16.0*u,89.0*u,32.0*u,"落星信差",false) {go=Go::Push(Box::<super::letter::Post>::default())}
                 if p.orb(id("set"), w - sr - 30.0 * u, st + 32.0 * u, 17.0 * u, Icon::Gear, 0.0).clicked { go = Go::Push(Box::new(Settings::new())) }
                 p.ui.alpha = 1.0;
                 if visit && p.word(id("resume"), 0.5 * w, h - sb - if tall { 124.0 } else { 24.0 } * u, 15.0 * u, 0.2, "继续上次的房间", of(BRASS, 0.95 * b)) { go = Go::Stay; if let Some(q) = self.visit.take().and_then(|v| play::resume(&v)) { go = Go::Push(Box::new(q)) } }

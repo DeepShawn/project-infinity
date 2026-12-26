@@ -44,7 +44,7 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo clippy --locked -p inf-web -p inf-worklet --target wasm32-unknown-unknown -- -D warnings
       - run: python3 -m unittest discover -s tests -v
-      - run: shellcheck tools/archive-ios.sh tools/release-android.sh
+      - run: shellcheck tools/archive-ios.sh tools/release-android.sh tools/test-android.sh
 
   web:
     name: 网页构建

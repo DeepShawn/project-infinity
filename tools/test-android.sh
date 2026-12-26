@@ -19,23 +19,34 @@ timeout 240 "$adb" wait-for-device || { cat "$out/emulator.txt"; exit 1; }
 for _ in $(seq 180); do [ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
 "$adb" shell settings put global window_animation_scale 0
 "$adb" shell settings put secure immersive_mode_confirmations confirmed
+# Keep the lockscreen away from the virtual display during the GPU tests.
+"$adb" shell svc power stayon true
+"$adb" shell settings put system accelerometer_rotation 0
+"$adb" shell settings put system user_rotation 0
 "$adb" install -r "$apk"
 "$adb" logcat -c
 "$adb" logcat -v brief RustStdoutStderr:V AndroidRuntime:E DEBUG:F ActivityManager:W '*:S' >"$out/logcat.txt" &
-"$adb" shell am start -W -n "$app/io.github.deepshawn.infinity.Game" --ez selftest true
-for _ in $(seq 150); do grep -qE "SELFTEST|FATAL|Fatal signal" "$out/logcat.txt" && break; sleep 2; done
-# Waits until so many pictures have been drawn. Without a graphics chip that takes a while.
-frames() { for _ in $(seq "$2"); do grep -q "第 $1 帧" "$out/logcat.txt" && return; sleep 1; done; echo "fewer than $1 pictures"; }
-shot() { "$adb" exec-out screencap -p >"$out/$1.png"; }
-frames 128 150; shot title
-size=$("$adb" shell wm size | tr -d '\r' | awk -F'[ x]' '{ print $(NF-1), $NF }'); read -r w h <<<"$size"
-# The first word of the title screen leads to the universe.
-"$adb" shell input tap $((w / 2)) $((h * 74 / 100)); sleep 20; shot touched
-"$adb" shell settings put system accelerometer_rotation 0; "$adb" shell settings put system user_rotation 1; sleep 20; shot sideways
-"$adb" shell input keyevent KEYCODE_HOME; sleep 3
-"$adb" shell am start -W -n "$app/io.github.deepshawn.infinity.Game" >/dev/null; sleep 20; shot back
-"$adb" exec-out run-as "$app" tar c -C files selftest >"$out/selftest.tar" && tar x -C "$out" -f "$out/selftest.tar" && rm "$out/selftest.tar"
-"$adb" shell pidof "$app" >/dev/null || { echo "the game is gone"; cut -c1-300 "$out/logcat.txt" | tail -40; exit 1; }
-"$adb" emu kill >/dev/null 2>&1 || true
-cut -c1-260 "$out/logcat.txt" | tail -80
-grep -q "SELFTEST PASSED" "$out/logcat.txt"
+logger=$!
+collect() {
+    local status=$?
+    trap - EXIT
+    if ((status != 0)); then
+        timeout 10 "$adb" exec-out screencap -p >"$out/failure.png" || true
+        timeout 10 "$adb" shell dumpsys activity lastanr >"$out/lastanr.txt" || true
+    fi
+    timeout 15 "$adb" exec-out run-as "$app" tar c -C files selftest >"$out/selftest.tar" &&
+        tar xf "$out/selftest.tar" -C "$out" && rm "$out/selftest.tar" || status=1
+    kill "$logger" 2>/dev/null || true
+    cut -c1-260 "$out/logcat.txt" | tail -60
+    timeout 10 "$adb" emu kill >/dev/null 2>&1 || true
+    if grep -Eq "ANR in $app|FATAL EXCEPTION|Fatal signal|程序中断|图形错误" "$out/logcat.txt"; then status=1; fi
+    exit "$status"
+}
+trap collect EXIT
+# Standalone instrumentation and a fresh, normal game window are separate
+# processes. There must not be a restart during the window test.
+timeout 900 "$adb" shell am instrument -w "$app/io.github.deepshawn.infinity.EngineCheck" | tee "$out/instrumentation.txt"
+grep -q "SELFTEST PASSED" "$out/instrumentation.txt"
+"$adb" shell am force-stop "$app"
+python3 tools/window_check.py android "$out" "$adb"
+test -s "$out/window.json"

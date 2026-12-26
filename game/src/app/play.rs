@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 
 /// Where a chamber comes from, which decides what happens after it.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Origin { Stage(usize), /** Guards a law of the universe. */ Law { law: usize, stage: usize }, Maze { seed: u64, run: u32 }, /** Found in the world, or sent by someone. */ Other(String), /** Being built. */ Draft }
+pub enum Origin { Stage(usize), /** Guards a law of the universe. */ Law { law: usize, stage: usize }, Maze { seed: u64, run: u32 }, /** Found in the world, or sent by someone. */ Other(String), /** Being built. */ Draft, /** Returning a city imprint. */ Courier }
 impl Origin { /** The built-in chamber this is, if it is one. */ pub fn stage(&self) -> Option<usize> { match self { Origin::Stage(i) | Origin::Law { stage: i, .. } => Some(*i), _ => None } } }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sheet { None, Menu, Laws }
@@ -37,6 +37,16 @@ fn on_screen(e: &(u16, V4, M4, f64), tan: [f64; 2], w: f32, h: f32, p: V4) -> Op
     if l.z > -0.05 || l.w.abs() > 1.0 { return None }
     let (x, y) = (l.x / -l.z / tan[0], l.y / -l.z / tan[1]);
     (x.abs() < 1.0 && y.abs() < 1.0).then_some(([(x as f32 * 0.5 + 0.5) * w, (0.5 - y as f32 * 0.5) * h], -l.z))
+}
+
+/// A burst of input can turn the dial by a whole quadrant between two
+/// pictures. Consume it in ordinary physics steps, never discard that turn.
+fn take_turn(want: &mut f64) -> i16 {
+    let quarter = std::f64::consts::FRAC_PI_2;
+    *want = want.clamp(-2.0 * quarter, 2.0 * quarter);
+    let units = (want.clamp(-0.12, 0.12) / ANGLE).round();
+    *want -= units * ANGLE;
+    units as i16
 }
 
 impl Play {
@@ -160,6 +170,10 @@ impl Play {
             let (dx, dy) = (mid - 0.5 * dw, h - sb - dh - 6.0 * u);
             let q = p.press(id("dial"), dx, dy, dw, dh);
             let hid = self.s.now().me().map_or(V4::W, |a| a.frame.c[3]);
+            if q.clicked {
+                self.turn += std::f64::consts::FRAC_PI_2;
+                p.play(Kind::Turn, 0.72, 1.1)
+            }
             if q.down {
                 self.turn += (q.by[0] * 0.0125 / u) as f64;
                 if q.by[0].abs() > 0.2 && (p.time * 9.0) as i64 != ((p.time - p.dt as f64) * 9.0) as i64 { p.play(Kind::Tick, 0.35, 0.8) }
@@ -181,6 +195,14 @@ impl Play {
             }
             let _ = lean;
             p.icon(Icon::Turn, cx0, cy, 11.0 * u, of(BRASS, 0.9));
+            if matches!(self.origin, Origin::Draft | Origin::Courier)
+                && let Some(a) = self.s.now().me()
+            {
+                let page = (a.feet.w / crate::draft::CELL).round().clamp(-1.0, 1.0) as i32;
+                let face = match page { -1 => "W−", 1 => "W+", _ => "W0" };
+                let arrow = if a.frame.c[0].w > 0.92 { "  →" } else if a.frame.c[0].w < -0.92 { "  ←" } else { "" };
+                p.text(cx0, dy - 5.0*u, 12.0*u, &format!("{face}{arrow}"), Align::Center, of(IVORY,0.97));
+            }
             if self.twist { p.ui.arc(cx0, cy, 17.0 * u, 1.2, 0.0, std::f32::consts::TAU, of(BRASS, 0.8)) }
         }
         // The bubble level: gravity in the hand.
@@ -427,6 +449,7 @@ impl Play {
             Origin::Law { law, .. } => { let l = &crate::explore::quest::LAWS[*law]; let left = l.rooms.iter().filter(|r| cx_solved.iter().all(|s| s != levels::STAGES[**r].id)).count(); if left > 0 { (level.name.clone(), format!("{}之核还有 {left} 道门", l.name), "下一道门") } else { (format!("你领会了{}", l.name), format!("从此你可以{}", l.gift), "回到宇宙") } }
             Origin::Maze { run, .. } => ("迷宫".into(), format!("已连破 {} 座四维迷宫", run + 1), "下一座"),
             Origin::Other(s) => (level.name.clone(), s.clone(), "离开"),
+            Origin::Courier => (level.name.clone(), "希安收到了你的回信".into(), "收下回信章"),
             Origin::Draft => (level.name.clone(), "它可以被解开".into(), "继续创作"),
         };
         p.spaced(0.5 * w, y + 22.0 * u, 26.0 * u, 0.35, &title, Align::Center, of(IVORY, 1.0));
@@ -514,7 +537,7 @@ impl Play {
 
 impl Screen for Play {
     fn name(&self) -> &'static str { "chamber" }
-    fn checkpoint(&self) -> Option<&'static str> { (!matches!(self.origin, Origin::Draft)).then_some(self.name()) }
+    fn checkpoint(&self) -> Option<&'static str> { (!matches!(self.origin, Origin::Draft | Origin::Courier)).then_some(self.name()) }
     fn peek(&self) -> String {
         let c = self.s.now();
         let (p, w, held) = self.s.me().map_or((V4::ZERO, 0.0, false), |a| (a.feet, a.frame.c[3].w, a.held.is_some()));
@@ -557,7 +580,7 @@ impl Screen for Play {
             for _ in 0..self.clock.advance(cx.dt as f64) {
                 let q = |v: &mut f64, lim: f64| { let k = (v.clamp(-lim, lim) / ANGLE).round(); *v -= k * ANGLE; if v.abs() > 0.5 { *v = 0.0 } k as i16 };
                 let look = [q(&mut self.look[0], 0.35), q(&mut self.look[1], 0.35)];
-                let mut turn = q(&mut self.turn, 0.12);
+                let mut turn = take_turn(&mut self.turn);
                 // A dial that is held keeps the slice from settling.
                 if turn == 0 && cx.touch.held(id("dial")) { turn = if self.s.now().tick & 1 == 0 { 1 } else { -1 } }
                 let (act, tap) = if over { (Act::None, [0; 2]) } else { self.acts.pop_front().unwrap_or((Act::None, [0; 2])) };
@@ -609,10 +632,10 @@ impl Screen for Play {
         true
     }
     fn hide(&mut self, cx: &mut Cx) {
-        if self.over.is_none() && self.s.now().tick > 120 && !matches!(self.origin, Origin::Draft) {
+        if self.over.is_none() && self.s.now().tick > 120 && !matches!(self.origin, Origin::Draft | Origin::Courier) {
             if self.s.outside.is_some() { self.s.give_up() }
             let mut s = self.s.store();
-            let o = match &self.origin { Origin::Stage(i) => (0u8, *i as u64, String::new()), Origin::Law { law, stage } => (4, *stage as u64, law.to_string()), Origin::Maze { seed, run } => (1, *seed, run.to_string()), Origin::Other(t) => (2, 0, t.clone()), Origin::Draft => (3, 0, String::new()) };
+            let o = match &self.origin { Origin::Stage(i) => (0u8, *i as u64, String::new()), Origin::Law { law, stage } => (4, *stage as u64, law.to_string()), Origin::Maze { seed, run } => (1, *seed, run.to_string()), Origin::Other(t) => (2, 0, t.clone()), Origin::Draft | Origin::Courier => (3, 0, String::new()) };
             s.put(b"FROM", &o);
             cx.host.save("visit", Some(&s.encode()));
         }
@@ -627,4 +650,24 @@ pub fn resume(b: &[u8]) -> Option<Play> {
     p.age = 10.0;
     p.moved = true;
     Some(p)
+}
+
+#[cfg(test)]
+mod dial_tests {
+    use super::*;
+    #[test]
+    fn a_quick_quarter_turn_reaches_the_other_axis_before_settling() {
+        for sign in [-1.0, 1.0] {
+            let mut s = Session::new(crate::draft::Plan::example(1).level().unwrap());
+            let mut debt = sign * std::f64::consts::FRAC_PI_2;
+            for _ in 0..42 {
+                let input = Input { turn: take_turn(&mut debt), ..Default::default() };
+                s.step(input);
+            }
+            assert!(debt.abs() < ANGLE);
+            let a = s.me().unwrap();
+            assert!(a.frame.c[0].w*sign > 0.999999);
+            assert!(a.frame.c[3].w.abs() < 1e-6);
+        }
+    }
 }

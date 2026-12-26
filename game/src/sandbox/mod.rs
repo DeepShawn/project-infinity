@@ -6,6 +6,8 @@
 //! Whoever acts in the past does not overwrite the future but grows a new one beside it.
 
 pub mod book;
+mod clock;
+pub use clock::Clock;
 pub mod realm;
 pub mod scenes;
 pub mod view;
@@ -62,7 +64,7 @@ pub struct World {
 }
 fn price(c: &Cosmos) -> f64 {
     let (n, d) = (c.bodies.len() as f64, c.dust.len() as f64);
-    // Milliseconds per division of a tick, measured on a middling phone and rounded up.
+    // Work estimate in budget units. Physical-device calibration is still outstanding.
     let pairs = if n <= DIRECT as f64 { n * n * 0.5 } else { n * 130.0 };
     0.004 + pairs * 14e-6 + d * n.min(12.0) * 5e-6
 }
@@ -275,16 +277,23 @@ impl World {
     }
 
     // ---- time ----------------------------------------------------------------------------------------
-    /// Lets time go by. `dt` is the time since the last picture.
-    pub fn live(&mut self, dt: f64) { self.on(dt); self.compare() }
+    /// One explicit step for a replay, experiment or script. Display refreshes
+    /// use Clock::advance, which may group several such steps or none at all.
+    pub fn live(&mut self, dt: f64) {
+        self.clear_events();
+        if self.goal.is_some() || (dt.is_finite() && dt > 0.0) { self.on(dt) }
+        self.compare()
+    }
     fn compare(&mut self) {
         let t = &self.many.lines[0].time;
         if let Some(s) = &mut self.seal && s.holds.is_none() && t.tick == s.tick { s.holds = Some(inf_spacetime::World::hash(&t.now) == s.hash) }
     }
-    fn on(&mut self, dt: f64) {
+    fn clear_events(&mut self) {
         self.happened.clear();
         self.crossed.clear();
         self.limited = false;
+    }
+    fn on(&mut self, dt: f64) {
         if let Some(g) = self.goal { return self.travel(g) }
         let v = speed(self.lever);
         if v == 0.0 { self.keep_twin(1); return }
@@ -304,8 +313,8 @@ impl World {
             self.keep_twin(k as u64);
             return;
         }
-        // The present. One tick per picture, whatever the rate of the screen; lengths are rounded
-        // so that a steady hand writes the same line again and again.
+        // The present. A fixed input step and a stationary lever write the
+        // same line repeatedly. Previously recorded variable steps still replay.
         let c = self.now();
         let beat = (dt * 240.0).round().clamp(1.0, 24.0) / 240.0;
         let want = self.rate * v * beat;

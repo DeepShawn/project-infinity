@@ -38,6 +38,7 @@ pub const TRIALS: &[Trial] = &[
     Trial { id: "bodies", group: WORLDS, name: "由重量长成的身体", about: "同一个祖先，放到轻重不同的世界里演化。没有人告诉它们答案，但越重的世界，腿必须越粗。", run: bodies },
     Trial { id: "annals", group: WORLDS, name: "一万两千年", about: "一颗星球上的人从第一堆火活到最后。给他们一个征兆，之前的历史一位也不能动，之后的要重新发生。", run: annals },
     Trial { id: "streets", group: WORLDS, name: "两生街", about: "同一条街，落星改变了其中一段历史。回到前一个十年，建筑要分毫不差。再让行人倒行，脚步必须原路返回。", run: streets },
+    Trial { id: "courier", group: WORLDS, name: "落星信差", about: "让两颗行星相撞。把同一粒星火用不同的滤膜送到希安，数清街道上的旧址，去另一页历史回信。", run: courier::trial },
     Trial { id: "web", group: WORLDS, name: "宇宙网", about: "从几乎均匀的开端，让三维的波自己长成丝与结。", run: web },
     Trial { id: "atom", group: WORLDS, name: "氢原子", about: "电子云不是画出来的：波函数要归一，发出的光要落在实验室量到的波长上。", run: atom },
     Trial { id: "swarm", group: WORLDS, name: "原子的海", about: "六百个原子在盒子里互相推拉。能量与动量都要留在盒子里。", run: swarm },
@@ -542,6 +543,8 @@ pub(super) fn township() -> (Land, Gifts) {
     let l = Land::new(7919, "归来".into(), Climate::Garden, 6e6, 289.0, 0.64, Air::new(Climate::Garden, 1.0, 288.0, &mut r));
     (l, Gifts { herds: 0.75, danger: 0.2, moons: 1, escape: 9.0, air: 1.0 })
 }
+
+mod courier;
 
 fn streets() -> Report {
     use inf_life::town::Town;

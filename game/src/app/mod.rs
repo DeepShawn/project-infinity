@@ -11,6 +11,7 @@ pub mod ride;
 pub mod explore;
 pub mod home;
 mod inbox;
+mod letter;
 pub mod pen;
 pub mod play;
 pub mod sandbox;
@@ -240,6 +241,7 @@ impl App {
     /// replace that world with a chamber left in the save slot on a previous day.
     pub fn resume_at(&mut self, screen: &str) {
         let entry: Box<dyn Screen> = match screen {
+            "letter" => Box::<letter::Post>::default(),
             "explore" => Box::new(explore::Explore::new(self.profile.seed, self.host.load("explore"))),
             "parcel" => {
                 let Some(p) = sandbox::Sandbox::parcel(self.host.as_ref(), self.gov.tier) else { return };

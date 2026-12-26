@@ -4,9 +4,13 @@
 
 《掌中无限》是一款中文、触控优先的实验游戏。宇宙模拟、房间、时间线、人工生命、图纸和存档都在本机运行。Rust 工作区编译到 WebAssembly、Windows、Android 和 iOS。共享的 wgpu 渲染器使用平台图形接口，原生程序直接在系统上运行。
 
-[开发计划](docs/plan/roadmap.md) · [变更记录](CHANGELOG.md) · [设备与限制](docs/review/devices.md) · [构建记录](https://github.com/DeepShawn/project-infinity/actions)
+[开发计划](docs/plan/roadmap.md) · [变更记录](CHANGELOG.md) · [核验记录](docs/review/status.md) · [设备与限制](docs/review/devices.md) · [性能基准](docs/benchmark/README.md) · [构建记录](https://github.com/DeepShawn/project-infinity/actions)
 
 ## 开始玩
+
+第一次玩，推荐点主页左上角的 **落星信差**。希安向你要一粒火种。进入「撞出月亮」等行星相撞，收下星火。每一层滤膜让能量减为十分之一。降落后按住投递，试着给城市留下一处旧址，同时保住八成房屋。切换历史，去看看哪栋房子消失了。
+
+拓好的城印有三层。用左拇指走路、右拇指环视，轻点底部圆盘可以把第四维转到手边。送到出口才能拿到回信章。图纸可以再编辑、试玩和寄给别人。任务占用独立的本机信件槽。
 
 | 入口 | 第一次可以试什么 |
 | --- | --- |
@@ -75,5 +79,5 @@ CI=1 BROWSER=webkit npx playwright test
 浏览器回归会自行启动 4173 端口的子路径服务器，运行前关闭占用该端口的手动预览。先完成正式 Web 构建。跨端模拟摘要在 [tests/golden.txt](tests/golden.txt)。修改游戏中文文本时应重建并实看两个字库。
 
 - [引擎总览](docs/architecture/overview.md) 与 [确定性和数据边界](docs/architecture/determinism.md)
-- [阶段零可行性](docs/research/phase-0-feasibility.md)、[十二项玩法研究](docs/research/chronicle.md) 与 [图纸实验](docs/research/chamber-workshop.md)
+- [阶段零可行性](docs/research/phase-0-feasibility.md)、[十二项玩法研究](docs/research/chronicle.md)、[图纸实验](docs/research/chamber-workshop.md) 与 [落星信差](docs/research/courier.md)
 - [贡献与验证约定](AGENTS.md) 与 [字体许可](assets/fonts/OFL.txt)

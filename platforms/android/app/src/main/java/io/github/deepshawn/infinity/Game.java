@@ -56,8 +56,12 @@ public final class Game extends NativeActivity implements SensorEventListener {
     private byte[] leaving;
 
     @Override protected void onCreate(Bundle state) {
-        // Tests start the game with `am start … --ez selftest true`.
-        if (getIntent().getBooleanExtra("selftest", false)) try { Os.setenv("INFINITY_SELFTEST", "1", true); } catch (ErrnoException e) { throw new IllegalStateException(e); }
+        // Only log visible test targets on request in a debuggable package.
+        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                && getIntent().getBooleanExtra("survey", false)) {
+            try { Os.setenv("INFINITY_SURVEY", "1", true); }
+            catch (ErrnoException e) { throw new IllegalStateException(e); }
+        }
         if (Build.VERSION.SDK_INT >= 28) {
             WindowManager.LayoutParams a = getWindow().getAttributes();
             a.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30 ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;

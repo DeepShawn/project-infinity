@@ -20,6 +20,9 @@ enum Sheet { None, Laws, Scenes, Keep, Book }
 struct Drag { id: i64, from: V3, to: V3, body: Option<u32> }
 
 pub struct Sandbox {
+    clock: Clock,
+    hunt: bool,
+    spark: Option<crate::courier::Spark>,
     guest: bool,
     pub w: World, eye: Eye, art: Painter, tan: [f64; 2], /** The part of the screen in which the universe is seen, and how far the desk is open. */ win: [f32; 4], open: f32, placed: bool, /** How much of the height is free of names. */ part: f64,
     desk: Option<Scribe>, stage: Stage, shelf: Option<Shelf>, pages: f32, /** A page was thrown away and the shelf has to be written down. */ lost_page: bool,
@@ -43,7 +46,14 @@ impl Sandbox {
         let far = eye.d();
         let size = std::array::from_fn(|i| m::ln(TOOLS[i].range(far, &w.unit).1));
         let first = Recipe { grains: 0, ..w.recipe }.build().laws;
-        Sandbox { guest: false, w, eye, first, fit: false, art: Painter::new(), tan: [0.3, 0.62], win: [0.0, 0.0, 1.0, 1.0], open: 0.0, placed: false, part: 0.86, desk: None, stage: Stage::default(), shelf: None, pages: 0.0, lost_page: false, tool: None, size, pick: None, aim: false, drag: None, plan: Plan::default(), sheet: Sheet::None, said: vec![], heard: false, kept: 0.0, sing: 0.0, tray: 0.0, glide: 0.0, lean: false, count: 0, notch: 1, buzz: 0, t: 0.0, taught: 0.0, loud: 0.0, spin: [0.0; 2] }
+        Sandbox { clock: Clock::default(), hunt:false, spark:None, guest: false, w, eye, first, fit: false, art: Painter::new(), tan: [0.3, 0.62], win: [0.0, 0.0, 1.0, 1.0], open: 0.0, placed: false, part: 0.86, desk: None, stage: Stage::default(), shelf: None, pages: 0.0, lost_page: false, tool: None, size, pick: None, aim: false, drag: None, plan: Plan::default(), sheet: Sheet::None, said: vec![], heard: false, kept: 0.0, sing: 0.0, tray: 0.0, glide: 0.0, lean: false, count: 0, notch: 1, buzz: 0, t: 0.0, taught: 0.0, loud: 0.0, spin: [0.0; 2] }
+    }
+    pub(super) fn hunt(tier:usize) -> Self {
+        let mut s=Self::start(scenes::find("moon").unwrap(),7,tier);
+        s.hunt=true;
+        s.taught=9.;
+        s.said.clear();
+        s
     }
     pub fn start(scene: usize, seed: u64, tier: usize) -> Sandbox {
         let w = World::new(Recipe::new(scene, seed, GRAINS[tier.min(3)]), tier);
@@ -90,11 +100,11 @@ impl Sandbox {
     }
     fn slot(&self) -> &'static str { if self.guest { "parcel" } else { "sandbox" } }
     fn say(&mut self, s: &str) { if self.said.last().is_none_or(|t| t.0 != s) { self.said.push((s.into(), 0.0)); if self.said.len() > 3 { self.said.remove(0); } } }
-    fn keep(&mut self, cx: &mut Cx) { let b = self.w.save(&self.eye); cx.host.save(self.slot(), Some(&b)); self.kept = 0.0 }
+    fn keep(&mut self, cx: &mut Cx) { if self.hunt {return} let b = self.w.save(&self.eye); cx.host.save(self.slot(), Some(&b)); self.kept = 0.0 }
     fn act(&mut self, c: Cmd) -> bool {
         match self.w.act(c) { Acted::Done => true, Acted::Forked => { self.say("过去变了。旧的未来还在，它成了另一条时间线。"); true } Acted::Full => { self.say("时间线已经太多。先在「存取」里放下一条。"); false } }
     }
-    fn swap(&mut self, mut s: Sandbox) { s.guest = self.guest; let art = std::mem::take(&mut self.art); let (t, shelf, pages, open) = (self.taught, self.shelf.take(), self.pages, self.open); *self = s; self.art = art; self.art.clear(); (self.taught, self.pages, self.open, self.heard) = (t, pages, open, false); self.shelf = shelf.or(self.shelf.take()) }
+    fn swap(&mut self, mut s: Sandbox) { s.guest = self.guest; s.hunt=self.hunt; let art = std::mem::take(&mut self.art); let (t, shelf, pages, open) = (self.taught, self.shelf.take(), self.pages, self.open); *self = s; self.art = art; self.art.clear(); (self.taught, self.pages, self.open, self.heard) = (t, pages, open, false); self.shelf = shelf.or(self.shelf.take()) }
 
     // ---- hands -----------------------------------------------------------------------------------------
     fn hands(&mut self, cx: &mut Cx) {
@@ -625,7 +635,7 @@ fn emblem(p: &mut Pen, s: &str, x: f32, y: f32, r: f32) {
 
 impl Screen for Sandbox {
     fn name(&self) -> &'static str { "sandbox" }
-    fn checkpoint(&self) -> Option<&'static str> { Some(self.slot()) }
+    fn checkpoint(&self) -> Option<&'static str> { (!self.hunt).then_some(self.slot()) }
     fn peek(&self) -> String {
         let c = self.w.now();
         format!("{{\"scene\":\"{}\",\"tick\":{},\"end\":{},\"years\":{:.6},\"bodies\":{},\"dust\":{},\"lines\":{},\"active\":{},\"twin\":{},\"lever\":{:.3},\"pick\":{},\"tool\":{},\"gate\":{},\"dim\":{},\"lg\":{:.3},\"hash\":\"{:016x}\",\"desk\":{},\"law\":{},\"over\":{},\"proof\":{}}}", SCENES[self.w.recipe.scene as usize].id, self.w.tick(), self.w.many.cur().end(), c.years, c.bodies.len(), c.dust.len(), self.w.many.lines.len(), self.w.many.active, self.w.twin.map_or(-1, |t| t as i64), self.w.lever, self.pick.map_or(-1, |t| t as i64), self.tool.map_or(-1, |t| t as i64), self.w.gate.is_some(), c.laws.dim, self.eye.lg, inf_spacetime::World::hash(c), self.desk.as_ref().map_or("null".into(), |d| d.peek()), self.w.mind().map_or("null".into(), |m| format!("{{\"name\":\"{}\",\"seconds\":{:.2},\"broken\":{}}}", realm::title(&m.law.program.source).0, m.time, m.machine.broken.is_some())), self.w.mind().and_then(|m| m.show.over.as_ref()).map_or("null", |o| if o.0 { "true" } else { "false" }), self.w.seal.and_then(|s| s.holds).map_or("null".into(), |b| b.to_string()))
@@ -671,7 +681,11 @@ impl Screen for Sandbox {
         // ---- time ----
         let before = self.eye.middle(self.w.now());
         let open = self.w.seal.is_some_and(|s| s.holds.is_none());
-        self.w.live(dt.min(0.1));
+        self.clock.advance(&mut self.w, dt);
+        if self.hunt && self.spark.is_none() && let Some(hit)=crate::courier::Spark::best(&self.w.happened,self.w.unit) {
+            self.spark=Some(hit);
+            cx.play(Kind::Bell,0.95,1.1);
+        }
         if open && let Some(ok) = self.w.seal.and_then(|s| s.holds) {
             self.say(if ok { "这段历史在你的设备上重演完了，每一位都和寄出时一样。" } else { "重演完了，结果却和寄出时不同。这不该发生，请告诉作者。" });
             cx.play(if ok { Kind::Bell } else { Kind::Deny }, 0.7, 1.0);
@@ -687,6 +701,7 @@ impl Screen for Sandbox {
         if self.drag.is_some() || self.pick.is_none() || self.w.tick() % 6 == 0 || self.plan.path.is_empty() { self.foresee() }
         // ---- the table ----
         let mut go = Go::Stay;
+        let mut collect=None;
         let mut order = Order::None;
         let writing = self.desk.is_some() || self.open > 0.0;
         // Whoever listens to fingers does not want to be handed stars.
@@ -719,6 +734,15 @@ impl Screen for Sandbox {
                 line += 4.0 * u;
             } else { p.text(mid, line, 11.0 * u, &format!("第 {}", span((years * self.w.unit.year).max(0.0))), Align::Center, of(BRASS, 0.85)); }
             if self.w.many.lines.len() > 1 { p.text(mid, line + 16.0 * u, 10.5 * u, &format!("时间线 {} / {}", self.w.many.active + 1, self.w.many.lines.len()), Align::Center, of([0.55, 0.76, 1.0], 0.85)); }
+            if self.hunt && free && self.sheet==Sheet::None {
+                let top=line+if self.w.many.lines.len()>1 {26.0*u}else{9.0*u};
+                if let Some(hit)=self.spark {
+                    let label=format!("收下星火  {}",super::letter::energy(hit.joules));
+                    if p.pill(id("collect"),mid-92.*u,top,184.*u,35.*u,&label,true) { collect=Some(hit) }
+                } else {
+                    p.text(mid,top+15.*u,11.5*u,"等两颗行星相撞，再收下星火",Align::Center,of(BRASS,0.95));
+                }
+            }
             if self.verdict(&mut p, room) { self.said.clear() }
             let leave = self.sheet == Sheet::None && (p.touch.struck(Key::Escape) || p.touch.back);
             if p.orb(id("back"), l + 30.0 * u, t + 32.0 * u, 17.0 * u, Icon::Back, 0.0).clicked || leave { p.touch.back = false; if self.desk.is_some() { order = Order::Close } else { go = Go::Pop(Reply::Left) } }
@@ -781,6 +805,11 @@ impl Screen for Sandbox {
                 let ok = cx.host.share(&format!("掌中无限 · {}", if name.is_empty() { "律文" } else { &name }), &l);
                 self.say(if ok { "你写的宇宙装进了一条链接。谁打开它，谁就能玩，也能接着改。" } else { "这台设备不让我把地址交出去。" });
             }
+        }
+        if let Some(hit)=collect {
+            super::letter::collect(cx.host,hit);
+            cx.play(Kind::Goal,0.75,0.82);
+            go=Go::Pop(Reply::Left)
         }
         // ---- a few words for those who are here for the first time ----
         if self.sheet == Sheet::None && self.said.is_empty() && self.taught < 9.0 && free {

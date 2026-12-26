@@ -15,20 +15,25 @@ test('每一段着色器都通过浏览器自己的 WebGPU 编译器 @gpu', asyn
   const modules = list.map(([, name, parts]) => ({ name: name!, src: read('common') + [...parts!.matchAll(/AIR|GROUND|shaders\/(\w+)\.wgsl/g)].map((m) => read(m[1] ?? m[0].toLowerCase())).join('') }))
   const covered = new Set(['common', 'air', 'ground', ...modules.map((m) => m.name)])
   expect(readdirSync(`${root}shaders`).filter((f) => f.endsWith('.wgsl')).map((f) => f.slice(0, -5)).filter((f) => !covered.has(f))).toEqual([])
-  await page.goto('lab.html')
+  // A secure localhost document without the laboratory's independent GPU
+  // probe, worker pool and scene renderer. No WebGPU API is substituted.
+  await page.route('**/compiler.html', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>WGSL</title>' }))
+  await page.goto('compiler.html')
   const bad = await page.evaluate(async (modules) => {
     type Info = { messages: { type: string; lineNum: number; linePos: number; message: string }[] }
-    type Device = { createShaderModule(d: { code: string }): { getCompilationInfo(): Promise<Info> } }
+    type Device = { createShaderModule(d: { code: string }): { getCompilationInfo(): Promise<Info> }; destroy(): void }
     const gpu = (navigator as unknown as { gpu?: { requestAdapter(): Promise<{ requestDevice(): Promise<Device> } | null> } }).gpu
     const adapter = await gpu?.requestAdapter()
     if (!adapter) return ['没有 WebGPU']
     const device = await adapter.requestDevice()
     const out: string[] = []
-    for (const m of modules) {
-      const info = await device.createShaderModule({ code: m.src }).getCompilationInfo()
-      const lines = m.src.split('\n')
-      for (const e of info.messages) if (e.type === 'error') out.push(`${m.name}:${e.lineNum}:${e.linePos} ${e.message} | ${lines[e.lineNum - 1]?.trim()}`)
-    }
+    try {
+      for (const m of modules) {
+        const info = await device.createShaderModule({ code: m.src }).getCompilationInfo()
+        const lines = m.src.split('\n')
+        for (const e of info.messages) if (e.type === 'error') out.push(`${m.name}:${e.lineNum}:${e.linePos} ${e.message} | ${lines[e.lineNum - 1]?.trim()}`)
+      }
+    } finally { device.destroy() }
     return out
   }, modules)
   expect(modules.length).toBeGreaterThan(7)

@@ -7,6 +7,24 @@ use winit::platform::android::activity::AndroidApp;
 
 static GAME: OnceLock<(JavaVM, Global<JObject<'static>>)> = OnceLock::new();
 
+/// Invoked only by the debug APK's instrumentation. The surface of the game
+/// and the offscreen renderers never contend for the same emulator GPU.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_deepshawn_infinity_EngineCheck_check<'a>(
+    mut env: EnvUnowned<'a>, _: JClass<'a>, folder: JString<'a>,
+) -> jint {
+    env.with_env(|env| {
+        let dir = std::path::PathBuf::from(folder.try_to_string(env)?);
+        let test = move || {
+            crate::note::begin(Some(&dir));
+            crate::selftest::run(&dir)
+        };
+        let ok = std::thread::Builder::new().name("selftest".into()).stack_size(16 << 20)
+            .spawn(test).ok().and_then(|work| work.join().ok()).unwrap_or(false);
+        Ok::<jint, Error>(jint::from(ok))
+    }).resolve::<jni::errors::LogErrorAndDefault>()
+}
+
 /// Remembers the activity.
 pub fn begin(app: &AndroidApp) {
     // SAFETY: both pointers come from the system and are valid while the activity runs.

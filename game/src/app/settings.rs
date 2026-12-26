@@ -61,7 +61,7 @@ impl Screen for Settings {
         }
         if wants { cx.host.want_motion() }
         if leave { cx.host.lab() }
-        if wipe { q = super::Profile { quality: q.quality, sound: q.sound, music: q.music, sense: q.sense, ..Default::default() }; for k in ["visit", "explore", "annals"] { cx.host.save(k, None) } self.sure = 0.0 }
+        if wipe { q = super::Profile { quality: q.quality, sound: q.sound, music: q.music, sense: q.sense, ..Default::default() }; for k in ["visit", "explore", "annals", crate::courier::KEY] { cx.host.save(k, None) } self.sure = 0.0 }
         if q != old {
             if q.quality != old.quality { cx.gov.choose(q.quality); let k = cx.gov.quality(); cx.r.set_quality(k) }
             if (q.sound, q.music) != (old.sound, old.music) { cx.sound.push(inf_audio::Cmd::Level(q.sound, q.music)) }

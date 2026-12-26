@@ -1,0 +1,199 @@
+"""Drive a real window from outside the process. No simulated engine input."""
+from dataclasses import asdict, dataclass
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+ANDROID = "io.github.deepshawn.infinity.debug"
+GAME = ANDROID + "/io.github.deepshawn.infinity.Game"
+ERROR = re.compile(r"ANR in " + re.escape(ANDROID) + r"\b|FATAL EXCEPTION|Fatal signal|程序中断|图形错误")
+HIT = re.compile(r"PROBE hit ([\w-]+) ([\w-]+) (\d+) (\d+) (\d+) (\d+)")
+
+
+@dataclass(frozen=True)
+class Target:
+    screen: str
+    control: str
+    x: int
+    y: int
+    width: int
+    height: int
+
+    @classmethod
+    def find(cls, line):
+        m = HIT.search(line)
+        if not m:
+            return None
+        s, c, *n = m.groups()
+        t = cls(s, c, *map(int, n))
+        if not (0 <= t.x < t.width and 0 <= t.y < t.height):
+            raise RuntimeError(f"Control outside window: {t}")
+        return t
+
+
+def healthy(log, before, now):
+    if issue := ERROR.search(log):
+        raise RuntimeError(f"Unhealthy process: {issue[0]}")
+    if not before.isdecimal() or now != before:
+        raise RuntimeError(f"Window process changed: {before!r} to {now!r}")
+
+
+def confirm(folder, android):
+    """Re-check the retained screenshots and process log at packaging time."""
+    data = json.loads((folder / "window.json").read_text())
+    steps = data["steps"]
+    log = (folder / ("logcat.txt" if android else "log.txt")).read_text(errors="replace")
+    healthy(log, data["pid"], data["pid"])
+    sequence = [("title", "home", "letter"), ("letter", "letter", "send-star"),
+                ("impact", "sandbox", "collect"), ("filters", "letter", "add-layer")]
+    if android:
+        sequence += [("sideways", "letter", "add-layer"), ("back", "letter", "add-layer")]
+        if not re.search("PROBE hidden.*PROBE shown", log, re.S):
+            raise RuntimeError("No background/foreground cycle")
+        if "SELFTEST PASSED" not in (folder / "instrumentation.txt").read_text():
+            raise RuntimeError("Missing instrumentation result")
+    else:
+        sequence.append(("portrait", "letter", "add-layer"))
+    if [(s["name"], s["screen"], s["control"]) for s in steps] != sequence:
+        raise RuntimeError("Missing or unordered window steps")
+    if (steps[0]["width"] > steps[0]["height"]) == (steps[-1]["width"] > steps[-1]["height"]):
+        raise RuntimeError("Window did not rotate")
+    if len({s["sha256"] for s in steps[:4]}) < 4:
+        raise RuntimeError("Screenshots did not change")
+    for step in steps:
+        name = step["name"]
+        png = (folder / f"{name}.png").read_bytes()
+        if hashlib.sha256(png).hexdigest() != step["sha256"]:
+            raise RuntimeError(f"Unexpected screenshot: {name}")
+        signature = "PROBE hit {screen} {control} {x} {y} {width} {height}".format(**step)
+        if not Target.find(signature) or signature not in log:
+            raise RuntimeError(f"Missing recorded control: {name}")
+
+
+def command(*args):
+    return subprocess.check_output([str(a) for a in args], timeout=45)
+
+
+class Window:
+    def __init__(self, out, adb=None, app=None):
+        self.out, self.adb, self.app = out, adb, app
+        self.log = out / ("logcat.txt" if adb else "log.txt")
+        self.pid = self.process()
+        self.index = 0
+        self.xid = None
+        self.steps = []
+        self.start = time.monotonic()
+
+    def process(self):
+        if self.adb:
+            return self.shell("pidof", ANDROID).decode().strip()
+        if self.app.poll() is not None:
+            raise RuntimeError("Window closed before the end of the test")
+        return str(self.app.pid)
+
+    def shell(self, *args):
+        return command(self.adb, "shell", *args)
+
+    def check(self):
+        s = self.log.read_text(errors="replace") if self.log.exists() else ""
+        healthy(s, self.pid, self.process())
+        return s
+
+    def wait(self, what, match, limit=120):
+        end = time.monotonic() + limit
+        while time.monotonic() < end:
+            lines = self.check().splitlines(keepends=True)
+            while self.index < len(lines) and lines[self.index].endswith("\n"):
+                line = lines[self.index]
+                self.index += 1
+                if result := match(line):
+                    print(what, line.strip(), flush=True)
+                    return result
+            time.sleep(0.35)
+        raise RuntimeError(f"Timeout waiting for {what}")
+
+    def hit(self, name, screen, control, wide=None):
+        def ready(line):
+            t = Target.find(line)
+            if t and (t.screen, t.control) == (screen, control) and (wide is None or (t.width > t.height) == wide):
+                return t
+            return None
+        t = self.wait(name, ready)
+        if self.adb:
+            png = command(self.adb, "exec-out", "screencap", "-p")
+        else:
+            if not self.xid:
+                self.xid = command("xdotool", "search", "--onlyvisible", "--pid", self.pid).decode().splitlines()[-1]
+            png = command("import", "-window", self.xid, "png:-")
+        if len(png) < 1024 or not png.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise RuntimeError("Missing window screenshot")
+        if struct.unpack(">II", png[16:24]) != (t.width, t.height):
+            raise RuntimeError("Window dimensions differ from the OS screenshot")
+        (self.out / f"{name}.png").write_bytes(png)
+        self.steps.append(dict(name=name, **asdict(t), elapsed=round(time.monotonic() - self.start, 3),
+                               sha256=hashlib.sha256(png).hexdigest()))
+        return t
+
+    def tap(self, target):
+        if self.adb:
+            self.shell("input", "tap", target.x, target.y)
+        else:
+            command("xdotool", "mousemove", "--window", self.xid, target.x, target.y, "click", "1")
+
+    def play(self):
+        self.tap(self.hit("title", "home", "letter"))
+        self.tap(self.hit("letter", "letter", "send-star"))
+        self.tap(self.hit("impact", "sandbox", "collect"))
+        self.hit("filters", "letter", "add-layer")
+        if self.adb:
+            self.shell("settings", "put", "system", "user_rotation", 1)
+            self.hit("sideways", "letter", "add-layer", True)
+            self.shell("input", "keyevent", "KEYCODE_HOME")
+            self.wait("suspended", lambda s: "PROBE hidden" in s, 45)
+            self.shell("am", "start", "-W", "-n", GAME)
+            self.wait("resumed", lambda s: "PROBE shown" in s, 45)
+            self.hit("back", "letter", "add-layer", True)
+        else:
+            command("xdotool", "windowsize", self.xid, "400", "710")
+            self.hit("portrait", "letter", "add-layer", False)
+        self.check()
+        report = dict(pid=self.pid, driver="adb" if self.adb else "X11", steps=self.steps)
+        (self.out / "window.json").write_text(json.dumps(report, indent=2) + "\n")
+
+
+def main(platform, folder, executable):
+    out = Path(folder).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "window.json").unlink(missing_ok=True)
+    if platform == "android":
+        command(executable, "shell", "am", "start", "-W", "-n", GAME, "--ez", "survey", "true")
+        Window(out, adb=executable).play()
+        confirm(out, True)
+    elif platform == "linux":
+        # The app receives only OS pointer events. Use isolated settings and
+        # request the same timed window as the other desktop graphics checks.
+        with tempfile.TemporaryDirectory() as data:
+            env = dict(os.environ, INFINITY_DATA=data)
+            app = subprocess.Popen([executable, "--window", "120", "--out", str(out)], env=env)
+            try:
+                Window(out, app=app).play()
+                if app.wait(timeout=130) != 0 or not (out / "window.png").is_file():
+                    raise RuntimeError("The native window did not close cleanly")
+                confirm(out, False)
+            finally:
+                if app.poll() is None:
+                    app.terminate()
+                app.wait(timeout=15)
+    else:
+        raise ValueError(platform)
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])
