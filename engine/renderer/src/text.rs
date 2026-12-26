@@ -16,6 +16,7 @@ const FIRST: u32 = DOTS + 3;
 
 pub struct Text {
     font: fontdue::Font,
+    letters: Option<fontdue::Font>,
     pub fallback: Option<Fallback>,
     map: HashMap<(char, u16), Glyph>,
     tex: Texture, pub view: TextureView, size: u32,
@@ -28,7 +29,7 @@ impl Text {
         let font = fontdue::Font::from_bytes(font, fontdue::FontSettings { scale: 40.0, ..Default::default() })?;
         let size = 2048.min(g.caps.max_texture);
         let tex = g.texture("glyphs", (size, size, 1), TextureDimension::D2, TextureFormat::R8Unorm, TextureUsages::COPY_DST);
-        Ok(Text { font, fallback: None, map: HashMap::new(), view: tex.create_view(&Default::default()), tex, size, shelves: vec![], top: FIRST, epoch: 0 })
+        Ok(Text { font, letters: None, fallback: None, map: HashMap::new(), view: tex.create_view(&Default::default()), tex, size, shelves: vec![], top: FIRST, epoch: 0 })
     }
     /// Uploads a screen of 16 colours, one number for each dot. Returns where it lies.
     pub fn dots(&mut self, g: &Gpu, slot: u32, colours: &[u8]) -> [f32; 4] {
@@ -37,7 +38,26 @@ impl Text {
         if colours.len() == (DOTS * DOTS) as usize { g.upload(&self.tex, (x, y, 0), (DOTS, DOTS, 1), 1, &colours.iter().map(|c| c * 16 + 8).collect::<Vec<_>>()) }
         [x as f32 / s, y as f32 / s, (x + DOTS) as f32 / s, (y + DOTS) as f32 / s]
     }
-    pub fn has(&self, c: char) -> bool { self.font.lookup_glyph_index(c) != 0 }
+    /// A separate face containing the remaining full-width glyphs. On native
+    /// platforms the opening font is complete and no second face is needed.
+    pub fn extend(&mut self, bytes: &[u8]) -> Result<(), &'static str> {
+        if self.letters.is_some() { return Err("font already loaded") }
+        let face = supplemental(&self.font, bytes)?;
+        // Some of these may already have been drawn as dots. Leave the other
+        // cached glyphs, their UVs, and the programmable screens alone.
+        self.map.retain(|(c, _), _| !face.has_glyph(*c));
+        self.letters = Some(face);
+        self.epoch = self.epoch.wrapping_add(1);
+        Ok(())
+    }
+    pub fn character_count(&self) -> usize {
+        self.font.chars().len() + self.letters.as_ref().map_or(0, |f| f.chars().len())
+    }
+    fn face(&self, c: char) -> Option<&fontdue::Font> {
+        if self.font.has_glyph(c) { Some(&self.font) }
+        else { self.letters.as_ref().filter(|f| f.has_glyph(c)) }
+    }
+    pub fn has(&self, c: char) -> bool { self.face(c).is_some() }
     fn place(&mut self, w: u32, h: u32) -> Option<(u32, u32)> {
         let (w, h) = (w + 1, h + 1);
         // The lowest shelf that fits without wasting more than a third of its height.
@@ -52,7 +72,7 @@ impl Text {
         if let Some(v) = self.map.get(&(c, px)) { return *v }
         let mut r = None;
         if !self.has(c) && !c.is_whitespace() && let Some(f) = &mut self.fallback { r = f(c, px as f32) }
-        let r = r.unwrap_or_else(|| { let (m, d) = self.font.rasterize(c, px as f32); Raster { w: m.width as u32, h: m.height as u32, left: m.xmin as f32, top: (m.ymin + m.height as i32) as f32, adv: m.advance_width, data: d } });
+        let r = r.unwrap_or_else(|| { let (m, d) = self.face(c).unwrap_or(&self.font).rasterize(c, px as f32); Raster { w: m.width as u32, h: m.height as u32, left: m.xmin as f32, top: (m.ymin + m.height as i32) as f32, adv: m.advance_width, data: d } });
         let mut v = Glyph { adv: r.adv, off: [r.left, -r.top], size: [r.w as f32, r.h as f32], uv: [0.0; 4] };
         if r.w > 0 && r.h > 0 {
             let at = self.place(r.w, r.h).or_else(|| { self.map.clear(); self.shelves.clear(); self.top = FIRST; self.epoch += 1; self.place(r.w, r.h) });
@@ -66,7 +86,7 @@ impl Text {
         v
     }
     /// Advance width without touching the atlas.
-    pub fn advance(&self, c: char, px: f32) -> f32 { if self.has(c) || c.is_whitespace() { self.font.metrics(c, px).advance_width } else { px } }
+    pub fn advance(&self, c: char, px: f32) -> f32 { if let Some(f) = self.face(c) { f.metrics(c, px).advance_width } else if c.is_whitespace() { self.font.metrics(c, px).advance_width } else { px } }
     pub fn width(&self, s: &str, px: f32) -> f32 { s.chars().map(|c| self.advance(c, px)).sum() }
     /// Breaks text into lines no wider than `max`. Chinese may break anywhere except before
     /// closing punctuation; words of Latin letters stay whole.
@@ -89,3 +109,21 @@ impl Text {
         out
     }
 }
+
+fn supplemental(base: &fontdue::Font, data: &[u8]) -> Result<fontdue::Font, &'static str> {
+    if data.len() > 1024 * 1024 || data.get(..4) != Some(b"OTTO") {
+        return Err("invalid font header");
+    }
+    let font = fontdue::Font::from_bytes(data, fontdue::FontSettings { scale: 40.0, ..Default::default() })?;
+    if font.chars().is_empty() || font.chars().keys().any(|&c| {
+        !('\u{4e00}'..='\u{9fff}').contains(&c)
+            || base.has_glyph(c)
+            || font.metrics(c, 16.).advance_width != 16.
+    }) {
+        return Err("unexpected glyph metrics");
+    }
+    Ok(font)
+}
+
+#[cfg(test)]
+mod tests;

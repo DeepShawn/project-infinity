@@ -1,9 +1,10 @@
-@font-face { font-family: Infinity; src: url("../../../assets/fonts/infinity.otf") format("opentype"); font-display: swap }
+@font-face { font-family: Infinity; src: url("../../../assets/fonts/opening.otf") format("opentype"); font-display: swap }
+@font-face { font-family: InfinityText; src: url("../../../assets/fonts/letters.otf") format("opentype"); font-display: swap }
 :root { color-scheme: dark; --ivory: #ece4d2; --soft: rgb(236 228 210 / .66); --hair: rgb(236 228 210 / .15); --brass: #cfa866; --ink: #05060a }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent }
 html { background: radial-gradient(1100px 620px at 50% 0, #121826 0, rgb(5 6 10 / 0) 100%) no-repeat var(--ink); scroll-padding-top: 64px }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth } }
-body { margin: 0 auto; max-width: 1240px; padding: env(safe-area-inset-top) max(20px, env(safe-area-inset-right)) calc(48px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); color: var(--ivory); font: 400 15px/1.75 Infinity, "Songti SC", "Noto Serif CJK SC", "Noto Serif SC", STSong, serif }
+body { margin: 0 auto; max-width: 1240px; padding: env(safe-area-inset-top) max(20px, env(safe-area-inset-right)) calc(48px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); color: var(--ivory); font: 400 15px/1.75 Infinity, InfinityText, "Songti SC", "Noto Serif CJK SC", "Noto Serif SC", STSong, serif }
 h1, h2, h3, h4, p, dl, dd, figure { margin: 0; font-weight: 400 }
 button { font: inherit; color: var(--brass); background: none; border: 0; border-bottom: 1px solid rgb(207 168 102 / .5); padding: 9px 4px; min-height: 44px; letter-spacing: .2em; cursor: pointer; transition: color .2s, border-color .2s }
 button:hover { color: var(--ivory); border-color: var(--ivory) }
@@ -84,7 +85,7 @@ th { color: var(--soft) }
 .choose input { appearance: none; width: 13px; height: 13px; border: 1px solid var(--brass); transform: rotate(45deg) scale(.85); margin: 0 4px; cursor: pointer }
 .choose input:checked { background: var(--brass) }
 #pace td small { color: var(--soft); margin-left: 6px }
-pre { font: 12.5px/1.75 Infinity, "Songti SC", "Noto Serif CJK SC", serif; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--soft); border: 1px solid var(--hair); padding: 14px 16px; user-select: text; -webkit-user-select: text }
+pre { font: 12.5px/1.75 Infinity, InfinityText, "Songti SC", "Noto Serif CJK SC", serif; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--soft); border: 1px solid var(--hair); padding: 14px 16px; user-select: text; -webkit-user-select: text }
 
 #stage { position: fixed; inset: 0; z-index: 9; background: var(--ink) }
 #stage[hidden] { display: none }

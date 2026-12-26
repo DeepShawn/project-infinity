@@ -24,7 +24,20 @@ if (checks.length !== entries.length || entries.some((f,i) =>
   checks[i] !== 'sha256-'+createHash('sha256').update(readFileSync(join(out, f))).digest('base64'))) fail.push('离线完整性记录与文件不符')
 const wasm = files.filter((f) => f.endsWith('.wasm'))
 for (const f of wasm) if (!WebAssembly.validate(readFileSync(f))) fail.push(`${f} 不是有效的 WebAssembly`)
-const first = files.filter((f) => !/icons|lab|sw\.js/.test(f)).reduce((n, f) => n + gzipSync(readFileSync(f)).length, 0)
+// Charge every file to the offline copy. The launch budget additionally
+// excludes icons, lab-only code and the optional post-frame CJK face. Only
+// exact file patterns qualify. A random hash containing "lab" does not.
+const sizes = files.map(f => [f.slice(out.length + 1).replaceAll('\\', '/'), gzipSync(readFileSync(f)).length])
+const deferred = /^assets\/letters-[\w-]+\.otf$/
+const ancillary = /^(?:icons\/|lab\.html$|sw\.js$|assets\/lab(?:work)?-[\w-]+\.(?:js|css)$)/
+const fonts = sizes.filter(([path]) => deferred.test(path))
+const opening = sizes.filter(([path]) => /^assets\/opening-[\w-]+\.otf$/.test(path))
+if (fonts.length !== 1 || opening.length !== 1) fail.push('应有一份首屏字库和一份后补字库')
+const sum = entries => entries.reduce((n, [,bytes]) => n + bytes, 0)
+const first = sum(sizes.filter(([path]) => !ancillary.test(path) && !deferred.test(path)))
+const offline = sum(sizes)
+console.log('gzip bytes', {opening: sum(opening), letters: sum(fonts), launch: first, offline})
+if (offline > 3.3e6) fail.push('离线副本超过 3300000 字节')
 const BUDGET = Number(process.env.BUDGET ?? 2.6e6)
 if (first > BUDGET) fail.push(`首屏 ${first} 字节，超出 ${BUDGET}`)
 console.log(`${there.length + 1} 个文件；首屏压缩后 ${(first / 1024).toFixed(0)} KB`)

@@ -1,7 +1,8 @@
 /** Starts the engine and passes on what happens to the page. The game itself is in Rust. */
 import init, { Game } from './wasm/infinity.js'
 import { engineModule } from './engine-module'
-import fontUrl from '../../../assets/fonts/infinity.otf?url'
+import fontUrl from '../../../assets/fonts/opening.otf?url'
+import { extendFont } from './letters'
 import { Graphics } from './graphics'
 import { Page } from './host'
 import { ReserveWatch } from './reserve'
@@ -61,8 +62,6 @@ async function start(): Promise<void> {
   const bytes = () => memory.buffer.byteLength + page.workerBytes
   Object.assign(window, { infinity: { game, page, voice, store, build: __BUILD__, frames: 0, memory: bytes } })
   run(game, page, voice, view, graphics, store, (t) => reserve.sample(t, bytes()))
-  requestAnimationFrame(() => requestAnimationFrame(() => { void page.installer.start() }))
-
 }
 
 function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, graphics: Graphics, store: Store, pressure: (time: number) => boolean): void {
@@ -169,7 +168,17 @@ function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, grap
     const w = window as { infinity?: { frames: number; onPicture?: () => void } }
     frames++
     if (w.infinity) { w.infinity.frames = frames; w.infinity.onPicture?.() }
-    if (frames === 2) { progress(1); wait.classList.add('gone') }
+    if (frames === 2) {
+      progress(1)
+      wait.classList.add('gone')
+      performance.mark('infinity-visible')
+      // An install also fetches the second typeface. Two rAFs may arrive
+      // before the second rendered frame on high-refresh displays.
+      requestAnimationFrame(() => { if (alive) void page.installer.start() })
+    }
+    if (frames === 3) void extendFont(data => {
+      if (alive) game.letters(data)
+    })
     if (frames < 400) graphics.frame(frames, now)
   }
   requestAnimationFrame(tick)

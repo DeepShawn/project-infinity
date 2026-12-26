@@ -59,6 +59,18 @@ try {
   assert.equal(response?.status(), 200)
   await enter('home')
   await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated')
+  const lettering = async () => {
+    await page.waitForFunction(() => JSON.parse(window.infinity.game.stats()).characters > 1600)
+    const proof = await page.evaluate(() => {
+      const fonts=performance.getEntriesByType('resource').filter(r => /\/(opening|letters)-[\w-]+\.otf$/.test(new URL(r.name).pathname))
+      const find = name => fonts.find(r => new URL(r.name).pathname.split('/').pop().startsWith(name+'-'))?.startTime
+      return {opening:find('opening'), visible:performance.getEntriesByName('infinity-visible')[0]?.startTime,
+        letters:find('letters'), characters:JSON.parse(window.infinity.game.stats()).characters}
+    })
+    assert.ok(proof.opening <= proof.visible && proof.visible <= proof.letters, '扩展字库提前加载 ' + JSON.stringify(proof))
+    return proof
+  }
+  result.font = {initial: await lettering()}
   result.device = await page.evaluate(() => JSON.parse(window.infinity.game.stats()))
   await picture('home')
   // This browser context is private to the test. Remove one delivered
@@ -113,6 +125,8 @@ try {
   assert.deepEqual(restored, installed)
   assert.equal(await page.evaluate(async () => (await fetch('./OFL.txt')).ok), true)
   result.install = { installed, missing, repaired, restored }
+  result.font.offline = await lettering()
+  assert.equal(result.font.offline.characters, result.font.initial.characters)
   await tap('letter')
   await enter('letter')
   await page.waitForFunction(() => JSON.parse(window.infinity.game.peek()).stage === 1)

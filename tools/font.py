@@ -20,3 +20,27 @@ text.write_text("".join(sorted(chars)), "utf-8")
 out = root / "assets/fonts/infinity.otf"
 subprocess.run([sys.executable, "-m", "fontTools.subset", src, "--font-number=2", f"--text-file={text}", f"--output-file={out}", "--layout-features=", "--no-hinting", "--desubroutinize", "--name-IDs=0,1,2,13,14", "--drop-tables+=GSUB,GPOS,GDEF,BASE,VORG,vhea,vmtx,DSIG"], check=True)
 print(f"{len(chars)} characters, {out.stat().st_size // 1024} KB")
+
+# Web can paint its home screen without waiting for the rest of the lettering.
+# Derive both faces from the exact OTF used natively. Keep every sign in the
+# first face. The second must contain only characters available as local dots.
+from fontTools.ttLib import TTFont
+
+with TTFont(out) as font:
+    supported = set(font.getBestCmap())
+initial = {c for c in supported if not 0x4E00 <= c <= 0x9FFF}
+for stem in ("home", "inbox", "settings", "offline", "atlas"):
+    path = root / "game/src/app" / (stem + ".rs")
+    initial.update(c for c in map(ord, path.read_text("utf-8")) if c in supported)
+for name, codes in (("opening", initial), ("letters", supported - initial)):
+    target = out.with_name(name + ".otf")
+    page = text.with_name(name + ".txt")
+    page.write_text("".join(map(chr, sorted(codes))), "utf-8")
+    subprocess.run([sys.executable, "-m", "fontTools.subset", str(out),
+                    f"--text-file={page}", f"--output-file={target}",
+                    "--layout-features=", "--no-hinting", "--desubroutinize",
+                    "--name-IDs=0,1,2,13,14"], check=True)
+    with TTFont(target) as face:
+        if set(face.getBestCmap()) != codes:
+            raise ValueError(name + " cannot reproduce original code points")
+    print(f"{name} {len(codes)} characters, {target.stat().st_size} bytes")
