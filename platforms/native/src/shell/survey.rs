@@ -40,6 +40,8 @@ impl Survey {
             "harbor" if self.ferry && app.spot("ferry-next").is_some() => "ferry-world",
             "harbor" if self.ferry && app.spot("ferry-retry").is_some() => "ferry-retry",
             "harbor" if self.ferry => "ferry-launch",
+            "postlight" if self.ferry && app.spot("post-visit").is_some() => "post-visit",
+            "postlight" if self.ferry => "post-launch",
             "sandbox" if self.ferry && app.spot("export").is_some() => "export",
             "sandbox" if self.ferry && app.spot("tab:2").is_some() => "tab:2",
             "sandbox" if self.ferry => "menu",
@@ -64,7 +66,7 @@ impl Survey {
         let Some(at) = center(rect, size, scale) else { return };
         // The ferry observation contains only the numeric dial, time,
         // navigation and validation fields. It runs in timed checks only.
-        let flight=(self.ferry && view=="harbor").then(||app.peek());
+        let flight=(self.ferry && matches!(view,"harbor"|"postlight")).then(||app.peek());
         let next = Layout { view, size, control, at, flight };
         if self.last.as_ref() != Some(&next) {
             self.last = Some(next);
@@ -75,11 +77,18 @@ impl Survey {
             self.since = None;
             // Explicit timed travel checks report the numeric preview and
             // another touch target. Never print player text or file contents.
-            if self.ferry && view=="harbor" {
+            if self.ferry {
                 if let Some(value) = next.flight.as_ref() {
-                    log::info!("PROBE ferry {value}");
+                    let name=if view=="postlight" {"post"} else {"ferry"};
+                    log::info!("PROBE {name} {value}");
                 }
-                for extra in ["ferry-rule","ferry-axis:2","ferry-inc"] {
+                let extras: &[&str] = match view {
+                    "harbor" => &["ferry-rule","ferry-axis:2","ferry-inc","ferry-post"],
+                    "postlight" => &["post-letter:1","post-back"],
+                    "sandbox" if control=="menu" => &["back"],
+                    _ => &[],
+                };
+                for extra in extras {
                     if let Some(pt) = app.spot(extra).and_then(|r| center(r, size, scale)) {
                         log::info!("PROBE hit {view} {extra} {} {} {} {}", pt[0],pt[1],size.0,size.1);
                     }

@@ -170,6 +170,43 @@ def relay_trip(folder, out):
 ANDROID_TARGETS = {"arm64-v8a": (2, 183), "armeabi-v7a": (1, 40), "x86_64": (2, 62)}
 
 
+def mail_trip(data, target):
+    a, b, station, past, other = (data[k] for k in ("mail", "webMail", "station", "history", "webPast"))
+    require(not station["finished"] and not station["received"] and not station["success"]
+            and station["task"] == 3 and station["hash"] == target
+            and (station["gate"], station["turn"]) == (120, 1), "收信站未继承跨端航路")
+    for mail in (a, b):
+        require(mail["task"] == 3 and mail["finished"] and not mail["playing"]
+                and mail["passed"] == 0 and not mail["success"]
+                and mail["sent"] == [145, 195, 245]
+                and len(mail["arrivals"]) == 3 and len(mail["images"]) > 0
+                and all(t > s for t, s in zip(mail["arrivals"], mail["sent"]))
+                and sorted(range(3), key=mail["arrivals"].__getitem__) == mail["received"]
+                and abs(mail["focus"] - sum(mail["arrivals"])/3) < 1e-7
+                and all(120 <= t < mail["focus"] for t in mail["images"]), "光邮自选的接收顺序或曝光时刻不符")
+    require(a["received"] == b["received"] and len(a["images"]) == len(b["images"])
+            and all(abs(x-y) < 1e-7 for key in ("arrivals", "images")
+                    for x, y in zip(a[key], b[key])), "跨端光路偏差")
+    # Free charts have a seed-dependent number of mean-focus images. Instead
+    # of picking a fixed image number, visit the actual second emission.
+    chosen, picked = data["chosen"], data["picked"]
+    for q in (chosen, picked):
+        k = q["selected"]
+        require(q["finished"] and q["received"] == a["received"]
+                and abs(q["focus"] - a["arrivals"][1]) < 1e-7
+                and 0 <= k < len(q["images"]) and abs(q["images"][k] - 195) < 1e-7,
+                "未能找到第二封信的发信时刻")
+    require(chosen["selected"] == picked["selected"] == past["selected"]
+            and past["time"] == 195 and past["tick"] == other["tick"] == 198
+            and past["hash"] == other["hash"] and past["hash"] != target
+            and re.fullmatch("[0-9a-f]{16}", past["hash"])
+            and other["dim"] == 4 and other["lines"] == 2 and other["active"] == 1
+            and other["lever"] == 0, "光邮进入的历史不符")
+    order = "、".join("甲乙丙"[i] for i in a["received"])
+    return (f"两端各从航图发三封信，均按{order}的顺序收到。在收信时刻的平均值观测到 {len(a['images'])} 个像。"
+            f"选乙信进入第 195 拍的沙盒时，摘要均为 `{past['hash']}`。")
+
+
 def ferry_trip(folder, out):
     reports = list((folder / "travel").rglob("ferry-trip.json"))
     require(len(reports) == 1, "缺少渡星原生航行记录")
@@ -198,7 +235,9 @@ def ferry_trip(folder, out):
             and 0 < sizes["card"] <= 128 < sizes["world"], "航图与完整世界的文件长度不符")
     require([hashlib.sha256(f.read_bytes()).hexdigest() for f in files]
             == [data["sha256"][k] for k in ("card", "world")], "航图或沙盒文件内容发生变化")
-    names = ["open", "axis", "plus", "launch", "rendezvous", "orbits", "laws", "export"]
+    mail = mail_trip(data, target)
+    names = ["open", "axis", "plus", "launch", "rendezvous", "station", "received", "choose",
+             "past", "resume", "both", "orbits", "laws", "export"]
     require([s["name"] for s in data["steps"]] == names, "原生调节过程不完整")
     for s in data["steps"]:
         path = root / "native" / (s["name"] + ".png")
@@ -209,6 +248,7 @@ def ferry_trip(folder, out):
         shutil.copyfile(f, out / f.name)
     return ["", "## 一张航图，两个宇宙", "",
             f"网页试飞的[航图](ferry.infinity)为 {sizes['card']} 字节。Linux 原生窗口调节时刻与 W 方向并飞到终点。"
+            f"{mail}"
             f"导回的[沙盒](infinity-orbits.infinity)为 {sizes['world']} 字节，保留两条历史，当前摘要为 `{target}`。"
             "详见[航行记录](ferry-trip.json)。"]
 

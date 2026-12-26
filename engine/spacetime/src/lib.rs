@@ -5,6 +5,7 @@
 //! [`time`] gives any deterministic simulation pause, rewind, branching and replay.
 
 pub mod gate;
+pub mod light;
 pub mod time;
 
 pub use gate::{Crossing, Gate, GateNet, SpaceId};

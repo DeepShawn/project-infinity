@@ -3,6 +3,7 @@
 mod chart;
 mod draw;
 mod logbook;
+mod post;
 use crate::harbor::Folio;
 
 use super::{Cx, Go, Reply, Screen, sandbox::Sandbox};
@@ -21,6 +22,7 @@ enum Mode {
 #[derive(Clone, Copy)]
 enum Action {
     Back,
+    Post,
     Select(usize),
     New,
     Course,
@@ -202,6 +204,13 @@ impl Harbor {
                 let c = *self.folio.0.get(i)?;
                 self.send(cx, c, copy);
             }
+            Action::Post => {
+                let current = (self.plan.sky, self.plan.dial);
+                let custom = self.flight.is_some() || !matches!(self.mode, Mode::Mission(_));
+                let office = post::Mailbox::new(current, custom)?;
+                self.paused = true;
+                return Some(Go::Push(Box::new(office)));
+            }
             Action::Select(i) => self.select(i)?,
             Action::Course | Action::New => {
                 let mut sky = self.plan.sky;
@@ -350,16 +359,18 @@ impl Harbor {
         }
         Some(())
     }
-    fn gestures(&mut self, cx: &Cx) {
+}
+
+impl Lens {
+    fn gestures(&mut self, cx: &Cx, four_d: bool) {
         let g = cx.touch.gesture();
         if g.n > 0 {
-            self.lens.azimuth -= f64::from(g.pan[0] / cx.u) * 0.009;
-            self.lens.tilt =
-                (self.lens.tilt + f64::from(g.pan[1] / cx.u) * 0.008).clamp(-1.56, 1.56);
+            self.azimuth -= f64::from(g.pan[0] / cx.u) * 0.009;
+            self.tilt = (self.tilt + f64::from(g.pan[1] / cx.u) * 0.008).clamp(-1.56, 1.56);
         }
-        self.lens.zoom = (self.lens.zoom * m::exp(f64::from(g.zoom))).clamp(0.45, 3.5);
-        if self.plan.sky.course == 2 {
-            self.lens.fourth = (self.lens.fourth + f64::from(g.twist)).clamp(-1.571, 1.571);
+        self.zoom = (self.zoom * m::exp(f64::from(g.zoom))).clamp(0.45, 3.5);
+        if four_d {
+            self.fourth = (self.fourth + f64::from(g.twist)).clamp(-1.571, 1.571);
         }
     }
 }
@@ -383,7 +394,7 @@ impl Screen for Harbor {
         }
         self.passed = ((cx.profile.told >> FIRST_BIT) & 7) as u8;
         if self.page == 0 {
-            self.gestures(cx);
+            self.lens.gestures(cx, self.plan.sky.course == 2);
         }
         let layout = draw::Layout::new(cx);
         let view = chart::Scene::new(self, cx, &layout);

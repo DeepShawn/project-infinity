@@ -23,13 +23,21 @@ class TravelReportTests(unittest.TestCase):
             (folder / "ferry.infinity").write_bytes(card)
             (native / "infinity-orbits.infinity").write_bytes(world)
             steps = []
-            for name in ("open", "axis", "plus", "launch", "rendezvous", "orbits", "laws", "export"):
+            for name in ("open", "axis", "plus", "launch", "rendezvous", "station", "received", "choose",
+                         "past", "resume", "both", "orbits", "laws", "export"):
                 (native / (name + ".png")).write_bytes(name.encode())
                 steps.append(dict(name=name, sha256=hashlib.sha256(name.encode()).hexdigest()))
             target = "abcde01234567890"
             source = dict(mode="author", tick=273, time=270, flying=True, success=False, course=2,
                           w=1.25, vw=3, line=1, gate=120, turn=1, hash=target)
+            mail = dict(task=3, finished=True, playing=False, received=[1,2,0], passed=0, success=False,
+                        sent=[145,195,245], arrivals=[290,270,280], focus=280, images=[166,243.5])
+            chosen = dict(mail, selected=1, images=[144,195], focus=270)
+            past = dict(tick=198, time=195, hash="0011223344556677", selected=1, dim=4,
+                        lines=2, active=1, lever=0)
             report = dict(web=source, original=dict(target=target, mode="letter", ratio=2, index=3),
+                          station=dict(source, task=3, received=[], finished=False),
+                          webMail=mail, webPast=past, mail=mail, history=past, chosen=chosen, picked=chosen,
                           middle=dict(index=15, turn=0, flying=False),
                           forecast=dict(hash=target, ratio=0, success=False, flying=False),
                           arrived=dict(source, mode="letter", success=True, paused=True, passed=0),
@@ -45,6 +53,11 @@ class TravelReportTests(unittest.TestCase):
                 ("arrived", "vw", -3, "原生飞行"),
                 ("arrived", "passed", 1, "原生飞行"),
                 ("reopened", "lines", 1, "历史"),
+                ("webMail", "received", [0,1,2], "接收顺序"),
+                ("mail", "images", [166,243.7], "跨端光路"),
+                ("picked", "selected", 0, "第二封信"),
+                ("history", "tick", 247, "进入的历史"),
+                ("station", "finished", True, "收信站"),
                 ("sizes", "card", 3, "文件长度"),
                 ("sha256", "card", "a" * 64, "文件内容"),
             ]:

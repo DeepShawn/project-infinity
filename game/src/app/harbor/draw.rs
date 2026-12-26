@@ -11,12 +11,12 @@ use inf_renderer::Align;
 pub(super) struct Layout {
     pub field: [f32; 4],
     pub u: f32,
-    wide: bool,
-    top: f32,
-    strip: [f32; 3],
-    x: f32,
-    y: f32,
-    w: f32,
+    pub wide: bool,
+    pub top: f32,
+    pub strip: [f32; 3],
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
 }
 impl Layout {
     pub fn new(cx: &Cx) -> Self {
@@ -61,12 +61,12 @@ impl Layout {
     }
 }
 
-fn label(p: &mut Pen, at: [f32; 2], width: f32, px: f32, text: &str, color: [f32; 4]) {
+pub(super) fn label(p: &mut Pen, at: [f32; 2], width: f32, px: f32, text: &str, color: [f32; 4]) {
     let size = px * (width / p.width(text, px).max(0.1)).min(1.);
     p.text(at[0], at[1] + 0.36 * size, size, text, Align::Center, color);
 }
 
-fn rule(
+pub(super) fn rule(
     p: &mut Pen,
     name: &str,
     at: [f32; 4],
@@ -247,8 +247,19 @@ impl Harbor {
         }
         let [sx, sy, sw] = l.strip;
         let editing = self.flight.is_none();
+        let step = sw / 5.;
+        if p.pill(
+            id("ferry-post"),
+            sx + sw - step + 2. * u,
+            sy,
+            step - 4. * u,
+            34. * u,
+            "光邮",
+            false,
+        ) {
+            action = Some(Action::Post)
+        }
         if editing && !matches!(self.mode, Mode::Letter) {
-            let step = sw / 4.;
             for (i, name) in ["初渡", "双星潮", "第四轴", "出题"].into_iter().enumerate()
             {
                 let xx = sx + i as f32 * step;
@@ -287,8 +298,8 @@ impl Harbor {
             };
             label(
                 p,
-                [sx + sw * 0.5, sy + 17. * u],
-                sw,
+                [sx + (sw - step) * 0.5, sy + 17. * u],
+                sw - step - 4. * u,
                 13. * u,
                 &text,
                 of(BRASS, 1.),

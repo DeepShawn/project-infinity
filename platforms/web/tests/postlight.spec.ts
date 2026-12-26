@@ -1,0 +1,197 @@
+import { expect,test } from '@playwright/test'
+import { Game } from './game'
+
+type RecordAtStation = {
+  now: number
+  focus: number
+  images: number[]
+  arrivals: number[]
+  sent: number[]
+  received: number[]
+}
+async function view(g: Game) {
+  return await g.peek() as unknown as RecordAtStation
+}
+async function post(g: Game) {
+  await g.tap('harbor')
+  await g.reaches('harbor')
+  await expect.poll(async () => (await g.peek()).time).toBe(270)
+  await g.tap('ferry-post')
+  await g.reaches('postlight')
+  await g.spot('post-launch')
+}
+// Tap the real scale, then use the single-step buttons for finer control.
+async function adjust(g: Game, lo: number, hi: number, target: number, key: string, scale: number) {
+  const r=await g.spot('post-rule')
+  const u=r.h/40
+  const x=r.x+6*u+(r.w-12*u)*(target-lo)/(hi-lo)
+  await g.page.touchscreen.tap(x,r.y+r.h/2)
+  await expect.poll(async () => Number((await g.peek())[key])).toBeCloseTo(target*scale,5)
+}
+async function task(g: Game, n: number) {
+  await g.tap('post-task:'+n)
+  await expect.poll(async ()=>(await g.peek()).task).toBe(n)
+}
+async function fire(g: Game) {
+  await g.tap('post-launch')
+  await expect.poll(async ()=>(await g.peek()).finished,{timeout:75_000}).toBe(true)
+  return view(g)
+}
+test('慢介质逆序投递，暂停和时刻图独立于通关 @gpu',async ({page,browserName},info)=>{
+  test.slow()
+  const g=await new Game(page,info).open()
+  await post(g)
+  expect(await g.peek()).toMatchObject({task:0,passed:0,playing:false,ready:false,speed:7})
+  await g.tap('post-guide')
+  await g.spot('post-close')
+  await g.capture('about-light')
+  await g.tap('post-close')
+  await g.tap('post-hint')
+  await adjust(g,4,40,16,'speed',0.25)
+  const plan=await view(g)
+  expect(plan).toMatchObject({sent:[160,226],ready:true,received:[],success:false,passed:0})
+  expect(plan.arrivals[0]).toBeCloseTo(270.82297476,5)
+  expect(plan.arrivals[1]).toBeCloseTo(254.61006643,5)
+  await g.capture('overtake')
+  await g.tap('post-launch')
+  await g.tap('post-pause')
+  await expect.poll(async ()=>(await g.peek()).paused).toBe(true)
+  const stopped=await view(g)
+  await g.tap('post-rate')
+  await expect.poll(async ()=>(await g.peek()).slow).toBe(true)
+  expect((await view(g)).now).toBe(stopped.now)
+  await g.tap('post-rate')
+  await g.tap('post-pause')
+  await expect.poll(async ()=>(await g.peek()).success,{timeout:75_000}).toBe(true)
+  const done=await view(g)
+  expect(done).toMatchObject({playing:false,passed:1,received:[1,0],success:true,finished:true})
+  expect(done.focus).toBeCloseTo(plan.focus,7)
+  await g.capture('received')
+  await g.tap('post-plus')
+  await expect.poll(async ()=>(await view(g)).focus).toBeCloseTo(done.focus+0.25,6)
+  if(browserName==='chromium') {
+    const r=await g.spot('post-scan')
+    await g.drag([r.x+r.w/2,r.y+r.h-3],[r.x+r.w/2,r.y+1],80)
+    await expect.poll(async ()=>(await view(g)).images.length).toBe(0)
+  }
+  await g.tap('post-center')
+  await expect.poll(async ()=>(await view(g)).focus).toBeCloseTo(done.focus,6)
+  expect(await view(g)).toMatchObject({received:[1,0],success:true,passed:1})
+  await g.tap('post-next')
+  await expect.poll(async ()=>(await g.peek()).task).toBe(1)
+  await g.tap('post-back')
+  await g.reaches('harbor')
+  expect((await g.peek()).passed).toBe(0)
+  await g.open()
+  await post(g)
+  expect((await g.peek()).passed).toBe(1)
+  g.clean()
+})
+test('同刻双影与四维三影能分别进入真实的过去', async ({page}, info)=>{
+  test.slow()
+  const g=await new Game(page,info).open()
+  await post(g)
+  await task(g,1)
+  await adjust(g,0,36,18,'angle',5)
+  const pair=await fire(g)
+  expect(pair.images).toHaveLength(2)
+  expect(pair).toMatchObject({ready:true,success:true,passed:2})
+  await g.capture('duet')
+  await g.tap('post-next')
+  await expect.poll(async ()=>(await g.peek()).task).toBe(2)
+  await g.tap('post-w')
+  await expect.poll(async ()=>(await g.peek()).projection).toBe(0)
+  await g.tap('post-w')
+  await g.tap('post-hint')
+  await adjust(g,0,36,32,'angle',5)
+  expect(await g.peek()).toMatchObject({ready:false,w:0,passed:2})
+  expect(Number((await g.peek()).spread)).toBeGreaterThan(12)
+  await g.tap('post-axis:1')
+  await adjust(g,-12,12,5,'w',0.1)
+  const pre=await view(g)
+  expect(pre).toMatchObject({success:false,ready:true,received:[]})
+  await g.capture('focus')
+  const three=await fire(g)
+  expect(three).toMatchObject({success:true,passed:6,received:[2,0,1]})
+  expect(three.images).toHaveLength(3)
+  expect(three.focus).toBeCloseTo(354.1726886,5)
+  await g.capture('three')
+  await g.tap('post-ghost:2')
+  await expect.poll(async ()=>(await g.peek()).selected).toBe(2)
+  await g.tap('post-ghost:0')
+  await expect.poll(async ()=>(await g.peek()).selected).toBe(0)
+  const hashes=new Set()
+  for(const [i,time] of [124.8643067,200.5011916,260.2844046].entries()) {
+    expect(three.images[i]).toBeCloseTo(time,5)
+    await g.tap('post-image:'+i)
+    await expect.poll(async ()=>(await g.peek()).selected).toBe(i)
+    await g.tap('post-visit')
+    await g.reaches('sandbox')
+    const record=await g.peek()
+    expect(record).toMatchObject({lines:2,active:1,twin:0,tick:Math.floor(time)+3,dim:4,lever:0})
+    hashes.add(record.hash)
+    await g.tap('back')
+    await g.reaches('postlight')
+    expect(await g.peek()).toMatchObject({hash:record.hash,time:Math.floor(time),selected:i,passed:6})
+  }
+  expect(hashes.size).toBe(3)
+  await g.tap('post-letter:1')
+  await expect.poll(async ()=>(await view(g)).focus).toBe(three.arrivals[1])
+  const picked=await view(g)
+  expect(picked.images[Number((await g.peek()).selected)]).toBeCloseTo(200,6)
+  await g.tap('post-center')
+  await expect.poll(async ()=>(await view(g)).focus).toBeCloseTo(three.focus,6)
+  await g.tap('post-edit')
+  await g.spot('post-launch')
+  expect(await g.peek()).toMatchObject({finished:false,success:false,passed:6})
+  await adjust(g,-12,12,0,'w',0.1)
+  const miss=await fire(g)
+  expect(miss).toMatchObject({success:false,passed:6,received:expect.any(Array)})
+  g.clean()
+})
+
+test('光邮自选航路与最小屏幕观测面板 @layout',async ({page},info)=>{
+  test.slow()
+  const g=await new Game(page,info).open()
+  await g.tap('harbor')
+  await g.reaches('harbor')
+  await g.tap('ferry-post')
+  await g.reaches('postlight')
+  await task(g,3)
+  expect(await g.peek()).toMatchObject({course:0,task:3,dials:2})
+  await g.tap('post-back')
+  await g.reaches('harbor')
+  await g.tap('ferry-map:3')
+  await g.tap('ferry-rule')
+  await g.tap('ferry-axis:2')
+  await g.tap('ferry-inc')
+  await expect.poll(async ()=>(await g.peek()).time).toBe(270)
+  const orbit=await g.peek()
+  await g.tap('ferry-post')
+  await g.reaches('postlight')
+  await g.spot('post-launch')
+  expect(await g.peek()).toMatchObject({course:2,task:3,dials:3,gate:120,turn:1,hash:orbit.hash})
+  const sizes=[page.viewportSize()!]
+  if(info.project.name==='phone-webgl') sizes.push({width:300,height:540},{width:568,height:320},{width:390,height:390})
+  const nav=['post-back','post-eye','post-guide','post-w','post-task:0','post-task:1','post-task:2','post-task:3']
+  for(const v of sizes){
+    await page.setViewportSize(v)
+    await g.fits([...nav,'post-axis:0','post-axis:1','post-axis:2','ferry-inc','ferry-dec','post-rule','post-launch','post-tune-help'])
+    await g.capture('reading-'+v.width)
+  }
+  await g.tap('post-tune-help')
+  await g.spot('post-close')
+  await g.capture('map-help')
+  await g.tap('post-close')
+  await fire(g)
+  expect(await g.peek()).toMatchObject({finished:true,success:false,passed:0})
+  for (const v of sizes) {
+    await page.setViewportSize(v)
+    await g.fits([...nav,'post-letter:0','post-letter:1','post-letter:2','post-edit','post-center','post-replay','post-minus','post-time','post-plus'])
+    await g.capture('review-'+v.width)
+  }
+  await g.tap('post-back')
+  await g.reaches('harbor')
+  expect(await g.peek()).toMatchObject({mode:'author',gate:120,turn:1,hash:orbit.hash,passed:0})
+  g.clean()
+})

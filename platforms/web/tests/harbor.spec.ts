@@ -39,7 +39,7 @@ test('渡星航图、过门和出题小屏布局 @layout', async ({page}, info) 
   if (info.project.name==='phone-webgl') sizes.push({width:300,height:540},{width:568,height:320},{width:390,height:390})
   for (const v of sizes) {
     await page.setViewportSize(v)
-    await g.fits(['ferry-back','ferry-log','ferry-w','ferry-eye','ferry-map:0','ferry-map:1','ferry-map:2','ferry-map:3',
+    await g.fits(['ferry-back','ferry-log','ferry-w','ferry-eye','ferry-map:0','ferry-map:1','ferry-map:2','ferry-map:3','ferry-post',
       'ferry-axis:0','ferry-axis:1','ferry-axis:2','ferry-dec','ferry-inc','ferry-rule','ferry-hint','ferry-launch'])
     await g.capture('four-'+v.width)
   }
@@ -47,7 +47,7 @@ test('渡星航图、过门和出题小屏布局 @layout', async ({page}, info) 
   await g.tap('ferry-launch')
   await expect.poll(async () => (await g.peek()).flying).toBe(true)
   await ready(g)
-  await g.fits(['ferry-pause','ferry-rate','ferry-edit','ferry-dec','ferry-inc','ferry-time','ferry-solve','ferry-world','ferry-copy','ferry-file'])
+  await g.fits(['ferry-post','ferry-pause','ferry-rate','ferry-edit','ferry-dec','ferry-inc','ferry-time','ferry-solve','ferry-world','ferry-copy','ferry-file'])
   await g.capture('card')
   await g.tap('ferry-log')
   await g.fits(['ferry-close','ferry-page:0','ferry-page:1'])

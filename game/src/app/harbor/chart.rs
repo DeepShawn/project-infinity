@@ -1,11 +1,14 @@
 //! Perspective map of two independent orbits. Distances (including the W
 //! coordinate) are in AU. Marker radii are enlarged for touch-size screens.
+mod post;
 use super::{Harbor, Lens, draw::Layout};
 use crate::app::{Cx, pen::*};
 use inf_core::{Quat, Rng, V3, V4, m, v3};
 use inf_physics::cosmos::BodyKind;
 use inf_renderer::{Layer, Look, deep::Camera, space::*};
 
+pub(super) const ICE: [f32; 3] = [0.48, 0.88, 1.];
+pub(super) const SIGNALS: [[f32; 3]; 3] = [[0.32, 0.96, 0.72], [1., 0.51, 0.35], [0.78, 0.63, 1.]];
 const AQUA: [f32; 3] = [0.28, 0.79, 1.];
 const AMBER: [f32; 3] = [1., 0.58, 0.21];
 const GOLD: [f32; 3] = [1., 0.85, 0.44];
@@ -22,6 +25,19 @@ struct Projection {
 }
 impl Projection {
     fn new(h: &Harbor, cx: &Cx, l: &Layout) -> Self {
+        let goal = h.goal.map(|g| g.target.pos).into_iter();
+        let path = h.plan.route.iter().step_by(3).map(|s| s.state.pos);
+        let stars = h.plan.world.many.lines[1]
+            .time
+            .now
+            .cosmos
+            .bodies
+            .iter()
+            .filter(|b| b.kind == BodyKind::Star)
+            .map(|b| b.pos);
+        Self::fit(h.lens, cx, l, goal.chain(path).chain(stars))
+    }
+    fn fit(lens: Lens, cx: &Cx, l: &Layout, positions: impl Iterator<Item = V4>) -> Self {
         let [left, top, w, height] = l.field.map(f64::from);
         let size = [f64::from(cx.w), f64::from(cx.h)];
         let Lens {
@@ -29,7 +45,7 @@ impl Projection {
             tilt,
             zoom,
             fourth,
-        } = h.lens;
+        } = lens;
         let q = Quat::axis_angle(V3::Y, azimuth) * Quat::axis_angle(V3::X, -tilt);
         let [right, up, back] = [V3::X, V3::Y, V3::Z].map(|v| q.rot(v));
         let (s, c) = m::sincos(fourth);
@@ -44,16 +60,8 @@ impl Projection {
                 bounds[a][1] = bounds[a][1].max(pos);
             }
         };
-        if let Some(g) = h.goal {
-            include(g.target.pos)
-        }
-        for sample in h.plan.route.iter().step_by(3) {
-            include(sample.state.pos)
-        }
-        for b in &h.plan.world.many.lines[1].time.now.cosmos.bodies {
-            if b.kind == BodyKind::Star {
-                include(b.pos)
-            }
+        for pos in positions {
+            include(pos);
         }
         let [[x0, x1], [y0, y1]] = bounds;
         let pixels = zoom * 0.80 * (w / (x1 - x0)).min(height / (y1 - y0));
@@ -205,8 +213,26 @@ impl Scene {
                 push(a, a + v * 0.35, 0.51, of(GOLD, 0.38));
             }
         }
+        let (size, dust) = Self::background(cx, l, p, h.plan.sky.seed);
+        let sep = f.time().abs_diff(f.dial.gate());
+        let escape = if h.flight.is_some() && !cx.profile.calm {
+            (1. - sep as f32 / 13.).max(0.)
+        } else {
+            0.
+        };
+        Self {
+            p,
+            lines,
+            balls,
+            suns,
+            dust,
+            size,
+            escape,
+        }
+    }
+    fn background(cx: &Cx, l: &Layout, p: Projection, seed: u64) -> (f32, Vec<Speck>) {
         let size = (cx.r.scene_size().1 as f32 / (cx.h / l.u)).clamp(0.7, 2.0) * 1.96;
-        let mut rng = Rng::new(h.plan.sky.seed ^ 0xbad5eed);
+        let mut rng = Rng::new(seed ^ 0xbad5eed);
         let count = [850, 1400, 2060, 2900][cx.gov.tier.min(3)];
         let mut dust = Vec::with_capacity(count);
         let [right, up, back] = p.cam.axes;
@@ -235,21 +261,7 @@ impl Scene {
                 },
             });
         }
-        let sep = f.time().abs_diff(f.dial.gate());
-        let escape = if h.flight.is_some() && !cx.profile.calm {
-            (1. - sep as f32 / 13.).max(0.)
-        } else {
-            0.
-        };
-        Self {
-            p,
-            lines,
-            balls,
-            suns,
-            dust,
-            size,
-            escape,
-        }
+        (size, dust)
     }
     pub fn markers(&self, h: &Harbor, cx: &mut Cx, l: &Layout) {
         let f = h.current();
