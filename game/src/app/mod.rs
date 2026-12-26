@@ -18,6 +18,7 @@ pub mod play;
 pub mod sandbox;
 pub mod scribe;
 pub mod profile;
+pub mod journey;
 pub mod settings;
 pub mod studio;
 pub mod touch;
@@ -40,9 +41,13 @@ pub struct Caps { /** Whether there is a precise pointer. */ pub mouse: bool, pu
 /// Everything the game asks of the world outside.
 pub trait Host {
     fn caps(&self) -> &Caps;
-    fn load(&self, key: &str) -> Option<Vec<u8>>;
+    fn read_disk(&self, key: &str) -> Option<Vec<u8>>;
+    fn write_disk(&mut self, key: &str, data: Option<&[u8]>);
+    fn cabin(&self) -> &journey::Cabin;
+    fn cabin_mut(&mut self) -> &mut journey::Cabin;
+    fn load(&self, key: &str) -> Option<Vec<u8>> { journey::load(self, key) }
     /// Keeps something under a name, or forgets it.
-    fn save(&mut self, key: &str, data: Option<&[u8]>);
+    fn save(&mut self, key: &str, data: Option<&[u8]>) { journey::save(self, key, data) }
     fn sound(&mut self, cmds: Vec<Cmd>);
     fn buzz(&mut self, _ms: u32) {}
     /// Puts text where other programs can paste it.
@@ -142,13 +147,17 @@ pub struct App {
     pub r: Renderer, pub host: Box<dyn Host>, pub touch: Touch, pub profile: Profile, sound: Vec<Cmd>,
     stack: Vec<Box<dyn Screen>>, next: Option<Go>, veil: f32,
     time: f64, size: [f32; 3], safe: [f32; 4], pub gov: Governor, task: u64, dirty: bool, kept: f32, answers: Vec<Event>, started: bool, hidden: bool,
+    /// A file sent by another app may arrive during a fade. Keep just the
+    /// latest preview until the active screen has settled.
+    incoming: Option<Box<journey::Passage>>,
     /// Draws into this instead of the window.
     pub out: Option<wgpu::TextureView>,
     ask: Option<ask::Ask>, /** The name of the photo that the next picture will be. */ film: Option<String>,
     /** Seconds since the last picture was begun, and since the world was moved last. */ debt: f32, unseen: f32, /** How long the last three took. */ pace: [f32; 3], /** Processor seconds for one step without a picture. */ cost: f32,
 }
 impl App {
-    pub fn new(gpu: Gpu, font: &[u8], host: Box<dyn Host>) -> Result<App, String> {
+    pub fn new(gpu: Gpu, font: &[u8], mut host: Box<dyn Host>) -> Result<App, String> {
+        journey::mount(host.as_mut());
         let profile = host.load("profile").and_then(|b| Profile::load(&b)).unwrap_or_default();
         let gov = Governor::new(profile.quality, host.caps(), &gpu);
         let mut r = Renderer::new(gpu, font, gov.quality())?;
@@ -156,7 +165,7 @@ impl App {
         r.text.fallback = Some(Box::new(|c, px| Some(dotted(c, px))));
         let (w, h) = (r.gpu.config.width as f32, r.gpu.config.height as f32);
         let home = home::Home::new(profile.seed);
-        Ok(App { r, host, touch: Touch::default(), profile, sound: vec![], stack: vec![Box::new(home)], next: None, veil: 1.0, time: 0.0, size: [w, h, 1.0], safe: [0.0; 4], gov, task: 0, dirty: false, kept: 0.0, answers: vec![], started: false, hidden: false, out: None, ask: None, film: None, debt: 0.0, unseen: 0.0, pace: [0.0; 3], cost: 0.0 })
+        Ok(App { r, host, touch: Touch::default(), profile, sound: vec![], stack: vec![Box::new(home)], next: None, veil: 1.0, time: 0.0, size: [w, h, 1.0], safe: [0.0; 4], gov, task: 0, dirty: false, kept: 0.0, answers: vec![], incoming: None, started: false, hidden: false, out: None, ask: None, film: None, debt: 0.0, unseen: 0.0, pace: [0.0; 3], cost: 0.0 })
     }
     /// The window changed: size in points, pixels per point, and what is covered at its edges.
     pub fn resize(&mut self, w: f32, h: f32, dpr: f32, safe: [f32; 4]) {
@@ -181,6 +190,13 @@ impl App {
                 self.pace = [0.0; 3];
                 self.gov.reset();
                 self.volume()
+            }
+            Event::File { ref data, .. } if (self.screen() != "home" || self.next.is_some()) && data.starts_with("∞P".as_bytes()) => {
+                if let Some(p) = journey::Passage::incoming(data) {
+                    self.incoming = Some(Box::new(p))
+                } else {
+                    self.answers.push(e)
+                }
             }
             Event::Text(_) | Event::File { .. } => self.answers.push(e),
             _ => {}
@@ -306,6 +322,9 @@ impl App {
         self.time += dt as f64;
         self.touch.now = self.host.clock();
         self.touch.begin(dt);
+        if self.next.is_none() && self.ask.is_none() && let Some(preview) = self.incoming.take() {
+            self.next = Some(if self.screen() == "journey" { Go::Swap(preview) } else { Go::Push(preview) });
+        }
         // Between screens the picture goes dark for a moment.
         let to = if self.next.is_some() { 1.0 } else { 0.0 };
         self.veil += (to - self.veil).clamp(-dt / 0.55, dt / 0.28);
@@ -315,7 +334,15 @@ impl App {
         if self.next.is_some() && self.veil >= 1.0 {
             self.touch.list.iter_mut().for_each(|p| { p.owner = touch::id("nobody") });
             match self.next.take() {
-                Some(Go::Push(s)) => self.stack.push(s),
+                Some(Go::Push(s)) => {
+                    // Preserve the active world at the last step before a
+                    // system file preview. Cancelling resumes this exact stack.
+                    if s.name() == "journey" && self.screen() != "home" {
+                        self.each(|active, cx| active.hide(cx));
+                        self.remember();
+                    }
+                    self.stack.push(s)
+                }
                 Some(Go::Swap(s)) => { self.stack.pop(); self.stack.push(s) }
                 Some(Go::Home) => { self.stack.truncate(1); self.each(|s, cx| s.back(cx, &Reply::Left)) }
                 Some(Go::Pop(r)) => { if self.stack.len() > 1 { self.stack.pop(); } self.each(|s, cx| s.back(cx, &r)) }
@@ -354,11 +381,13 @@ impl App {
 
 /// A host that keeps everything in memory, for tests and pictures.
 #[derive(Default)]
-pub struct Quiet { pub caps: Caps, pub kept: std::collections::HashMap<String, Vec<u8>>, pub work: work::Inline, pub heard: usize, pub copied: Vec<String> }
+pub struct Quiet { pub cabin: journey::Cabin, pub caps: Caps, pub kept: std::collections::HashMap<String, Vec<u8>>, pub work: work::Inline, pub heard: usize, pub copied: Vec<String> }
 impl Host for Quiet {
     fn caps(&self) -> &Caps { &self.caps }
-    fn load(&self, key: &str) -> Option<Vec<u8>> { self.kept.get(key).cloned() }
-    fn save(&mut self, key: &str, data: Option<&[u8]>) { match data { Some(d) => { self.kept.insert(key.into(), d.to_vec()); } None => { self.kept.remove(key); } } }
+    fn cabin(&self) -> &journey::Cabin { &self.cabin }
+    fn cabin_mut(&mut self) -> &mut journey::Cabin { &mut self.cabin }
+    fn read_disk(&self, key: &str) -> Option<Vec<u8>> { self.kept.get(key).cloned() }
+    fn write_disk(&mut self, key: &str, data: Option<&[u8]>) { match data { Some(d) => { self.kept.insert(key.into(), d.to_vec()); } None => { self.kept.remove(key); } } }
     fn sound(&mut self, cmds: Vec<Cmd>) { self.heard += cmds.len() }
     fn copy(&mut self, text: &str) -> bool { self.copied.push(text.into()); true }
     fn submit(&mut self, id: u64, t: Task) { self.work.submit(id, t) }

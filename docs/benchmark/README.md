@@ -1,5 +1,6 @@
 # 测量方式与结果
 
+- [0.2.1 半小时实测](endurance-0.2.1/README.md) 涵盖五个实时场景，含原始采样、统计口径和软件渲染限制。
 - [正式实验室](https://deepshawn.github.io/project-infinity/lab.html) 可以导出本机 JSON。读数含义与降档条件见[性能架构](../architecture/performance.md)。
 - [两生街基线，五轮 CPU 数据](baseline/results.md) 和[原始样本](baseline/samples.json)。采样时仓库在 `e3e50f7`，使用该轮开发过程中构建的 release 实验室可执行文件。二进制摘要与机器信息随数据记录。采样在共享 Linux x86_64 环境、固定逻辑核 2 上完成。CPU 配额与主机可见逻辑核数可能不同。
 - [设备测试清单](../review/devices.md) 区分软件光栅器、模拟器和真实设备。以上吞吐量不能用于宣称手机帧率。不同运行时刻 CPU 竞争显著，比较时请先看逐轮范围。

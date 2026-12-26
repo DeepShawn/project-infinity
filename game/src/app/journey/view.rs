@@ -1,0 +1,410 @@
+//! Review a file before changing the active journey.
+use super::{Pack, Summary, switch};
+use crate::app::{Cx, Go, Reply, Screen, pen::*, touch::*};
+use inf_renderer::{Align, Look};
+
+pub(in crate::app) struct Passage {
+    pack: Option<Pack>,
+    incoming: bool,
+    confirm: bool,
+    finished: bool,
+    note: &'static str,
+}
+
+fn duration(hours: f64) -> String {
+    if hours < 1. / 60. {
+        "不足 1 分钟".into()
+    } else if hours < 1. {
+        format!("{} 分钟", (hours * 60.) as u32)
+    } else if hours >= 1000. {
+        format!("{} 小时", hours as u64)
+    } else {
+        format!("{hours:.1} 小时")
+    }
+}
+
+impl Passage {
+    pub(in crate::app) fn current(cx: &Cx) -> Self {
+        let pack = Pack::collect(cx.host, cx.profile);
+        let note = if pack.is_none() {
+            "有记录过大或无法读取，未生成文件"
+        } else {
+            ""
+        };
+        Self {
+            pack,
+            incoming: false,
+            confirm: false,
+            finished: false,
+            note,
+        }
+    }
+    pub(in crate::app) fn incoming(data: &[u8]) -> Option<Self> {
+        let pack = Pack::read(data)?;
+        Some(Self {
+            pack: Some(pack),
+            incoming: true,
+            confirm: false,
+            finished: false,
+            note: "",
+        })
+    }
+}
+
+#[derive(PartialEq, Eq)]
+enum Action {
+    None,
+    Back,
+    Export,
+    Switch,
+    Confirm,
+    Abort,
+}
+
+impl Screen for Passage {
+    fn name(&self) -> &'static str {
+        "journey"
+    }
+    fn checkpoint(&self) -> Option<&'static str> {
+        None
+    }
+    fn peek(&self) -> String {
+        let empty = Summary::default();
+        let s = self.pack.as_ref().map_or(&empty, |p| &p.info);
+        format!(
+            r#"{{"preview":{},"confirm":{},"exportable":{},"tick":{},"bodies":{},"hash":"{:016x}","rooms":{},"marks":{},"drafts":{},"scripts":{},"courier":{},"cities":{}}}"#,
+            self.incoming,
+            self.confirm,
+            self.pack.is_some(),
+            s.world.map_or(0, |v| v.0),
+            s.world.map_or(0, |v| v.1),
+            s.digest,
+            s.rooms,
+            s.marks,
+            s.drafts,
+            s.scripts,
+            s.courier,
+            s.cities
+        )
+    }
+    fn frame(&mut self, cx: &mut Cx) -> Go {
+        let away = cx.host.cabin().away();
+        let available = cx.host.cabin().available();
+        let mut action = Action::None;
+        let mut go = Go::Stay;
+        {
+            let mut p = cx.pen();
+            let [sl, st, sr, sb] = p.safe;
+            let (w, h) = (p.w - sl - sr, p.h - st - sb);
+            let u = p.u.max(1.).min(w / 324.).min(h / 322.);
+            p.u = u;
+            let (x, y) = (sl + 0.5 * w, st + 0.5 * h);
+            let a = p.time as f32 * 0.11;
+            p.sphere(x, y, w.max(h) * 0.45, 0.14, a);
+            let pressed = p.touch.back || p.touch.struck(Key::Escape);
+            if self.confirm {
+                p.dim(id("protect"), 0.58);
+                p.panel(x - 158. * u, y - 116. * u, 316. * u, 232. * u);
+                p.spaced(
+                    x,
+                    y - 67. * u,
+                    17. * u,
+                    0.15,
+                    "替换之前的副本？",
+                    Align::Center,
+                    of(IVORY, 1.),
+                );
+                for (i, line) in [
+                    "新行囊会替换已带入的旅程。",
+                    "副本内的修改将丢失，建议先导出。",
+                    "本机原来的旅程会保留。",
+                ]
+                .iter()
+                .enumerate()
+                {
+                    p.text(
+                        x,
+                        y + (-27. + 23. * i as f32) * u,
+                        13. * u,
+                        line,
+                        Align::Center,
+                        of(if i == 1 { RED } else { IVORY }, 0.91),
+                    );
+                }
+                let cancel = p.pill(
+                    id("decline"),
+                    x - 129. * u,
+                    y + 52. * u,
+                    116. * u,
+                    38. * u,
+                    "取消",
+                    true,
+                );
+                let yes = p.pill(
+                    id("replace-journey"),
+                    x + 13. * u,
+                    y + 52. * u,
+                    116. * u,
+                    38. * u,
+                    "替换副本",
+                    false,
+                );
+                if pressed || cancel {
+                    action = Action::Abort
+                } else if yes {
+                    action = Action::Switch
+                }
+            } else {
+                let wide = w > h && w > 485. * u;
+                let cx = if wide {
+                    x + (0.19 * w).min(150. * u)
+                } else {
+                    x
+                };
+                let dy = ((h - 320. * u) * 0.36).clamp(0., 82. * u);
+                let extra = if wide { 0. } else { dy };
+                let top = y - 148. * u - extra;
+                let title = if self.incoming {
+                    "行囊预览"
+                } else if away {
+                    "旅程副本"
+                } else {
+                    "本机旅程"
+                };
+                let tint = if away || self.incoming { BLUE } else { BRASS };
+                let left = if wide {
+                    x - (0.285 * w).min(215. * u)
+                } else {
+                    x
+                };
+                if wide || extra > 50. * u {
+                    let r = if wide { 56. * u } else { extra * 0.56 };
+                    let yy = if wide {
+                        y - 22. * u
+                    } else {
+                        top + extra * 0.76
+                    };
+                    p.sphere(left, yy, r, 0.86, a * 2.);
+                    p.ui.ring(left, yy, r + 9. * u, 0.9 * u, of(tint, 0.5));
+                    let (sn, cs) = a.sin_cos();
+                    p.ui.disc(
+                        left + (r + 9. * u) * cs,
+                        yy + (r + 9. * u) * sn,
+                        3.5 * u,
+                        of(tint, 1.),
+                    );
+                }
+                let yt = if wide {
+                    y + 82. * u
+                } else {
+                    top + extra * 1.78 + 22. * u
+                };
+                p.spaced(left, yt, 20. * u, 0.27, title, Align::Center, of(IVORY, 1.));
+                let y0 = if wide {
+                    y - 115. * u
+                } else {
+                    top + 2. * extra + 58. * u
+                };
+                let empty = Summary::default();
+                let s = self.pack.as_ref().map_or(&empty, |q| &q.info);
+                let detail = if self.pack.is_some() {
+                    [
+                        ("足迹", format!("{} 道谜题 · {} 处坐标", s.rooms, s.marks)),
+                        (
+                            "探索",
+                            format!(
+                                "{} · {} 份编年",
+                                if s.explore { "已启程" } else { "未启程" },
+                                s.cities
+                            ),
+                        ),
+                        (
+                            "沙盒",
+                            s.world.map_or_else(
+                                || "未保存".to_owned(),
+                                |(t, b)| format!("{b} 颗天体 · 第 {t} 拍"),
+                            ),
+                        ),
+                        (
+                            "创作",
+                            format!("{} 张图纸 · {} 篇律文", s.drafts, s.scripts),
+                        ),
+                        (
+                            "信差",
+                            ["待取火", "已取火", "待回信", "已送达"][s.courier.min(3)].into(),
+                        ),
+                    ]
+                } else {
+                    std::array::from_fn(|_| ("", "".to_string()))
+                };
+                for (i, (label, value)) in detail.iter().enumerate() {
+                    let yy = y0 + (26. * u + 0.05 * dy) * i as f32;
+                    p.text(
+                        cx - 128. * u,
+                        yy,
+                        14. * u,
+                        label,
+                        Align::Left,
+                        of(tint, 0.9),
+                    );
+                    p.text(
+                        cx + 128. * u,
+                        yy,
+                        14. * u,
+                        value,
+                        Align::Right,
+                        of(IVORY, 0.94),
+                    );
+                    p.ui.line(
+                        cx - 128. * u,
+                        yy + 8. * u,
+                        cx + 128. * u,
+                        yy + 8. * u,
+                        0.65 * u,
+                        of(IVORY, 0.13),
+                    );
+                }
+                let yy = y0 + 139. * u + 0.2 * dy;
+                let line = if !self.note.is_empty() {
+                    self.note.to_string()
+                } else if self.incoming {
+                    format!("{} · 保留本机旅程", duration(s.hours))
+                } else {
+                    format!("{} · 不含临时房间和来信", duration(s.hours))
+                };
+                p.text(
+                    cx,
+                    yy,
+                    12. * u,
+                    &line,
+                    Align::Center,
+                    of(if self.note.is_empty() { IVORY } else { BRASS }, 0.80),
+                );
+                let left = cx - 129. * u;
+                if self.incoming {
+                    if p.pill(
+                        id("carry"),
+                        left,
+                        yy + 19. * u,
+                        258. * u,
+                        43. * u,
+                        "进入这份旅程",
+                        true,
+                    ) {
+                        action = if available {
+                            Action::Confirm
+                        } else {
+                            Action::Switch
+                        }
+                    }
+                } else if self.pack.is_some()
+                    && p.pill(
+                        id("pack"),
+                        left,
+                        yy + 19. * u,
+                        258. * u,
+                        43. * u,
+                        "导出行囊文件",
+                        true,
+                    )
+                {
+                    action = Action::Export
+                }
+                if available && !self.incoming {
+                    let label = if away {
+                        "切回本机旅程"
+                    } else {
+                        "继续上次的副本"
+                    };
+                    if p.word(
+                        id("switch-journey"),
+                        cx,
+                        yy + 90. * u,
+                        15.5 * u,
+                        0.11,
+                        label,
+                        of(BRASS, 0.98),
+                    ) {
+                        action = Action::Switch
+                    }
+                } else {
+                    let s = if self.incoming {
+                        "设备设置不变，退出预览不会导入"
+                    } else {
+                        "在另一台设备打开文件即可预览"
+                    };
+                    p.text(
+                        cx,
+                        yy + 87. * u,
+                        12.5 * u,
+                        s,
+                        Align::Center,
+                        of(IVORY, 0.69),
+                    );
+                }
+                if pressed
+                    || p.orb(
+                        id("back"),
+                        sl + 28. * u,
+                        st + 28. * u,
+                        17. * u,
+                        Icon::Back,
+                        0.,
+                    )
+                    .clicked
+                {
+                    action = Action::Back
+                }
+            }
+        }
+        if !self.finished {
+            match action {
+                Action::Back => go = Go::Pop(Reply::Left),
+                Action::Confirm => self.confirm = true,
+                Action::Abort => self.confirm = false,
+                Action::Switch => {
+                    if switch(
+                        cx.host,
+                        cx.profile,
+                        if self.incoming {
+                            self.pack.take()
+                        } else {
+                            None
+                        },
+                    ) {
+                        self.finished = true;
+                        cx.keep();
+                        go = Go::Home;
+                    } else {
+                        self.confirm = false;
+                        self.note = "未能切换，当前旅程已保留";
+                        // A failed preview must never be mistaken for a switch.
+                        if self.incoming {
+                            self.incoming = false;
+                            self.pack = Pack::collect(cx.host, cx.profile)
+                        }
+                    }
+                }
+                Action::Export => {
+                    self.note = match self.pack.as_ref().and_then(Pack::encode) {
+                        None => "文件超过限制，未能导出",
+                        Some(b) if cx.host.export("infinity-journey.infinity", &b) => {
+                            "已交给系统，请在设备上确认保存"
+                        }
+                        _ => "设备未接受文件，请重试",
+                    }
+                }
+                Action::None => {}
+            }
+        }
+        cx.show(
+            &[],
+            Look {
+                vignette: 0.,
+                ..Look::default()
+            },
+            false,
+        );
+        go
+    }
+}

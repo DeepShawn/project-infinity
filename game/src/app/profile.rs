@@ -1,4 +1,4 @@
-//! What the game remembers about its player. It never leaves the device.
+//! What the game remembers about its player. Private unless explicitly exported as a portable journey.
 
 use inf_core::{Codec, codec_struct, save::{Kind, Save}};
 

@@ -14,7 +14,7 @@ use inf_audio::{Cmd, Kind};
 use inf_core::save::Save;
 use inf_renderer::Look;
 
-const SLOTS: [&str; 3] = ["draft1", "draft2", "draft3"];
+pub(super) const SLOTS: [&str; 3] = ["draft1", "draft2", "draft3"];
 const PAPER: &str = "received";
 const LIMIT: usize = 64;
 
@@ -60,6 +60,7 @@ pub struct Studio {
     redo: Vec<Plan>,
     stroke: Option<(usize, bool)>,
     solved: Option<Plan>,
+    carried: Option<Plan>,
     menu: Menu,
     slots: [Option<String>; 3],
     ask: Ask,
@@ -77,6 +78,7 @@ impl Studio {
             plan,
             slot,
             solved: None,
+            carried: None,
             stroke: None,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -104,6 +106,8 @@ impl Studio {
         // Read these flags only from the local notebook, never from a link or a file.
         if save.get::<bool>(b"DONE").ok().flatten() == Some(true) && s.plan.issue().is_none() {
             s.solved = Some(s.plan.clone())
+        } else if host.cabin().away() && save.get::<bool>(b"VIST").ok().flatten() == Some(true) && s.plan.issue().is_none() {
+            s.carried = Some(s.plan.clone())
         }
         if let Ok(Some(page)) = save.get::<u8>(b"PAGE")
             && page < 3
@@ -126,6 +130,9 @@ impl Studio {
     fn keep(&mut self, host: &mut dyn Host) {
         let mut save = self.plan.save(false);
         save.put(b"DONE", &self.won());
+        if !self.won() && self.carried.as_ref() == Some(&self.plan) {
+            save.put(b"VIST", &true);
+        }
         save.put(b"PAGE", &(self.page as u8));
         host.save(self.slot.map_or(PAPER, |i| SLOTS[i]), Some(&save.encode()));
         if let Some(i) = self.slot {

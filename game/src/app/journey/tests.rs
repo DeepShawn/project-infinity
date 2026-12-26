@@ -1,0 +1,219 @@
+use super::*;
+use crate::{
+    app::{Quiet, profile::Mark},
+    courier::{self, Spark},
+    sandbox::{
+        Eye,
+        book::Own,
+        scenes::{Recipe, find},
+    },
+};
+
+fn sample() -> (Quiet, Profile) {
+    let mut h = Quiet::default();
+    let mut p = Profile {
+        seed: 19,
+        played: 8100.,
+        quality: 3,
+        gyro: true,
+        sound: 0.2,
+        ..Default::default()
+    };
+    p.solve("wake", 71, 1);
+    let (x, era) = courier::square();
+    let address = x.address();
+    p.marks.push(Mark {
+        name: "旧街".into(),
+        code: explore::code(&address, Some(&era)),
+    });
+    h.save("explore", Some(&address.to_bytes()));
+    let mut annals = Save::new(Kind::Profile);
+    annals.put(b"FOLK", &vec![era.clone()]);
+    annals.put(b"FORK", &vec![era]);
+    h.save("annals", Some(&annals.encode()));
+    let letter = Letter::collect(Spark {
+        bodies: [1, 2],
+        joules: 3.507171e31,
+    });
+    h.save(courier::KEY, Some(&letter.pack()));
+    for (i, slot) in SLOTS.iter().enumerate() {
+        let mut s = Plan::example(i).save(false);
+        s.put(b"PAGE", &(i as u8));
+        s.put(b"DONE", &(i == 0));
+        h.save(slot, Some(&s.encode()));
+    }
+    let recipe = Recipe::new(find("eight").unwrap(), 7, 0);
+    let scripts = Shelf {
+        list: vec![Own {
+            scene: recipe.scene,
+            seed: 7,
+            text: "1 + 2".into(),
+        }],
+    };
+    h.save("scripts", Some(&scripts.store()));
+    let mut w = World::new(recipe, 0);
+    for _ in 0..10 {
+        w.live(1. / 30.);
+    }
+    let eye = Eye::new(&recipe, w.now());
+    h.save("sandbox", Some(&w.save(&eye)));
+    h.save("notebook", Some(&[1]));
+    h.save("visit", Some(b"room in progress"));
+    h.save("parcel", Some(b"foreign sandbox"));
+    h.save("received", Some(b"a friend's drawing"));
+    (h, p)
+}
+
+fn source() -> Pack {
+    let (h, p) = sample();
+    let data = Pack::collect(&h, &p)
+        .expect("make a complete copy")
+        .encode()
+        .unwrap();
+    Pack::read(&data).expect("open exported file")
+}
+
+#[test]
+fn only_portable_documents_and_progress_travel() {
+    let (h, mut p) = sample();
+    let trip = source();
+    assert_eq!(trip.info.rooms, 1);
+    assert_eq!(trip.info.marks, 1);
+    assert_eq!(trip.info.cities, 1);
+    assert_eq!(trip.info.hours, 2.25);
+    assert_eq!(trip.info.drafts, 3);
+    assert_eq!(trip.info.scripts, 1);
+    assert!(trip.info.explore);
+    assert_eq!(trip.info.courier, 1);
+    let (tick, bodies) = trip.info.world.unwrap();
+    assert!(tick > 0 && bodies == 3);
+    preferences(&mut p, &Profile::default());
+    assert_eq!(Profile::load(trip.base.raw(b"PROF").unwrap()), Some(p));
+    for (key, tag) in &FILES[1..] {
+        if *key == SLOTS[0] {
+            let draft = Save::decode(trip.base.raw(tag).unwrap(), &[]).unwrap();
+            assert!(draft.raw(b"DONE").is_none());
+            assert_eq!(draft.get::<bool>(b"VIST"), Ok(Some(true)));
+            assert_eq!(Plan::read(&draft), Some(Plan::example(0)));
+            continue;
+        }
+        assert_eq!(trip.base.raw(tag), h.load(key).as_deref());
+    }
+    assert_eq!(trip.base.chunks.len(), FILES.len() + 1);
+}
+
+#[test]
+fn switch_resume_export_and_replace_never_write_primary_progress() {
+    let mut h = Quiet::default();
+    let mut me = Profile {
+        seed: 55,
+        calm: true,
+        sound: 0.,
+        quality: 0,
+        ..Default::default()
+    };
+    let local = me.clone();
+    h.save("sandbox", Some(b"my own sandbox"));
+    h.save("visit", Some(b"here"));
+    assert!(!switch(&mut h, &mut me, None));
+    assert!(switch(&mut h, &mut me, Some(source())));
+    assert_eq!(me.seed, 19);
+    assert!(!me.gyro && me.calm && me.sound == 0. && me.quality == 0);
+    assert_eq!(h.load("visit"), None);
+    me.solve("fold", 11, 3);
+    h.save(SLOTS[0], None);
+    h.save("notebook", Some(&[2]));
+    h.save("visit", Some(b"there"));
+    assert!(switch(&mut h, &mut me, None));
+    assert_eq!(me, local);
+    assert_eq!(h.load("sandbox").unwrap(), b"my own sandbox");
+    assert_eq!(h.load("visit").unwrap(), b"here");
+    mount(&mut h);
+    assert!(!h.cabin().away() && h.cabin().available());
+    assert!(switch(&mut h, &mut me, None));
+    mount(&mut h);
+    assert!(h.cabin().away());
+    assert!(me.has("fold").is_some());
+    assert!(h.load(SLOTS[0]).is_none());
+    assert_eq!(h.load("notebook").unwrap(), [2]);
+    assert_eq!(h.load("visit").unwrap(), b"there");
+    let copy = Pack::collect(&h, &me).unwrap();
+    assert_eq!(copy.info.drafts, 2);
+    assert_eq!(copy.info.rooms, 2);
+    assert!(switch(&mut h, &mut me, Some(source())));
+    mount(&mut h);
+    assert!(me.has("fold").is_none());
+    assert!(h.load(SLOTS[0]).is_some());
+    assert_eq!(h.load("notebook").unwrap(), [1]);
+    assert_eq!(h.load("visit"), None);
+    assert!(switch(&mut h, &mut me, None));
+    assert_eq!(local, me);
+    assert_eq!(h.kept["sandbox"], b"my own sandbox");
+}
+
+#[test]
+fn an_evicted_index_cannot_resurrect_an_orphaned_overlay() {
+    let mut h = Quiet::default();
+    let mut p = Profile::default();
+    let bytes = source().encode().unwrap();
+    assert!(switch(&mut h, &mut p, Pack::read(&bytes)));
+    h.save("notebook", Some(&[2]));
+    h.save("visit", Some(b"stale"));
+    h.save("sandbox", None);
+    h.write_disk(INDEX, None);
+    mount(&mut h);
+    assert!(!h.cabin().available());
+    p = Profile::load(&h.load("profile").unwrap()).unwrap();
+    assert!(switch(&mut h, &mut p, Pack::read(&bytes)));
+    mount(&mut h);
+    assert_eq!(h.load("notebook").unwrap(), [1]);
+    assert!(h.load("sandbox").is_some());
+    assert!(h.load("visit").is_none());
+    assert!(h.read_disk(&overlay("visit")).is_none());
+}
+
+#[test]
+fn damaged_or_torn_copy_can_never_shadow_the_original() {
+    let mut h = Quiet::default();
+    let mut p = Profile::default();
+    h.save("notebook", Some(&[2]));
+    assert!(switch(&mut h, &mut p, Some(source())));
+    let retained = h.kept[BASE].clone();
+    for n in [0, 7, 8, retained.len() - 1] {
+        h.write_disk(BASE, Some(&retained[..n]));
+        mount(&mut h);
+        assert!(!h.cabin().away());
+        assert_eq!(h.load("notebook").unwrap(), [2]);
+        assert!(!switch(&mut h, &mut p, None));
+    }
+    let mut wrong = retained;
+    wrong[0] ^= 1;
+    h.write_disk(BASE, Some(&wrong));
+    mount(&mut h);
+    assert!(!h.cabin().away());
+    assert_eq!(h.load("notebook").unwrap(), [2]);
+}
+
+#[test]
+fn refuse_future_versions_unowned_keys_and_invalid_inner_documents() {
+    let bytes = source().encode().unwrap();
+    for chunk in [
+        PASS, b"PROF", b"FOOL", b"EXPL", b"ANNA", b"POST", b"NOTE", b"DRF1", b"BOOK", b"LABS",
+    ] {
+        let mut s = Save::decode(&bytes, &[]).unwrap();
+        s.put(chunk, &999u16);
+        assert!(Pack::read(&s.encode()).is_none(), "{chunk:?}");
+    }
+    let mut s = Save::decode(&bytes, &[]).unwrap();
+    s.put(b"NOTE", &3u8);
+    assert!(Pack::read(&s.encode()).is_none());
+    let (mut h, mut p) = sample();
+    p.solve("not-a-room", 0, 1);
+    assert!(Pack::collect(&h, &p).is_none());
+    p.solved.pop();
+    p.solved.extend(p.solved.clone());
+    assert!(Pack::collect(&h, &p).is_none());
+    p.solved.pop();
+    h.save("explore", Some(b""));
+    assert!(Pack::collect(&h, &p).is_none());
+}

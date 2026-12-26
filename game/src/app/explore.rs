@@ -575,9 +575,16 @@ pub(super) fn gem(p: &mut Pen, x: f32, y: f32, r: f32, a: f32) {
     let c = of([1.0, 0.86, 0.56], a);
     for k in 0..5 { let s = r * (1.0 - k as f32 * 0.2); p.ui.line(x, y - s, x + s, y, 1.2, c); p.ui.line(x + s, y, x, y + s, 1.2, c); p.ui.line(x, y + s, x - s, y, 1.2, c); p.ui.line(x - s, y, x, y - s, 1.2, c) }
 }
-fn read(c: &str) -> Option<(Address, Option<Era>, Option<Era>)> {
+pub(super) fn read(c: &str) -> Option<(Address, Option<Era>, Option<Era>)> {
     let s = Save::from_code(c, &[]).ok()?;
-    Some((s.get::<Address>(b"ADDR").ok()?.filter(|a| a.sane())?, s.get(b"FOLK").ok().flatten(), s.get(b"FORK").ok().flatten()))
+    if s.kind != Kept::World { return None }
+    let main = s.get::<Era>(b"FOLK").ok()?;
+    let alt = s.get::<Era>(b"FORK").ok()?;
+    if main.as_ref().is_some_and(|a| !a.sane())
+        || alt.as_ref().is_some_and(|b| !b.sane() || main.as_ref().is_none_or(|a| a.world != b.world)) {
+        return None
+    }
+    Some((s.get::<Address>(b"ADDR").ok()?.filter(|a| a.sane())?, main, alt))
 }
 
 impl Screen for Explore {

@@ -6,6 +6,7 @@ use super::{App, Plan};
 pub(super) struct Survey {
     last: Option<Layout>,
     since: Option<f64>,
+    travel: bool,
 }
 
 #[derive(PartialEq)]
@@ -19,7 +20,10 @@ struct Layout {
 impl Survey {
     pub(super) fn open(plan: &Plan) -> Option<Self> {
         (plan.stop.is_some() || std::env::var_os("INFINITY_SURVEY").is_some() || std::env::var_os("INFINITY_SELFTEST").is_some() || std::env::args().any(|v| v == "--selftest"))
-            .then(Self::default)
+            .then(|| Self {
+                travel: plan.stop.is_some() && std::env::var_os("INFINITY_TRAVEL_TEST").is_some(),
+                ..Self::default()
+            })
     }
     pub(super) fn wake(&mut self, on: bool) {
         self.last = None;
@@ -30,6 +34,11 @@ impl Survey {
         crate::simulator::submitted(app.r.presented);
         let view = app.screen();
         let control = match view {
+            "home" if self.travel && app.spot("journey").is_some() => "journey",
+            "home" if self.travel => "table",
+            "journey" if self.travel && app.spot("carry").is_some() => "carry",
+            "journey" if self.travel => "pack",
+            "sandbox" | "studio" if self.travel => "back",
             "home" => "letter",
             "letter" if app.spot("add-layer").is_some() => "add-layer",
             "letter" => "send-star",
@@ -48,6 +57,24 @@ impl Survey {
             // A hit target during a fade, resize or screen change is not
             // evidence the user can see or touch the settled control.
             self.since = None;
+            // Explicit timed travel checks report the numeric preview and
+            // another touch target. Never print player text or file contents.
+            if self.travel {
+                if view == "journey" {
+                    log::info!("PROBE journey {}", app.peek());
+                } else {
+                    let extras: &[&str] = match (view, control) {
+                        ("home", "table") => &["inbox", "studio"],
+                        ("studio", "back") => &["echo"],
+                        _ => &[],
+                    };
+                    for extra in extras {
+                        if let Some(pt) = app.spot(extra).and_then(|r| center(r, size, scale)) {
+                            log::info!("PROBE hit {view} {extra} {} {} {} {}", pt[0], pt[1], size.0, size.1);
+                        }
+                    }
+                }
+            }
             log::info!("PROBE hit {view} {control} {} {} {} {}", at[0], at[1], size.0, size.1);
             #[cfg(target_os = "ios")]
             if view == "home" { crate::simulator::ready() }

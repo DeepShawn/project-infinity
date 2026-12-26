@@ -1,0 +1,73 @@
+"""Open a real Web export with the Linux desktop game and return a changed file.
+
+Run in a private X server with an isolated test file. Coordinates are observed
+from the window, and all interaction uses X11. No storage is seeded or edited.
+"""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+
+from window_check import Window
+
+
+def travel(executable, incoming, out):
+    out = Path(out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    returned = out / "infinity-journey.infinity"
+    if returned.exists():
+        raise ValueError("Expected a fresh output directory")
+    with tempfile.TemporaryDirectory() as data:
+        env = dict(os.environ, INFINITY_DATA=data, XDG_DOWNLOAD_DIR=str(out), INFINITY_TRAVEL_TEST="1")
+        app = subprocess.Popen(
+            [executable, str(Path(incoming).resolve()), "--window", "90", "--out", str(out)], env=env)
+        try:
+            w = Window(out, app=app)
+
+            def inspect():
+                return w.wait("journey", lambda s: json.loads(s.split("PROBE journey ")[1])
+                              if "PROBE journey " in s else None, 60)
+
+            start = inspect()
+            if not start["preview"] or start["drafts"] != 0 or start["bodies"] != 3 or not start["tick"]:
+                raise RuntimeError("Expected a Web three-body snapshot without drawings")
+            w.tap(w.hit("preview", "journey", "carry"))
+            w.tap(w.hit("imported", "home", "table"))
+            w.tap(w.hit("world", "sandbox", "back"))
+            w.tap(w.hit("home", "home", "studio"))
+            w.tap(w.hit("draft", "studio", "echo"))
+            # Wait for the actual OS-triggered save, never write a test record.
+            deadline = time.monotonic() + 20
+            while not (Path(data) / "transfer_data_draft1.save").is_file():
+                w.check()
+                if time.monotonic() > deadline:
+                    raise RuntimeError("The drawing did not persist")
+                time.sleep(0.12)
+            w.tap(w.hit("echo", "studio", "back"))
+            w.tap(w.hit("post", "home", "inbox"))
+            w.tap(w.hit("inbox", "home", "journey"))
+            finish = inspect()
+            if finish["preview"] or finish["drafts"] != 1:
+                raise RuntimeError("No locally created drawing to return")
+            if any(finish[k] != start[k] for k in ("hash", "tick", "bodies")):
+                raise RuntimeError("The paused world changed on the desktop")
+            w.tap(w.hit("export", "journey", "pack"))
+            if app.wait(timeout=110) != 0 or not (out / "window.png").is_file():
+                raise RuntimeError("The timed native window did not close cleanly")
+            if not returned.is_file() or returned.read_bytes() == Path(incoming).read_bytes():
+                raise RuntimeError("Expected a new desktop export")
+            if (Path(data) / "sandbox.save").exists() or (Path(data) / "draft1.save").exists():
+                raise RuntimeError("Imported data leaked into the primary journey")
+            report = dict(imported=start, exported=finish, steps=w.steps)
+            (out / "travel.json").write_text(json.dumps(report, indent=2) + "\n")
+        finally:
+            if app.poll() is None:
+                app.terminate()
+            app.wait(timeout=15)
+
+
+if __name__ == "__main__":
+    travel(*sys.argv[1:])

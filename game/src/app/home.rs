@@ -10,7 +10,15 @@ impl Home { pub fn new(seed: u64) -> Home { Home { mail: Default::default(), see
 impl Screen for Home {
     fn name(&self) -> &'static str { "home" }
     fn event(&mut self, cx: &mut Cx, e: &Event) { self.mail.event(cx, e) }
-    fn back(&mut self, cx: &mut Cx, _: &super::Reply) { self.heard = false; self.visit = cx.host.load("visit") }
+    fn back(&mut self, cx: &mut Cx, _: &super::Reply) {
+        self.heard = false;
+        self.mail = Default::default();
+        self.visit = cx.host.load("visit");
+        if self.seed != cx.profile.seed {
+            self.seed = cx.profile.seed;
+            self.request = None;
+        }
+    }
     fn done(&mut self, cx: &mut Cx, id: u64, d: &mut Done) -> bool {
         // Returning from a visit can leave a web for an entirely different
         // seed in the queue. Only the request made by this screen is ours.
@@ -42,6 +50,7 @@ impl Screen for Home {
         let (mut enter, mut table, mut studio) = (false, false, false);
         let t = self.t;
         let visit = self.visit.is_some();
+        let away = cx.host.cabin().away();
         {
             let mut p = cx.pen();
             let (w, h, u) = (p.w, p.h, p.u);
@@ -53,7 +62,7 @@ impl Screen for Home {
             // Upright, the name stands above the glass and the ways in below it; sideways, to its left and right.
             let (x, y) = if tall { (0.5 * w, st + 0.13 * h) } else { (0.19 * w, 0.5 * h) };
             p.spaced(x, y, if tall { 34.0 } else { 27.0 } * u, 0.55, "掌中无限", Align::Center, of(IVORY, a));
-            p.spaced(x, y + 26.0 * u, 11.0 * u, 0.7, "PROJECT ∞", Align::Center, of(BRASS, 0.85 * a));
+            p.spaced(x, y + 26.0 * u, 11.0 * u, if away { 0.33 } else { 0.7 }, if away { "旅程副本" } else { "PROJECT ∞" }, Align::Center, of(BRASS, 0.85 * a));
             let item = |p: &mut Pen, i: usize, n: usize, k: &str, s: &str| {
                 let (x, yy) = if tall { (w * (0.5 + (i as f32 - 0.5 * (n as f32 - 1.0)) * 0.235), h - sb - 64.0 * u) } else { (0.81 * w, 0.52 * h + (i as f32 - 0.5 * (n as f32 - 1.0)) * (0.19 * h).min(64.0 * u)) };
                 p.word(id(k), x, yy, 18.0 * u, 0.25, s, of(IVORY, 0.95 * b))

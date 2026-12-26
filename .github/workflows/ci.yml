@@ -128,9 +128,38 @@ jobs:
         uses: actions/upload-artifact@v4
         with: { name: web-endurance, path: platforms/web/test-results/endurance, if-no-files-found: error }
 
+  travel:
+    name: 网页与原生双向迁移
+    needs: web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      LP_NUM_THREADS: 3
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { name: web, path: platforms/web/dist }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm, cache-dependency-path: platforms/web/package-lock.json }
+      - uses: Swatinem/rust-cache@v2
+        with: { shared-key: travel }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev libudev-dev pkg-config mesa-vulkan-drivers libegl1 libgles2 xvfb libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 xdotool imagemagick
+      - run: cargo build --locked -p inf-native
+      - run: npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
+        working-directory: platforms/web
+      - name: 触屏导出、Linux 窗口修改、手机视口重新导入
+        env:
+          INFINITY_DESKTOP: ${{ github.workspace }}/target/debug/infinity
+        working-directory: platforms/web
+        run: npx playwright test --project=phone-webgl --workers=1 --retries=0 --grep @travel tests/journey.spec.ts
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: web-travel, path: platforms/web/test-results, if-no-files-found: error }
+
   evidence:
     name: Web 发行记录与校验值
-    needs: [engine, lint, web, browser, endurance]
+    needs: [engine, lint, web, browser, endurance, travel]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -140,6 +169,8 @@ jobs:
         with: { pattern: "browser-*", path: packages }
       - uses: actions/download-artifact@v4
         with: { name: web-endurance, path: packages/endurance }
+      - uses: actions/download-artifact@v4
+        with: { name: web-travel, path: packages/travel }
       - run: python3 tools/evidence.py web packages evidence
       - uses: actions/upload-artifact@v4
         with: { name: web-evidence, path: evidence, if-no-files-found: error }

@@ -85,6 +85,26 @@ def endurance(folder, out, version, sha):
     return ["", f"另附 {len(marks)} 份连续观测样本，前台运行 {run['elapsed']/1000:.1f} 秒。软件渲染视口的结果见 endurance.md 和 endurance.json。"]
 
 
+def round_trip(folder, out):
+    reports = list((folder / "travel").rglob("round-trip.json"))
+    require(len(reports) == 1, "缺少双向迁移记录")
+    d = json.loads(reports[0].read_text())
+    snapshot = d["web"]
+    require(snapshot["bodies"] == 3 and snapshot["tick"] > 12 and snapshot["lever"] == 0
+            and re.fullmatch("[0-9a-f]{16}", snapshot["hash"]), "无暂停存档")
+    for stage in ["imported", "exported", "preview", "reopened"]:
+        require(all(d[stage][k] == snapshot[k] for k in ("hash", "bodies", "tick")), f"迁移后状态改变 {stage}")
+    require([d[k]["drafts"] for k in ("imported", "exported", "preview")] == [0, 1, 1]
+            and d["drawing"]["echo"] is True and d["drawing"]["slot"] == 1, "未带回桌面创作的图纸")
+    require([s["name"] for s in d["steps"]] == [
+        "preview", "imported", "world", "home", "draft", "echo", "post", "inbox", "export"
+    ], "原生窗口操作不完整")
+    shutil.copyfile(reports[0], out / "round-trip.json")
+    return ["", "## 网页与原生文件往返", "",
+            f"三体世界在第 {snapshot['tick']} 拍暂停。手机视口导出、Linux 窗口读入、新建回声图纸和再次导出，"
+            f"手机视口复读后世界摘要均为 `{snapshot['hash']}`。详见 [状态记录](round-trip.json)。"]
+
+
 ANDROID_TARGETS = {"arm64-v8a": (2, 183), "armeabi-v7a": (1, 40), "x86_64": (2, 62)}
 
 
@@ -171,6 +191,7 @@ def collect(kind, folder, out):
     summary += (web if kind == "web" else native)(folder, out)
     if kind == "web":
         summary += endurance(folder, out, v, sha)
+        summary += round_trip(folder, out)
     (out / "TEST-REPORT.md").write_text("\n".join(summary) + "\n")
     for src in ["CHANGELOG.md", "docs/review/devices.md", "assets/fonts/OFL.txt"]:
         shutil.copyfile(ROOT / src, out / Path(src).name)

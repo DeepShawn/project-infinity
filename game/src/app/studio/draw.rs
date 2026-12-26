@@ -267,6 +267,8 @@ impl Studio {
         };
         let mark = if self.won() {
             "已解开"
+        } else if self.carried.as_ref() == Some(&self.plan) {
+            "随档已解"
         } else if self.plan.issue().is_some() {
             "待补全"
         } else {

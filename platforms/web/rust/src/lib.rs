@@ -31,11 +31,13 @@ extern "C" {
     #[wasm_bindgen(method)] fn clock(this: &Page) -> f64;
 }
 type Results = Rc<RefCell<VecDeque<(u64, Done)>>>;
-struct Browser { page: Page, caps: Caps, done: Results, here: work::Inline }
+struct Browser { cabin: inf_game::app::journey::Cabin, page: Page, caps: Caps, done: Results, here: work::Inline }
 impl Host for Browser {
     fn caps(&self) -> &Caps { &self.caps }
-    fn load(&self, key: &str) -> Option<Vec<u8>> { self.page.load(key).map(|a| a.to_vec()) }
-    fn save(&mut self, key: &str, data: Option<&[u8]>) { self.page.save(key, data.map(Uint8Array::from)) }
+    fn cabin(&self) -> &inf_game::app::journey::Cabin { &self.cabin }
+    fn cabin_mut(&mut self) -> &mut inf_game::app::journey::Cabin { &mut self.cabin }
+    fn read_disk(&self, key: &str) -> Option<Vec<u8>> { self.page.load(key).map(|a| a.to_vec()) }
+    fn write_disk(&mut self, key: &str, data: Option<&[u8]>) { self.page.save(key, data.map(Uint8Array::from)) }
     fn sound(&mut self, cmds: Vec<inf_audio::Cmd>) {
         // Before the first touch nothing can sound; then only what lasts is worth keeping.
         let (hits, lasting): (Vec<_>, Vec<_>) = cmds.into_iter().partition(|c| matches!(c, inf_audio::Cmd::Hit(_)));
@@ -85,7 +87,7 @@ impl Game {
         let on = |i: usize| caps.get(i).copied().unwrap_or(0.0);
         let caps = Caps { mouse: on(0) > 0.0, phone: on(1) > 0.0, motion: on(2) > 0.0, threads: on(3) as usize, memory: on(4), lab: true, platform };
         let done = Results::default();
-        let host = Browser { page, caps, done: done.clone(), here: Default::default() };
+        let host = Browser { cabin: Default::default(), page, caps, done: done.clone(), here: Default::default() };
         Ok(Game { app: App::new(gpu, &font, Box::new(host)).map_err(e)?, done })
     }
     pub fn frame(&mut self, dt: f32) -> bool {

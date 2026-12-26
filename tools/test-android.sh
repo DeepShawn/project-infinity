@@ -32,8 +32,9 @@ else
     "$adb" shell wm user-rotation lock 0
 fi
 "$adb" install -r "$apk"
-"$adb" logcat -c
-"$adb" logcat -v brief RustStdoutStderr:V AndroidRuntime:E DEBUG:F ActivityManager:W '*:S' >"$out/logcat.txt" &
+# API 26 Google images can refuse clearing the system log. Read from
+# the current tail and follow new events without deleting any log buffers.
+"$adb" logcat -T 1 -v brief RustStdoutStderr:V AndroidRuntime:E DEBUG:F ActivityManager:W '*:S' >"$out/logcat.txt" &
 logger=$!
 collect() {
     local status=$?

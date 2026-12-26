@@ -45,6 +45,9 @@ pub(super) fn letter(code: &str, tier: usize) -> Option<Box<dyn Screen>> {
     open(&Save::from_code(body, &[]).ok()?, tier, false)
 }
 fn file(bytes: &[u8], tier: usize) -> Option<Box<dyn Screen>> {
+    if bytes.starts_with("∞P".as_bytes()) {
+        return super::journey::Passage::incoming(bytes).map(|s| Box::new(s) as Box<dyn Screen>)
+    }
     if bytes.len() > 64 << 20 {
         return None;
     }
@@ -92,7 +95,7 @@ impl Inbox {
         let (x, y) = (sl + aw * 0.5, st + ah * 0.5);
         let w = 314.0 * u;
         let left = x - w * 0.5;
-        let h = if self.has { 266.0 } else { 224.0 } * u;
+        let h = if self.has { 300.0 } else { 259.0 } * u;
         let top = y - h * 0.5;
         p.dim(id("inbox-cover"), 0.74);
         p.panel(left, top, w, h);
@@ -100,7 +103,7 @@ impl Inbox {
         let line = if self.error {
             "未能读懂这份来信，原存档已保留"
         } else {
-            "世界地址、沙盒、房间与创作图纸"
+            "世界、沙盒、图纸与旅程行囊"
         };
         p.text(x, top + 68.0 * u, 12.5 * u, line, Align::Center, of(if self.error { RED } else { IVORY }, 0.87));
         if p.orb(id("close-inbox"), x + w * 0.5 - 28.0 * u, top + 30.0 * u, 13.0 * u, Icon::Close, 0.0).clicked
@@ -118,7 +121,10 @@ impl Inbox {
         } else if item("open-code", 1.0, "粘贴分享码或链接") {
             self.waiting = true;
             cx.host.ask("粘贴分享码或链接", "", true)
-        } else if self.has && item("open-parcel", 2.0, "继续上次收到的沙盒") {
+        } else if item("journey", 2.0, "旅程行囊 · 备份与切换") {
+            self.open = false;
+            return Some(Go::Push(Box::new(super::journey::Passage::current(cx))));
+        } else if self.has && item("open-parcel", 3.0, "继续上次收到的沙盒") {
             if let Some(s) = Sandbox::parcel(cx.host, cx.gov.tier) {
                 self.open = false;
                 return Some(Go::Push(Box::new(s)));

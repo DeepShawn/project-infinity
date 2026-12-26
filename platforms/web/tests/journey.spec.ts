@@ -1,0 +1,190 @@
+import { execFile } from 'node:child_process'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
+import { expect, test, type TestInfo } from '@playwright/test'
+import { Game } from './game'
+
+async function review(g: Game) {
+  await g.tap('inbox')
+  await g.tap('journey')
+  await g.reaches('journey')
+}
+async function openFile(g: Game, path: string) {
+  await g.tap('inbox')
+  const choose = g.page.waitForEvent('filechooser')
+  await g.tap('open-file')
+  await (await choose).setFiles(path)
+  await g.reaches('journey')
+}
+
+test('行囊小屏触控、旋转与退出 @layout', async ({ page }, info) => {
+  test.slow()
+  const g = await new Game(page, info).open()
+  await review(g)
+  expect(await g.peek()).toMatchObject({ preview: false, confirm: false, exportable: true, drafts: 0, bodies: 0 })
+  const sizes = [page.viewportSize()!]
+  if (info.project.name === 'phone-webgl') sizes.push({ width: 568, height: 320 }, { width: 390, height: 390 }, { width: 300, height: 540 })
+  for (const v of sizes) {
+    await page.setViewportSize(v)
+    for (const key of ['pack', 'back']) {
+      const r = await g.spot(key)
+      expect(r.x).toBeGreaterThanOrEqual(-1)
+      expect(r.y).toBeGreaterThanOrEqual(-1)
+      expect(r.x+r.w).toBeLessThanOrEqual(v.width + 1)
+      expect(r.y+r.h).toBeLessThanOrEqual(v.height + 1)
+    }
+    await page.screenshot({ path: info.outputPath(`journey-${v.width}.png`) })
+  }
+  await g.tap('back')
+  await g.reaches('home')
+  g.clean()
+})
+
+async function portable(g: Game, info: TestInfo) {
+  const page = g.page
+  await g.tap('table')
+  await g.tap('scene:2')
+  await expect.poll(async () => Number((await g.peek()).tick)).toBeGreaterThan(12)
+  const lever = await g.spot('lever')
+  await page.touchscreen.tap(lever.x + lever.w * 0.45, lever.y + lever.h * 0.5)
+  await expect.poll(async () => (await g.peek()).lever).toBe(0)
+  const frozen = await g.peek()
+  expect(frozen.scene).toBe('eight')
+  await g.tap('back')
+  await g.reaches('home')
+  await review(g)
+  await expect.poll(() => g.peek()).toMatchObject({ preview: false, tick: frozen.tick, bodies: 3, hash: frozen.hash })
+  const download = page.waitForEvent('download')
+  await g.tap('pack')
+  const file = await download
+  expect(file.suggestedFilename()).toBe('infinity-journey.infinity')
+  const path = info.outputPath('journey.infinity')
+  await file.saveAs(path)
+  await g.tap('back')
+  await g.reaches('home')
+  return { path, frozen }
+}
+
+test('完整旅程下载、选择文件、预览、重开与切回本机', async ({ page }, info) => {
+  test.slow()
+  await page.setViewportSize({ width: 320, height: 568 })
+  const g = await new Game(page, info).open()
+  const { path, frozen } = await portable(g, info)
+  await g.tap('table')
+  await g.tap('menu')
+  await g.tap('tab:0')
+  await g.tap('scene:4')
+  await expect.poll(async () => (await g.peek()).scene).toBe('feast')
+  await g.tap('back')
+  await g.reaches('home')
+  await openFile(g, path)
+  await expect.poll(() => g.peek()).toMatchObject({ preview: true, tick: frozen.tick, bodies: 3, hash: frozen.hash })
+  await page.screenshot({ path: info.outputPath('preview.png') })
+  await g.tap('back')
+  await g.reaches('home')
+  await g.tap('table')
+  await expect.poll(async () => (await g.peek()).scene).toBe('feast')
+  await g.tap('back')
+  await g.reaches('home')
+  await openFile(g, path)
+  await g.tap('carry')
+  await g.reaches('home')
+  await page.waitForFunction(() => (window as unknown as { infinity: { store: { settled(): Promise<boolean> } } }).infinity.store.settled())
+  await g.open()
+  await g.tap('table')
+  await g.reaches('sandbox')
+  expect(await g.peek()).toMatchObject({ scene: 'eight', bodies: 3, hash: frozen.hash, tick: frozen.tick, lever: 0 })
+  await g.tap('back')
+  await g.reaches('home')
+  await openFile(g, path)
+  await g.tap('carry')
+  await expect.poll(() => g.peek()).toMatchObject({ confirm: true })
+  await page.screenshot({ path: info.outputPath('replace.png') })
+  await g.tap('decline')
+  await expect.poll(() => g.peek()).toMatchObject({ confirm: false })
+  await g.tap('back')
+  await g.reaches('home')
+  await review(g)
+  await page.screenshot({ path: info.outputPath('resume.png') })
+  await g.tap('switch-journey')
+  await g.reaches('home')
+  await g.tap('table')
+  await expect.poll(async () => (await g.peek()).scene).toBe('feast')
+  await g.tap('back')
+  await g.reaches('home')
+  await review(g)
+  await g.tap('switch-journey')
+  await g.reaches('home')
+  await g.tap('table')
+  await expect.poll(() => g.peek()).toMatchObject({ scene: 'eight', hash: frozen.hash, tick: frozen.tick })
+  g.clean()
+})
+
+test('沙盒里收到系统文件，退出预览仍在同一时刻，链接无权切换旅程', async ({ page }, info) => {
+  test.slow()
+  const g = await new Game(page, info).open()
+  const { path, frozen } = await portable(g, info)
+  const data = await readFile(path)
+  await g.tap('table')
+  await g.reaches('sandbox')
+  await g.spot('back')
+  // Deliver the real downloaded bytes to the same host entry point as
+  // an OS document request while a different screen has focus.
+  await page.evaluate((b) => {
+    const { game } = (window as unknown as { infinity: { game: { file(n: string, b: Uint8Array): void } } }).infinity
+    game.file('infinity-journey.infinity', new Uint8Array(b))
+  }, [...data])
+  await g.reaches('journey')
+  expect(await g.peek()).toMatchObject({ preview: true, tick: frozen.tick, hash: frozen.hash })
+  await g.tap('back')
+  await g.reaches('sandbox')
+  expect(await g.peek()).toMatchObject({ scene: 'eight', tick: frozen.tick, hash: frozen.hash, lever: 0 })
+  await g.tap('back')
+  await g.reaches('home')
+  await g.open('', '#w=' + data.toString('base64url'))
+  await g.spot('inbox')
+  expect(await g.screen()).toBe('home')
+  const stored = await page.evaluate(() => {
+    const { store } = (window as unknown as { infinity: { store: { get(k: string): Uint8Array | undefined } } }).infinity
+    return Boolean(store.get('transfer_index') || store.get('transfer_base'))
+  })
+  expect(stored).toBe(false)
+  g.clean()
+})
+
+const binary = process.env.INFINITY_DESKTOP
+if (binary) {
+  test('网页行囊在 Linux 修改图纸后回到手机浏览器 @travel', async ({ page }, info) => {
+    test.setTimeout(360_000)
+    const g = await new Game(page, info).open()
+    const { path, frozen } = await portable(g, info)
+    const output = info.outputPath('native')
+    const script = ['-a', '-s', '-screen 0 1280x800x24', 'python3', '../../tools/travel_check.py', binary, path, output]
+    await promisify(execFile)('xvfb-run', script, { timeout: 190_000 })
+    const record = JSON.parse(await readFile(join(output, 'travel.json'), 'utf8'))
+    const expected = { tick: frozen.tick, hash: frozen.hash, bodies: 3 }
+    expect(record.imported).toMatchObject({ ...expected, drafts: 0, preview: true })
+    expect(record.exported).toMatchObject({ ...expected, drafts: 1, preview: false })
+    await openFile(g, join(output, 'infinity-journey.infinity'))
+    const preview = await g.peek()
+    expect(preview).toMatchObject({ ...expected, drafts: 1, preview: true })
+    await g.tap('carry')
+    await g.reaches('home')
+    await g.tap('studio')
+    await g.reaches('studio')
+    const drawing = await g.peek()
+    expect(drawing).toMatchObject({ echo: true, slot: 1 })
+    await page.screenshot({ path: info.outputPath('returned-drawing.png') })
+    await g.tap('back')
+    await g.reaches('home')
+    await g.tap('table')
+    await g.reaches('sandbox')
+    const reopened = await g.peek()
+    expect(reopened).toMatchObject({ ...expected, scene: 'eight', lever: 0 })
+    await page.screenshot({ path: info.outputPath('returned-world.png') })
+    g.clean()
+    const evidence = { web: frozen, ...record, preview, drawing, reopened }
+    await writeFile(info.outputPath('round-trip.json'), JSON.stringify(evidence, null, 2) + '\n')
+  })
+}

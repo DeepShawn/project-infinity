@@ -8,7 +8,40 @@ import unittest
 from zipfile import ZipFile
 
 from tools.apple_profile import BUNDLE, options
-from tools.evidence import android_packages, endurance, hashes, version, web
+from tools.evidence import android_packages, endurance, hashes, round_trip, version, web
+
+
+class TravelReportTests(unittest.TestCase):
+    def test_cannot_certify_a_partial_trip_or_a_different_world(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "travel").mkdir()
+            path = root / "travel" / "round-trip.json"
+            with self.assertRaisesRegex(ValueError, "缺少双向迁移记录"):
+                round_trip(root, root)
+            names = ["preview", "imported", "world", "home", "draft", "echo", "post", "inbox", "export"]
+            world = dict(hash="affeaffe01234567", bodies=3, tick=70, lever=0)
+            report = dict(web=world, drawing=dict(echo=True, slot=1), steps=[dict(name=n) for n in names])
+            for key in ("imported", "exported", "preview", "reopened"):
+                report[key] = dict(world, drafts=int(key != "imported"))
+            path.write_text(json.dumps(report))
+            self.assertIn(world["hash"], round_trip(root, root)[-1])
+            for key, field, bad, reason in [
+                ("imported", "hash", "0000000000000000", "迁移后状态改变"),
+                ("exported", "tick", 71, "迁移后状态改变"),
+                ("preview", "drafts", 0, "未带回桌面创作的图纸"),
+                ("reopened", "bodies", 2, "迁移后状态改变"),
+                ("drawing", "echo", False, "未带回桌面创作的图纸"),
+            ]:
+                broken = dict(report)
+                broken[key] = {**report[key], field: bad}
+                path.write_text(json.dumps(broken))
+                with self.subTest(key=key), self.assertRaisesRegex(ValueError, reason):
+                    round_trip(root, root)
+            report["steps"].pop()
+            path.write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError, "原生窗口操作不完整"):
+                round_trip(root, root)
 
 
 class AndroidPackageTests(unittest.TestCase):

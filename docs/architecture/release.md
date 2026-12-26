@@ -11,6 +11,8 @@
 
 5. 另起只读任务用 Playwright 在正式网址启动验证。触屏操作触发碰撞，收集能量，断网重新加载，读取本机任务进度，再联网访问实验室并核对实验摘要。保留真实状态和截图到 `live-evidence`。发布成功与上线后验收分开报告。
 
+跨平台迁移使用独立的干净浏览器和 Linux 存档目录。发布前检查 [行囊文件往返](journey.md) 的原生图纸修改、浏览器回读和五个状态摘要。
+
 ## Android
 
 使用 JDK 21、Android SDK 36、Build Tools 36.0.0、NDK 29.0.14206865，并设置 `ANDROID_HOME`。编译器、Gradle 配置和程序入口分别见 `tools/build-android.sh`、`platforms/android/` 以及 `platforms/native/`。
@@ -21,6 +23,7 @@ tools/build-android.sh engine
 tools/build-android.sh debug
 tools/release-android.sh
 tools/test-android.sh platforms/android/app/build/outputs/apk/debug/app-x86_64-debug.apk target/proof/android
+API=26 tools/test-android.sh platforms/android/app/build/outputs/apk/debug/app-x86_64-debug.apk target/proof/android-26
 ```
 
 模拟器测试需要可用的 KVM 和 Android Emulator。Debug 包中单独注册 `EngineCheck` 仪器测试，先在该进程完成同源引擎的数值实验、基准和离屏读回。随后单独打开原生游戏。窗口报告处于稳定位置的控件中心，驱动通过 ADB 发送真实系统事件。从取火、收集到屏幕转向、切后台和回到原信件，都要求是同一个窗口进程。一旦进程异常、无响应、没有切换页面或没有生成对应截图便失败。
