@@ -92,7 +92,7 @@ async function start(): Promise<void> {
 }
 
 function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, graphics: Graphics, store: Store, pressure: (time: number) => boolean): void {
-  let alive = true, frames = 0, last = 0, callbacks = 0
+  let alive = true, frames = 0, last = 0
   const dead = (e: unknown) => {
     if (!alive) return
     alive = false
@@ -184,10 +184,12 @@ function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, grap
     last = now
     let submitted = false
     safely(() => {
+      // One local Wasm flag, not a GPU round trip. Detect a lost device
+      // before the next submission even when frames are seconds apart.
+      if (game.lost()) { lost(); return }
       if (pressure(now)) game.memory_warning()
       submitted = game.frame(dt)
       if (submitted) page.drawn(view)
-      if (++callbacks % 64 === 0 && game.lost()) lost()
     })
     if (!submitted) return
     const w = window as { infinity?: { frames: number; onPicture?: () => void } }

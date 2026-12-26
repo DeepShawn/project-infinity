@@ -9,6 +9,7 @@ pub mod chamber;
 pub mod courier;
 pub mod draft;
 pub mod explore;
+pub mod harbor;
 pub mod lab;
 pub mod sandbox;
 pub mod level;

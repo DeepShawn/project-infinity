@@ -54,6 +54,8 @@ mod simulator {
     use std::sync::{Once, atomic::{AtomicBool, Ordering}};
     static START: Once = Once::new();
     static FINISHED: AtomicBool = AtomicBool::new(false);
+    #[cfg(target_abi = "sim")]
+    static CAPTURING: AtomicBool = AtomicBool::new(false);
 
     pub fn ready() {
         START.call_once(|| {
@@ -71,7 +73,18 @@ mod simulator {
     }
 
     pub fn submitted(count: u64) {
-        if FINISHED.swap(false, Ordering::AcqRel) { log::info!("PROBE after selftest {count}") }
+        if FINISHED.swap(false, Ordering::AcqRel) {
+            log::info!("PROBE after selftest {count}");
+            // Only after every benchmark and a further presented frame.
+            // Let CoreSimulator collect the image of the still-running app.
+            #[cfg(target_abi = "sim")]
+            CAPTURING.store(true, Ordering::Release);
+        }
+    }
+
+    #[cfg(target_abi = "sim")]
+    pub fn capturing() -> bool {
+        CAPTURING.load(Ordering::Acquire)
     }
 }
 

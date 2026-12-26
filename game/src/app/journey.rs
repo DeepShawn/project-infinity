@@ -19,7 +19,7 @@ mod view;
 pub(super) use view::Passage;
 
 // These names are private to the engine. No untrusted file chooses a storage key.
-const FILES: [(&str, &[u8; 4]); 11] = [
+const FILES: [(&str, &[u8; 4]); 12] = [
     ("profile", b"PROF"),
     ("explore", b"EXPL"),
     ("annals", b"ANNA"),
@@ -31,10 +31,12 @@ const FILES: [(&str, &[u8; 4]); 11] = [
     (SLOTS[2], b"DRF3"),
     ("notebook", b"NOTE"),
     ("visit", b"RLY1"),
+    (crate::harbor::Folio::SLOT, b"CHRT"),
 ];
 const PASS: &[u8; 4] = b"PASS";
 const V1: u16 = 1;
 const WITH_VISIT: u16 = 2;
+const WITH_CHARTS: u16 = 3;
 const LIMIT: usize = 24 << 20;
 const INDEX: &str = "transfer_index";
 const BASE: &str = "transfer_base";
@@ -66,6 +68,7 @@ struct Summary {
     marks: usize,
     hours: f64,
     drafts: usize,
+    charts: usize,
     scripts: usize,
     courier: usize,
     world: Option<(u64, usize)>,
@@ -216,6 +219,9 @@ impl Pack {
             }
             s.chunks.push((tag(t), data));
         }
+        if s.raw(b"CHRT").is_some() {
+            s.put(PASS, &WITH_CHARTS);
+        }
         let mut pack = Self::inspect(s)?;
         pack.info.omitted = omitted;
         Some(pack)
@@ -231,7 +237,9 @@ impl Pack {
     fn inspect(mut s: Save) -> Option<Self> {
         if s.kind != Kind::Profile
             || s.get::<u16>(PASS).ok()??
-                != if s.raw(b"RLY1").is_some() {
+                != if s.raw(b"CHRT").is_some() {
+                    WITH_CHARTS
+                } else if s.raw(b"RLY1").is_some() {
                     WITH_VISIT
                 } else {
                     V1
@@ -291,6 +299,9 @@ impl Pack {
                     info.cities = eras.len()
                 }
             }
+        }
+        if let Some(d) = s.raw(b"CHRT") {
+            info.charts = crate::harbor::Folio::read(d)?.0.len();
         }
         if let Some(d) = s.raw(b"POST") {
             info.courier = Letter::unpack(d)?.step();

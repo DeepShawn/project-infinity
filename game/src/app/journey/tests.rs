@@ -93,7 +93,7 @@ fn only_portable_documents_and_progress_travel() {
         Some(p.clone())
     );
     for (key, tag) in &FILES[1..] {
-        if *key == "visit" {
+        if matches!(*key, "visit" | "charts") {
             assert!(trip.base.raw(tag).is_none());
             continue;
         }
@@ -106,7 +106,7 @@ fn only_portable_documents_and_progress_travel() {
         }
         assert_eq!(trip.base.raw(tag), h.load(key).as_deref());
     }
-    assert_eq!(trip.base.chunks.len(), FILES.len());
+    assert_eq!(trip.base.chunks.len() + 1, FILES.len());
     assert_eq!(trip.base.get::<u16>(PASS), Ok(Some(V1)));
     assert!(Pack::collect(&h, &p).unwrap().info.omitted);
 }
@@ -287,4 +287,45 @@ fn a_portable_interruption_only_brings_the_recipe() {
     downgrade.put(PASS, &WITH_VISIT);
     downgrade.chunks.retain(|(t, _)| *t != tag(b"RLY1"));
     assert!(Pack::read(&downgrade.encode()).is_none());
+}
+
+#[test]
+fn only_completed_charts_upgrade_the_pack_and_are_isolated() {
+    use crate::harbor::{Folio, MISSIONS};
+    let mut sender = Quiet::default();
+    let p = Profile::default();
+    let mut f = Folio::default();
+    for card in MISSIONS {
+        f.retain(card.objective().unwrap());
+    }
+    f.retain(MISSIONS[0].objective().unwrap());
+    assert_eq!(f.0.len(), 3);
+    sender.save(Folio::SLOT, Some(&f.store()));
+    let trip = Pack::collect(&sender, &p).unwrap();
+    assert_eq!(trip.info.charts, 3);
+    assert_eq!(trip.base.get::<u16>(PASS), Ok(Some(WITH_CHARTS)));
+    let mut other = Quiet::default();
+    let mut profile = Profile::default();
+    let mut altered = trip.base.clone();
+    altered.put(PASS, &WITH_VISIT);
+    assert!(Pack::inspect(altered).is_none());
+    let mut malformed = trip.base.clone();
+    malformed.put(b"CHRT", &false);
+    assert!(Pack::inspect(malformed).is_none());
+    assert!(switch(&mut other, &mut profile, Some(trip)));
+    let list = Folio::read(&other.load(Folio::SLOT).unwrap()).unwrap();
+    assert_eq!(list, f);
+    assert_eq!(
+        list.0[0].objective().unwrap().digest,
+        MISSIONS[0].objective().unwrap().digest
+    );
+    assert!(switch(&mut other, &mut profile, None));
+    assert!(other.load(Folio::SLOT).is_none());
+    assert_eq!(
+        Pack::collect(&other, &profile)
+            .unwrap()
+            .base
+            .get::<u16>(PASS),
+        Ok(Some(V1))
+    );
 }

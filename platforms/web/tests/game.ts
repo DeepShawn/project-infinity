@@ -1,4 +1,5 @@
 import { expect, type Page, type TestInfo } from '@playwright/test'
+import { writeFile } from 'node:fs/promises'
 
 type Hooks = { infinity?: { frames: number; voice: { state: string }; game: { picture(): Promise<Uint8Array>; screen(): string; peek(): string; stats(): string; spot(n: string): Float32Array | undefined; quality(q: number): void; hide(): void; show(): void } } }
 
@@ -45,6 +46,12 @@ export class Game {
     if (this.info.project.name === 'desktop') await this.page.mouse.click(...at)
     else await this.page.touchscreen.tap(...at)
   }
+  /** A new screen starts behind a fade. Wait on simulation time, including
+   * when a low FPS browser has capped the duration of each tick. */
+  async settle(seconds = 0.7) {
+    const start = (await this.stats()).time
+    await expect.poll(async () => (await this.stats()).time, {timeout:45_000}).toBeGreaterThan(start + seconds)
+  }
   async reaches(screen: string): Promise<void> { await expect.poll(() => this.screen(), { timeout: 30_000 }).toBe(screen) }
   /** Moves one finger, in steps, and leaves it down for a while. */
   async drag(from: [number, number], to: [number, number], hold = 0): Promise<void> {
@@ -65,26 +72,76 @@ export class Game {
     await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   }
   /** Shares of dark, middling and bright pixels: an empty or broken picture has only one kind. */
-  async shades(): Promise<[number, number, number]> {
+  async shades(surface?: Buffer): Promise<[number, number, number]> {
     // Without a Vulkan driver, headless Chromium leaves WebGPU canvases out of its screenshots.
     // There the engine reads back what it has drawn: this proves the picture, not its way to the
     // screen, which only a real device can prove.
-    if (this.webgpu) return this.page.evaluate(async () => {
+    if (this.webgpu && !surface) return this.page.evaluate(async () => {
       const d = await (window as Hooks).infinity!.game.picture()
       const n: [number, number, number] = [0, 0, 0]
       for (let k = 0; k < d.length; k += 4) { const l = d[k]! + d[k + 1]! + d[k + 2]!; n[l < 90 ? 0 : l < 420 ? 1 : 2]! += 4 / d.length }
       return n
     })
-    const png = (await this.page.screenshot()).toString('base64')
-    return this.page.evaluate(async (b) => {
+    const png = (surface ?? await this.page.screenshot()).toString('base64')
+    return this.page.evaluate(async ({b, full}) => {
       const i = await createImageBitmap(new Blob([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))]))
-      const c = new OffscreenCanvas(96, 96).getContext('2d')!
-      c.drawImage(i, 0, 0, 96, 96)
-      const d = c.getImageData(0, 0, 96, 96).data
+      // Sample original pixels: reducing thin strokes to 96 px can erase all highlights.
+      const w=full ? i.width : 96, h=full ? i.height : 96
+      const c = new OffscreenCanvas(w, h).getContext('2d')!
+      c.drawImage(i, 0, 0, w, h)
+      const d = c.getImageData(0, 0, w, h).data
       const n: [number, number, number] = [0, 0, 0]
       for (let k = 0; k < d.length; k += 4) { const l = d[k]! + d[k + 1]! + d[k + 2]!; n[l < 90 ? 0 : l < 420 ? 1 : 2]! += 4 / d.length }
       return n
-    }, png)
+    }, {b:png,full:!!surface})
+  }
+  /** Keep the browser capture and WebGPU texture readback separate. On a
+   * software adapter Chromium can omit the GPU surface from the former. */
+  async capture(name: string) {
+    const surface = await this.page.screenshot({path:this.info.outputPath(name + '.png')})
+    if (!this.webgpu) return
+    expect((await this.stats()).backend).toBe('BrowserWebGpu')
+    const image=await this.page.evaluate(async () => {
+      const view=document.querySelector<HTMLCanvasElement>('canvas#view')!
+      const {width,height}=view
+      const rgba=await (window as Hooks).infinity!.game.picture()
+      if (rgba.length!==width*height*4) throw new Error('WebGPU 读回尺寸与画布不符')
+      let mid=0,lit=0
+      for(let k=0;k<rgba.length;k+=4){
+        const l=rgba[k]!+rgba[k+1]!+rgba[k+2]!
+        if(l>=420)lit++
+        else if(l>=90)mid++
+      }
+      const copy=document.createElement('canvas')
+      copy.width=width
+      copy.height=height
+      copy.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(rgba),width,height),0,0)
+      return {mid,lit,data:copy.toDataURL().split(',')[1]!}
+    })
+    await writeFile(this.info.outputPath(name+'.webgpu.png'),Buffer.from(image.data,'base64'))
+    expect(image.mid).toBeGreaterThan(100)
+    expect(image.lit).toBeGreaterThan(30)
+    const [, mid, lit] = await this.shades(surface)
+    expect(mid).toBeGreaterThan(0.003)
+    expect(lit).toBeGreaterThan(0.0001)
+  }
+  async fits(fields: string[]) {
+    const v = this.page.viewportSize()!
+    const previous: { name: string, x: number,y: number,w: number,h: number }[] = []
+    for (const name of fields) {
+      const r = await this.spot(name)
+      expect(r.x, name).toBeGreaterThanOrEqual(-1)
+      expect(r.y, name).toBeGreaterThanOrEqual(-1)
+      expect(r.x+r.w, name).toBeLessThanOrEqual(v.width+1)
+      expect(r.y+r.h, name).toBeLessThanOrEqual(v.height+1)
+      expect(r.h, name).toBeGreaterThanOrEqual(32)
+      for (const b of previous) {
+        const dx = Math.min(r.x+r.w, b.x+b.w)-Math.max(r.x,b.x)
+        const dy = Math.min(r.y+r.h, b.y+b.h)-Math.max(r.y,b.y)
+        expect(Math.min(dx,dy),name+' / '+b.name).toBeLessThan(1)
+      }
+      previous.push({name,...r})
+    }
   }
   clean(): void { expect(this.errors).toEqual([]) }
 }

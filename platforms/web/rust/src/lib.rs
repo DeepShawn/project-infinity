@@ -141,7 +141,7 @@ impl Game {
             g.warnings, g.constrained(), cached.0, cached.1, r.presented,
             g.ms, self.app.time(), s.0, s.1)
     }
-    /// What the engine draws right now, as RGBA of `width × height` in [`Game::stats`], read back
+    /// What the engine draws right now, as RGBA at the full canvas width and height, read back
     /// from the graphics card. Shows what was computed even where the page's canvas cannot be seen.
     pub fn picture(&mut self) -> js_sys::Promise {
         let t = self.app.picture();

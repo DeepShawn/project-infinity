@@ -12,8 +12,10 @@ import tomllib
 from zipfile import ZipFile
 
 if __package__:
+    from .ios_check import confirm_ios
     from .window_check import confirm
 else:
+    from ios_check import confirm_ios
     from window_check import confirm
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -55,7 +57,7 @@ def web(folder, out):
         require((folder / "web" / name).is_file(), "缺少 " + name)
     require(any((folder / "web/assets").glob("*.wasm")), "缺少主程序")
     reports = sorted(folder.glob("browser-*/report.json"))
-    require(sum(p.parent.name.startswith("browser-chromium-") for p in reports) == 5, "缺少 Chromium 分片")
+    require(sum(p.parent.name.startswith("browser-chromium-") for p in reports) == 6, "缺少 Chromium 分片")
     require(sum(p.parent.name.startswith("browser-webkit-") for p in reports) == 1, "缺少 WebKit 报告")
     rows = ["| 浏览器任务 | 首次通过 | 重试后通过 | 跳过 | 失败 |", "|---|---:|---:|---:|---:|"]
     for p in reports:
@@ -137,6 +139,49 @@ def relay_trip(folder, out):
 ANDROID_TARGETS = {"arm64-v8a": (2, 183), "armeabi-v7a": (1, 40), "x86_64": (2, 62)}
 
 
+def ferry_trip(folder, out):
+    reports = list((folder / "travel").rglob("ferry-trip.json"))
+    require(len(reports) == 1, "缺少渡星原生航行记录")
+    root = reports[0].parent
+    data = json.loads(reports[0].read_text())
+    web, start, middle, plan, flight, back = (data[k] for k in ("web", "original", "middle", "forecast",
+                                                              "arrived", "reopened"))
+    target = web["hash"]
+    require(web["flying"] and web["mode"] == "author" and not web["success"] and web["course"] == 2
+            and web["time"] == 270 and web["line"] == 1 and web["gate"] == 120 and web["turn"] == 1
+            and re.fullmatch("[0-9a-f]{16}", target), "作者未完成四维试飞")
+    require(start["target"] == target and start["mode"] == "letter" and start["ratio"] > 1
+            and start["index"] == 3 and middle["index"] == 15 and middle["turn"] == 0
+            and not middle["flying"], "没有从不同的初始条件开始调节")
+    require(not plan["flying"] and not plan["success"] and plan["ratio"] == 0 and plan["hash"] == target,
+            "预报有偏差或提前通关")
+    require(flight["success"] and flight["flying"] and flight["paused"] and flight["passed"] == 0
+            and all(flight[k] == web[k] for k in ("tick", "time", "line", "gate", "turn", "w", "vw", "hash")),
+            "原生飞行没有按计划相会")
+    require(back["lines"] == 2 and back["active"] == 1 and back["twin"] == 0 and back["dim"] == 4
+            and back["bodies"] == 3 and back["lever"] == 0 and back["hash"] == target
+            and back["tick"] == web["tick"], "重新导入的沙盒缺少历史或状态不符")
+    files = (root / "ferry.infinity", root / "native" / "infinity-orbits.infinity")
+    sizes = data["sizes"]
+    require([f.stat().st_size for f in files] == [sizes["card"], sizes["world"]]
+            and 0 < sizes["card"] <= 128 < sizes["world"], "航图与完整世界的文件长度不符")
+    require([hashlib.sha256(f.read_bytes()).hexdigest() for f in files]
+            == [data["sha256"][k] for k in ("card", "world")], "航图或沙盒文件内容发生变化")
+    names = ["open", "axis", "plus", "launch", "rendezvous", "orbits", "laws", "export"]
+    require([s["name"] for s in data["steps"]] == names, "原生调节过程不完整")
+    for s in data["steps"]:
+        path = root / "native" / (s["name"] + ".png")
+        require(path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == s["sha256"],
+                "渡星截图不符 " + s["name"])
+    shutil.copyfile(reports[0], out / "ferry-trip.json")
+    for f in files:
+        shutil.copyfile(f, out / f.name)
+    return ["", "## 一张航图，两个宇宙", "",
+            f"网页试飞的[航图](ferry.infinity)为 {sizes['card']} 字节。Linux 原生窗口调节时刻与 W 方向并飞到终点。"
+            f"导回的[沙盒](infinity-orbits.infinity)为 {sizes['world']} 字节，保留两条历史，当前摘要为 `{target}`。"
+            "详见[航行记录](ferry-trip.json)。"]
+
+
 def android_packages(paths):
     """Check packaged machine code, including the AAB delivered to stores."""
     expected = {(mode, abi) for mode in ("debug", "release") for abi in (*ANDROID_TARGETS, "universal")}
@@ -176,6 +221,10 @@ def native(folder, out):
         report = reports[0]
         require(report.read_text().strip().endswith("全部通过。"), "自检未通过 " + target)
         require(any(proof.rglob("*.png")), "无读回画面 " + target)
+        if target == "ios":
+            check = confirm_ios(proof)
+            require(json.loads((proof / "window.json").read_text()) == check, "iOS 窗口记录不符")
+            shutil.copyfile(proof / "window.json", out / "ios-window.json")
         if target in ("android", "linux-x64"):
             ui = proof if target == "android" else proof / "touch"
             confirm(ui, target == "android")
@@ -222,6 +271,7 @@ def collect(kind, folder, out):
         summary += endurance(folder, out, v, sha)
         summary += round_trip(folder, out)
         summary += relay_trip(folder, out)
+        summary += ferry_trip(folder, out)
     (out / "TEST-REPORT.md").write_text("\n".join(summary) + "\n")
     for src in ["CHANGELOG.md", "docs/review/devices.md", "assets/fonts/OFL.txt"]:
         shutil.copyfile(ROOT / src, out / Path(src).name)

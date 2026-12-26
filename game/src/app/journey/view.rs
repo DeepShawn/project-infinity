@@ -72,7 +72,7 @@ impl Screen for Passage {
         let empty = Summary::default();
         let s = self.pack.as_ref().map_or(&empty, |p| &p.info);
         format!(
-            r#"{{"preview":{},"confirm":{},"exportable":{},"tick":{},"bodies":{},"hash":"{:016x}","rooms":{},"marks":{},"drafts":{},"scripts":{},"courier":{},"cities":{},"visit":{},"omitted":{}}}"#,
+            r#"{{"preview":{},"confirm":{},"exportable":{},"tick":{},"bodies":{},"hash":"{:016x}","rooms":{},"marks":{},"drafts":{},"scripts":{},"charts":{},"courier":{},"cities":{},"visit":{},"omitted":{}}}"#,
             self.incoming,
             self.confirm,
             self.pack.is_some(),
@@ -83,6 +83,7 @@ impl Screen for Passage {
             s.marks,
             s.drafts,
             s.scripts,
+            s.charts,
             s.courier,
             s.cities,
             s.visit.as_ref().map_or(0, |v| v.1),
@@ -240,6 +241,9 @@ impl Screen for Passage {
                     vec![]
                 };
                 let mut detail = detail;
+                if s.charts > 0 {
+                    detail.push(("渡星", format!("{} 张航图", s.charts)));
+                }
                 if let Some((name, tick)) = &s.visit {
                     detail.push(("续行", format!("{name} · 第 {tick} 拍")));
                 }

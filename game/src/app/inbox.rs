@@ -14,6 +14,9 @@ use inf_renderer::Align;
 
 fn open(save: &Save, tier: usize, file: bool) -> Option<Box<dyn Screen>> {
     match save.kind {
+        Kind2::World if save.raw(crate::harbor::KEY).is_some() => {
+            Some(Box::new(super::harbor::Harbor::letter(crate::harbor::Card::read(save)?)?))
+        }
         Kind2::World if file && save.raw(b"MANY").is_some() => {
             Sandbox::received(save, tier).map(|s| Box::new(s) as Box<dyn Screen>)
         }
@@ -44,10 +47,15 @@ pub(super) fn letter(code: &str, tier: usize) -> Option<Box<dyn Screen>> {
     let body = text.split_once("#w=").map_or(text, |x| x.1).split('&').next()?;
     open(&Save::from_code(body, &[]).ok()?, tier, false)
 }
+fn flight_card(bytes: &[u8]) -> Option<crate::harbor::Card> {
+    if bytes.len()>128 || !bytes.starts_with("∞W".as_bytes()) {return None}
+    crate::harbor::Card::read(&Save::bounded(bytes,&[],128).ok()?)
+}
 pub(super) fn is_preview(bytes: &[u8]) -> bool {
-    bytes.starts_with("∞P".as_bytes()) || bytes.starts_with("∞R".as_bytes())
+    bytes.starts_with("∞P".as_bytes()) || bytes.starts_with("∞R".as_bytes()) || flight_card(bytes).is_some()
 }
 pub(super) fn preview(bytes: &[u8]) -> Option<Box<dyn Screen>> {
+    if let Some(c)=flight_card(bytes) { return Some(Box::new(super::harbor::Harbor::letter(c)?)) }
     if bytes.starts_with("∞P".as_bytes()) {
         return super::journey::Passage::incoming(bytes).map(|s| Box::new(s) as Box<dyn Screen>)
     }

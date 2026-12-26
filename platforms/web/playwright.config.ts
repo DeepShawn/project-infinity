@@ -18,7 +18,19 @@ const chromium = {
     args: ['--headless=new', '--no-sandbox', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist'],
   },
 }
-const webgpu = { ...chromium, launchOptions: { ...chromium.launchOptions, args: [...chromium.launchOptions.args, '--use-angle=swiftshader', '--disable-vulkan-surface', '--use-webgpu-adapter=swiftshader'] } }
+// Bound both software backends to the browser's own driver, independent
+// of a host's native Vk installation. Capturing the compositor itself needs
+// an actual Chromium window. CI provides it with Xvfb.
+const gpuEnv: Record<string, string> = { ...chromium.launchOptions.env }
+delete gpuEnv.VK_DRIVER_FILES
+delete gpuEnv.VK_ICD_FILENAMES
+const webgpu = { ...chromium, headless: false, launchOptions: {
+  ...chromium.launchOptions, env: gpuEnv, headless: false, args: [
+    ...chromium.launchOptions.args.filter(v => v !== '--headless=new'),
+    '--enable-unsafe-swiftshader', '--use-vulkan=swiftshader', '--use-angle=swiftshader',
+    '--use-webgpu-adapter=swiftshader', '--disable-vulkan-surface',
+  ],
+} }
 const phone = { ...devices['Pixel 7'], deviceScaleFactor: 1 }
 const apple = { ...devices['iPhone 14'], deviceScaleFactor: 1 }
 

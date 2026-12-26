@@ -37,6 +37,10 @@
 
 版本 2 恰比版本 1 多一个必需的 `RLY1` 块，保存独立的[房间接力文件](relay.md)。没有这个块的行囊继续按版本 1 写出。预览时限制体积、核对来源与操作，拒绝直接存放角色姿势、已通关声明和创作图纸。进入副本后再点「继续上次的房间」，才会实际重演。玩家在重演时可以退出，已保留的记录不受影响。终点不符时不允许接手。成功接手进入暂停的原关卡，仅副本中的续行位置被清空。
 
+## 行囊版本 3
+
+0.5.0 起，含有[航图册](harbor.md)的行囊使用版本 3，必须含有 `CHRT`，可以同时携带 `RLY1`。只有在「出题」中实际完成的试飞才会收入航图册。每张航图含任务、种子和一组操作。导入时限制条数、体积和刻度值，拒绝重复、非规范和未知版本记录。试解时重新积分，没有随档通关。没有 `CHRT` 的旅程仍按版本 1 或 2 写出。
+
 ## 复测
 
 用 `cargo test --locked -p inf-game app::journey` 测试损坏、过新、错代、覆盖、重启、改动后再次导出和设备设置隔离。在 Linux 安装 Xvfb、xdotool、ImageMagick 及项目桌面依赖，编译静态网页和原生窗口，在仓库根目录执行以下命令。
@@ -45,7 +49,7 @@
 cargo build --locked -p inf-native
 export INFINITY_DESKTOP="$PWD/target/debug/infinity"
 cd platforms/web
-npx playwright test --project=phone-webgl --workers=1 --retries=0 --grep @travel tests/journey.spec.ts tests/relay.spec.ts
+npx playwright test --project=phone-webgl --workers=1 --retries=0 --grep @travel tests/journey.spec.ts tests/relay.spec.ts tests/ferry-trip.spec.ts
 ```
 
 浏览器用触摸控制暂停三体世界并下载文件。独立 Linux 进程用系统参数打开文件，通过 X11 点击进入、查看沙盒、打开图纸并切换回声，再导出一份新文件。浏览器重新选择新文件，读回回声图纸和三体世界。程序只向测试驱动提供已经绘制的触控位置和数字摘要。测试驱动不改游戏状态或写入存档目录。

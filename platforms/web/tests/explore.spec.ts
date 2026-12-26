@@ -116,6 +116,7 @@ test('图形设备被收走后自动恢复，反复丢失则改用 WebGL 2 @gpu'
   const g = await new Game(page, info).open()
   await expect.poll(async () => (await g.stats().catch(() => null))?.backend, { timeout: 60_000 }).toBe('Gl')
   await expect.poll(() => g.frames().catch(() => 0)).toBeGreaterThan(10)
+  expect(await page.evaluate(() => Number(sessionStorage.getItem('losses')))).toBe(2)
   expect(await g.screen()).toBe('home')
 })
 

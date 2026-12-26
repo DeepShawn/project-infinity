@@ -5,13 +5,15 @@
 ## Web
 
 1. 根目录用 `tools/build-web.sh` 编译同源游戏和音频工作线程。在 `platforms/web` 运行 `npm ci` 和 `npm run build`。Vite 生成相对资源路径、离线清单、字体与两个页面。校验脚本检查静态引用和体积预算。
-2. Playwright 使用 `/project-infinity/` 子路径运行 Chromium 的五个分片及 WebKit，每台虚拟机运行一个浏览器工作进程以避免软件渲染互相争用。各 JSON 与 JUnit 报告随对应任务保存。脚本按报告分别列出首过、重试后通过、跳过与失败。
+2. Playwright 使用 `/project-infinity/` 子路径运行 Chromium 的五个普通分片、单独一份全程触控任务及 WebKit，每台虚拟机运行一个浏览器工作进程以避免软件渲染互相争用。各 JSON 与 JUnit 报告随对应任务保存。WebGPU 测试在 Xvfb 提供的完整 Chromium 窗口运行，ANGLE 和 Dawn 使用浏览器自带的 SwiftShader。渡星逐张检查合成窗口与 GPU 纹理读回，文件名分别为 `*.png` 和 `*.webgpu.png`。缩小后的像素会吞掉细笔画，检查点使用原始分辨率。脚本按报告分别列出首过、重试后通过、跳过与失败。
 3. 默认分支还会检查 Pages 是否启用且源为 GitHub Actions。条件满足时部署实际通过测试的工件。未启用时会标注跳过，不能用整个工作流的绿色状态判断是否上线。
 4. 发布后运行 `node tools/verify-pages.mjs dist https://站点/项目路径/` 核对实际响应。Service Worker 使用部署范围及内容版本标记缓存，同源多个仓库互不清理。重要内容不要只放在浏览器缓存里。
 
-5. 另起只读任务用 Playwright 在正式网址启动验证。触屏操作触发碰撞，收集能量，断网重新加载，读取本机任务进度，再联网访问实验室并核对实验摘要。保留真实状态和截图到 `live-evidence`。发布成功与上线后验收分开报告。
+5. 另起只读任务用 Playwright 在正式网址启动验证。触屏操作触发碰撞，收集能量，断网重新加载，读取本机任务进度，保持断网重启，调节并发射冰星，检查会合后的时间线和摘要，再联网访问实验室并核对实验摘要。保留真实状态和截图到 `live-evidence`。发布成功与上线后验收分开报告。
 
 跨平台迁移使用独立的干净浏览器和 Linux 存档目录。发布前检查 [行囊文件往返](journey.md) 的原生图纸修改、浏览器回读和五个状态摘要。[房间接力](relay.md) 在同一个工作流内独立走一遍文件往返。对照 `relay-trip.json` 中两次终点的拍数、房间位置和物理摘要，确认原生窗口中实际多走了一段路、旧路线保持不变、网页能重演新路线。
+
+[渡星](harbor.md) 的第三次往返使用 `ferry-trip.json`。网页试飞一张航图，原生窗口从不同刻度开始亲自解题，导回两条历史的沙盒。报告核对位置、速度、过门与终点时刻、世界摘要、八张窗口截图以及两个文件的长度与 SHA-256。报告附 `ferry.infinity` 和 `infinity-orbits.infinity`，供手工交叉检查。
 
 ## Android
 
@@ -33,6 +35,8 @@ API=26 tools/test-android.sh platforms/android/app/build/outputs/apk/debug/app-x
 如需发行签名，在可控的 GitHub Secrets 中设置二进制密钥库的 Base64 文本 `INFINITY_KEYSTORE_BASE64`、`INFINITY_KEYSTORE_PASSWORD`、`INFINITY_KEY_ALIAS`、`INFINITY_KEY_PASSWORD`。脚本只在临时目录解码，退出时清理。签名成功路径对 APK 运行 apksigner，对 AAB 运行 jarsigner 验证。
 
 ## iOS 与 iPadOS
+
+模拟器自检完成并实际再提交一帧之后，测试中的模拟器才把刷新率限制为每秒两帧，减少收集窗口证据时的资源竞争。该限制不影响自检测量、正常游戏或实体机。截屏命令超时会写入 `stages.txt`。若首次截屏不完整，保留原文件并向仍在运行的系统再请求一次。验收要求实际生成本次截图、完整 PNG 校验和像素行、活动进程、首页控件、自检报告及后续帧。发布前再次检查 `ios-window.json` 的摘要。
 
 使用有对应平台 SDK 的 Apple Silicon Mac、Xcode 和 XcodeGen。平台壳将同源静态库链接到应用，使用 Metal。首次先生成工程，再构建模拟器或设备归档。
 

@@ -14,7 +14,8 @@ import time
 ANDROID = "io.github.deepshawn.infinity.debug"
 GAME = ANDROID + "/io.github.deepshawn.infinity.Game"
 ERROR = re.compile(r"ANR in " + re.escape(ANDROID) + r"\b|FATAL EXCEPTION|Fatal signal|程序中断|图形错误")
-HIT = re.compile(r"PROBE hit ([\w-]+) ([\w-]+) (\d+) (\d+) (\d+) (\d+)")
+HIT = re.compile(r"PROBE hit ([\w-]+) ([\w:-]+) (\d+) (\d+) (\d+) (\d+)")
+PROBE_PID = re.compile(r"RustStdoutStderr\(\s*(\d+)\):[^\n]*?\bPROBE (?:hit|shown|hidden)\b")
 
 
 @dataclass(frozen=True)
@@ -41,8 +42,32 @@ class Target:
 def healthy(log, before, now):
     if issue := ERROR.search(log):
         raise RuntimeError(f"Unhealthy process: {issue[0]}")
-    if not before.isdecimal() or now != before:
+    if not re.fullmatch("[1-9][0-9]*", before) or now != before:
         raise RuntimeError(f"Window process changed: {before!r} to {now!r}")
+    other = set(PROBE_PID.findall(log)) - {before}
+    if other:
+        raise RuntimeError(f"Android interaction came from a different process: {other}")
+
+
+def android_pid(shell):
+    """Require the exact main process. On older images pidof can exit 255
+    while the original activity is still in the foreground. Take an
+    independent process-table reading then, never reuse a cached PID."""
+    try:
+        value = shell("pidof", ANDROID).decode().strip()
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode != 255:
+            raise
+        listing = shell("ps", "-A", "-o", "PID,ARGS").decode(errors="replace")
+        matches = [row[0] for line in listing.splitlines()
+                   if len(row := line.split()) >= 2 and row[1] == ANDROID]
+        value = " ".join(matches)
+        method = "ps"
+    else:
+        method = "pidof"
+    if not re.fullmatch("[1-9][0-9]*", value):
+        raise RuntimeError(f"No unique Android process via {method}: {value!r}")
+    return value, method
 
 
 def confirm(folder, android, *, api26=False):
@@ -51,6 +76,10 @@ def confirm(folder, android, *, api26=False):
     steps = data["steps"]
     log = (folder / ("logcat.txt" if android else "log.txt")).read_text(errors="replace")
     healthy(log, data["pid"], data["pid"])
+    for probe in data.get("probes", []):
+        if probe["method"] not in ("ps", "pidof"):
+            raise RuntimeError("Unknown process check")
+        healthy(log, data["pid"], probe["pid"])
     sequence = [("title", "home", "letter"), ("letter", "letter", "send-star"),
                 ("impact", "sandbox", "collect"), ("filters", "letter", "add-layer")]
     if android:
@@ -95,6 +124,7 @@ class Window:
     def __init__(self, out, adb=None, app=None):
         self.out, self.adb, self.app = out, adb, app
         self.log = out / ("logcat.txt" if adb else "log.txt")
+        self.probes = []
         self.pid = self.process()
         self.index = 0
         self.xid = None
@@ -103,7 +133,11 @@ class Window:
 
     def process(self):
         if self.adb:
-            return self.shell("pidof", ANDROID).decode().strip()
+            pid, method = android_pid(self.shell)
+            if not self.probes or self.probes[-1]["method"] != method or self.probes[-1]["pid"] != pid:
+                print(f"Process via {method}: {pid}", flush=True)
+                self.probes.append(dict(method=method, pid=pid))
+            return pid
         if self.app.poll() is not None:
             raise RuntimeError("Window closed before the end of the test")
         return str(self.app.pid)
@@ -118,12 +152,25 @@ class Window:
 
     def wait(self, what, match, limit=120):
         end = time.monotonic() + limit
+        probe = 0.0
         while time.monotonic() < end:
-            lines = self.check().splitlines(keepends=True)
+            # Logcat is streaming continuously. Validate its events on each
+            # poll. Starting Android shell processes several times per
+            # second can overwhelm older emulator images. Read the live PID
+            # on entry, every five seconds and again at every interaction.
+            if not self.adb or time.monotonic() >= probe:
+                text = self.check()
+                probe = time.monotonic() + 5
+            else:
+                text = self.log.read_text(errors="replace") if self.log.exists() else ""
+                healthy(text, self.pid, self.pid)
+            lines = text.splitlines(keepends=True)
             while self.index < len(lines) and lines[self.index].endswith("\n"):
                 line = lines[self.index]
                 self.index += 1
                 if result := match(line):
+                    if self.adb:
+                        self.check()
                     print(what, line.strip(), flush=True)
                     return result
             time.sleep(0.35)
@@ -186,6 +233,8 @@ class Window:
             self.hit("portrait", "letter", "add-layer", False)
         self.check()
         report = dict(pid=self.pid, driver="adb" if self.adb else "X11", steps=self.steps)
+        if self.adb:
+            report["probes"] = self.probes
         (self.out / "window.json").write_text(json.dumps(report, indent=2) + "\n")
 
 

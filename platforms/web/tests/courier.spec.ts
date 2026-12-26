@@ -22,7 +22,7 @@ test('落星信差的图章、触控和安全区 @layout @gpu', async ({ page },
 
 test.describe('落星信差', () => {
   test.use({ viewport: { width: 320, height: 568 } })
-  test('接取碰撞、改变一座城、切换历史、在 W+ 送达原图，全程触控', async ({ page, browserName }, info) => {
+  test('接取碰撞、改变一座城、切换历史、在 W+ 送达原图，全程触控 @expedition', async ({ page, browserName }, info) => {
     test.skip(browserName !== 'chromium', '使用 Chromium 的触摸事件协议移动和长按')
     test.slow()
     const g = await new Game(page, info).open()
@@ -93,19 +93,41 @@ test.describe('落星信差', () => {
     await expect.poll(async () => Math.abs(Number((await g.peek()).hidden))).toBeLessThan(0.01)
     // Drive the same on-screen stick as a player. No simulation or UI state is set.
     const touch = await page.context().newCDPSession(page)
-    const move = async (dx: number, dy: number, arrived: () => Promise<boolean>) => {
+    const move = async (dx: number, dy: number, arrived: (s: Awaited<ReturnType<Game['peek']>>) => boolean) => {
+      const initial = await g.peek()
+      const trace = [initial]
+      let last = Number(initial.tick)
       const point = (x: number, y: number) => [{ x, y, id: 2 }]
       await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(53, 385) })
       await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(53 + dx, 385 + dy) })
       try {
-        await expect.poll(arrived, { intervals: [40, 60, 80], timeout: 35_000 }).toBe(true)
+        // A slow software renderer may take many seconds to display even a
+        // few ticks. Bound the path by actual simulation time and explicitly
+        // reject a stalled clock, a blocked movement or overshooting the goal.
+        while (true) {
+          let seen=initial
+          await expect.poll(async () => {
+            seen=await g.peek()
+            return arrived(seen) || Number(seen.tick)-last>=18
+          }, { intervals: [40, 60, 80], timeout: 12_000, message:'摇杆移动期间房间时钟停滞' }).toBe(true)
+          trace.push(seen)
+          expect(Number(seen.tick)-Number(initial.tick),'所用模拟拍数').toBeLessThan(245)
+          if(arrived(seen)) break
+          const axis=dx?'w':'z'
+          expect(Math.abs(Number(seen[axis])-Number(trace.at(-2)![axis])),'角色前进距离').toBeGreaterThan(0.01)
+          last=Number(seen.tick)
+        }
       } finally {
         await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+        await info.attach(dx?'W 方向':'前进方向',{body:JSON.stringify(trace),contentType:'application/json'})
       }
     }
-    await move(17, 0, async () => Number((await g.peek()).w) > 2.43)
+    await move(17, 0, s => Number(s.w) > 2.52)
+    const released=await g.frames()
+    await expect.poll(()=>g.frames()).toBeGreaterThan(released+1)
+    expect(Math.abs(Number((await g.peek()).w)-2.8)).toBeLessThan(0.48)
     await page.screenshot({ path: info.outputPath('across.png') })
-    await move(0, -43, async () => Boolean((await g.peek()).done))
+    await move(0, -43, s => Boolean(s.done))
     await g.tap('next')
     await g.reaches('letter')
     expect(await g.peek()).toMatchObject({ stage: 3, sealed: true })

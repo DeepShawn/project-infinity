@@ -8,10 +8,54 @@ import unittest
 from zipfile import ZipFile
 
 from tools.apple_profile import BUNDLE, options
-from tools.evidence import android_packages, endurance, hashes, relay_trip, round_trip, version, web
+from tools.evidence import android_packages, endurance, ferry_trip, hashes, relay_trip, round_trip, version, web
 
 
 class TravelReportTests(unittest.TestCase):
+    def test_ferry_needs_a_new_flight_with_the_same_world_and_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            folder = root / "travel"
+            native = folder / "native"
+            native.mkdir(parents=True)
+            path = folder / "ferry-trip.json"
+            card, world = b"card", b"world" * 40
+            (folder / "ferry.infinity").write_bytes(card)
+            (native / "infinity-orbits.infinity").write_bytes(world)
+            steps = []
+            for name in ("open", "axis", "plus", "launch", "rendezvous", "orbits", "laws", "export"):
+                (native / (name + ".png")).write_bytes(name.encode())
+                steps.append(dict(name=name, sha256=hashlib.sha256(name.encode()).hexdigest()))
+            target = "abcde01234567890"
+            source = dict(mode="author", tick=273, time=270, flying=True, success=False, course=2,
+                          w=1.25, vw=3, line=1, gate=120, turn=1, hash=target)
+            report = dict(web=source, original=dict(target=target, mode="letter", ratio=2, index=3),
+                          middle=dict(index=15, turn=0, flying=False),
+                          forecast=dict(hash=target, ratio=0, success=False, flying=False),
+                          arrived=dict(source, mode="letter", success=True, paused=True, passed=0),
+                          reopened=dict(hash=target, tick=273, lines=2, active=1, twin=0, bodies=3, dim=4, lever=0),
+                          steps=steps, sizes=dict(card=len(card), world=len(world)),
+                          sha256=dict(card=hashlib.sha256(card).hexdigest(), world=hashlib.sha256(world).hexdigest()))
+            path.write_text(json.dumps(report))
+            self.assertIn(target, ferry_trip(root, root)[-1])
+            for key, field, value, why in [
+                ("web", "flying", False, "四维试飞"),
+                ("original", "target", "0000000000000000", "初始条件"),
+                ("forecast", "success", True, "预报"),
+                ("arrived", "vw", -3, "原生飞行"),
+                ("arrived", "passed", 1, "原生飞行"),
+                ("reopened", "lines", 1, "历史"),
+                ("sizes", "card", 3, "文件长度"),
+                ("sha256", "card", "a" * 64, "文件内容"),
+            ]:
+                path.write_text(json.dumps({**report, key: {**report[key], field: value}}))
+                with self.subTest(key=key, field=field), self.assertRaisesRegex(ValueError, why):
+                    ferry_trip(root, root)
+            path.write_text(json.dumps(report))
+            (native / "launch.png").write_bytes(b"other")
+            with self.assertRaisesRegex(ValueError, "渡星截图"):
+                ferry_trip(root, root)
+
     def test_relay_requires_real_displacement_and_unchanged_evidence(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -220,7 +264,7 @@ class EvidenceTests(unittest.TestCase):
                 f = root / "web" / name
                 f.parent.mkdir(parents=True, exist_ok=True)
                 f.touch()
-            for i, browser in enumerate(["chromium"] * 5 + ["webkit"]):
+            for i, browser in enumerate(["chromium"] * 6 + ["webkit"]):
                 with self.assertRaises(ValueError):
                     web(root, out)
                 folder = root / f"browser-{browser}-{i}"
@@ -228,7 +272,7 @@ class EvidenceTests(unittest.TestCase):
                 stats = dict(unexpected=0, expected=1, skipped=2, flaky=0)
                 (folder / "report.json").write_text(json.dumps({"stats": stats}))
                 (folder / "report.xml").touch()
-            self.assertIn("browser-webkit-5", "".join(web(root, out)))
+            self.assertIn("browser-webkit-6", "".join(web(root, out)))
             stats["unexpected"] = 1
             (folder / "report.json").write_text(json.dumps({"stats": stats}))
             with self.assertRaises(ValueError):

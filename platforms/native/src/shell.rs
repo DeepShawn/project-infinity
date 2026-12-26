@@ -250,7 +250,10 @@ impl ApplicationHandler for Shell {
         if self.awake {
             // Sleep the event loop, not the renderer thread. Actual input
             // still wakes it between pictures, even on a hot phone.
-            if let (Some(last), Some(fps)) = (self.last, self.power.fps()) {
+            let fps = self.power.fps();
+            #[cfg(all(target_os = "ios", target_abi = "sim"))]
+            let fps = if crate::simulator::capturing() { Some(2) } else { fps };
+            if let (Some(last), Some(fps)) = (self.last, fps) {
                 let next = last + Duration::from_secs_f64(1.0 / fps as f64);
                 if next > Instant::now() {
                     el.set_control_flow(ControlFlow::WaitUntil(next));

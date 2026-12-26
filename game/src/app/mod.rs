@@ -10,6 +10,7 @@ pub mod beast;
 pub mod ride;
 pub mod explore;
 mod governor;
+mod harbor;
 pub mod home;
 mod inbox;
 mod letter;

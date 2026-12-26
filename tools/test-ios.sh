@@ -13,7 +13,8 @@ import subprocess, sys
 try:
     result = subprocess.run(["xcrun", "simctl", *sys.argv[2:]], timeout=int(sys.argv[1]))
 except subprocess.TimeoutExpired:
-    sys.exit("simctl " + sys.argv[2] + " timed out after " + sys.argv[1] + " s")
+    print("simctl " + sys.argv[2] + " timed out after " + sys.argv[1] + " s", file=sys.stderr)
+    sys.exit(124)
 sys.exit(result.returncode)
 ' "$@"
 }
@@ -37,6 +38,11 @@ cleanup() {
 trap cleanup EXIT
 sim 300 bootstatus "$phone" -b >"$out/boot.txt"
 sim 90 install "$phone" "$app"
+# Resolve the fresh installation's container before the app competes with
+# CoreSimulator for the machine. Never copy artifacts from a previous test.
+folder=$(sim 45 get_app_container "$phone" "$id" data)
+test -d "$folder"
+test ! -e "$out/title.png" && test ! -e "$out/selftest" || exit 1
 # The log of the app comes through its console.
 printf '%s simctl launch\n' "$(date -u +%FT%TZ)" | tee -a "$out/stages.txt"
 xcrun simctl launch --console-pty --terminate-running-process "$phone" "$id" --selftest >"$out/console.txt" 2>&1 &
@@ -47,16 +53,24 @@ for _ in $(seq 240); do
     sleep 2
 done
 sleep 3
-sim 45 io "$phone" screenshot "$out/title.png"
-folder=$(sim 45 get_app_container "$phone" "$id" data)
 if [[ -d "$folder/Library/Application Support/Infinity/selftest" ]]; then
     cp -r "$folder/Library/Application Support/Infinity/selftest" "$out/"
 fi
-sim 45 spawn "$phone" launchctl list >"$out/processes.txt"
-grep -F "$id" "$out/processes.txt" || { echo "the game is gone"; tail -40 "$out/console.txt"; exit 1; }
+# On a busy host either simctl client can time out after emitting its
+# result. Keep that fact in the report. A partial result still fails below.
+record_timeout() {
+    if [[ "$1" != 124 ]]; then return "$1"; fi
+    printf '%s %s timed out, validating actual output\n' "$(date -u +%FT%TZ)" "$2" | tee -a "$out/stages.txt" >&2
+}
+sim 45 io "$phone" screenshot "$out/title.png" || record_timeout "$?" screenshot
+if ! python3 -c 'from pathlib import Path; from tools.ios_check import screen; import sys; screen(Path(sys.argv[1]).read_bytes())' "$out/title.png"; then
+    # Some hosts exit the client before the PNG has been written. Keep the
+    # first bytes for diagnosis and make a new request while the app is live.
+    if [[ -e "$out/title.png" ]]; then mv "$out/title.png" "$out/partial.png"; fi
+    kill -0 "$game"
+    sim 45 io "$phone" screenshot "$out/title.png" || record_timeout "$?" screenshot-retry
+fi
+sim 45 spawn "$phone" launchctl list >"$out/processes.txt" || record_timeout "$?" launchctl
 cut -c1-260 "$out/console.txt" | tail -60
 kill -0 "$game"
-test -s "$out/selftest/report.md"
-grep -q "PROBE hit home letter" "$out/console.txt"
-grep -q "SELFTEST PASSED" "$out/console.txt"
-grep -q "PROBE after selftest" "$out/console.txt"
+python3 tools/ios_check.py "$out" | tee "$out/window.json"

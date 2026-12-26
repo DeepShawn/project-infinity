@@ -7,6 +7,7 @@ pub(super) struct Survey {
     last: Option<Layout>,
     since: Option<f64>,
     travel: bool,
+    ferry: bool,
 }
 
 #[derive(PartialEq)]
@@ -15,6 +16,7 @@ struct Layout {
     size: (u32, u32),
     control: &'static str,
     at: [u32; 2],
+    flight: Option<String>,
 }
 
 impl Survey {
@@ -22,6 +24,7 @@ impl Survey {
         (plan.stop.is_some() || std::env::var_os("INFINITY_SURVEY").is_some() || std::env::var_os("INFINITY_SELFTEST").is_some() || std::env::args().any(|v| v == "--selftest"))
             .then(|| Self {
                 travel: plan.stop.is_some() && std::env::var_os("INFINITY_TRAVEL_TEST").is_some(),
+                ferry: plan.stop.is_some() && std::env::var_os("INFINITY_FERRY_TEST").is_some(),
                 ..Self::default()
             })
     }
@@ -34,6 +37,12 @@ impl Survey {
         crate::simulator::submitted(app.r.presented);
         let view = app.screen();
         let control = match view {
+            "harbor" if self.ferry && app.spot("ferry-next").is_some() => "ferry-world",
+            "harbor" if self.ferry && app.spot("ferry-retry").is_some() => "ferry-retry",
+            "harbor" if self.ferry => "ferry-launch",
+            "sandbox" if self.ferry && app.spot("export").is_some() => "export",
+            "sandbox" if self.ferry && app.spot("tab:2").is_some() => "tab:2",
+            "sandbox" if self.ferry => "menu",
             "home" if self.travel && app.spot("journey").is_some() => "journey",
             "home" if self.travel => "table",
             "journey" if self.travel && app.spot("carry").is_some() => "carry",
@@ -53,7 +62,10 @@ impl Survey {
         };
         let Some(rect) = app.spot(control) else { return };
         let Some(at) = center(rect, size, scale) else { return };
-        let next = Layout { view, size, control, at };
+        // The ferry observation contains only the numeric dial, time,
+        // navigation and validation fields. It runs in timed checks only.
+        let flight=(self.ferry && view=="harbor").then(||app.peek());
+        let next = Layout { view, size, control, at, flight };
         if self.last.as_ref() != Some(&next) {
             self.last = Some(next);
             self.since = Some(app.time());
@@ -63,6 +75,16 @@ impl Survey {
             self.since = None;
             // Explicit timed travel checks report the numeric preview and
             // another touch target. Never print player text or file contents.
+            if self.ferry && view=="harbor" {
+                if let Some(value) = next.flight.as_ref() {
+                    log::info!("PROBE ferry {value}");
+                }
+                for extra in ["ferry-rule","ferry-axis:2","ferry-inc"] {
+                    if let Some(pt) = app.spot(extra).and_then(|r| center(r, size, scale)) {
+                        log::info!("PROBE hit {view} {extra} {} {} {} {}", pt[0],pt[1],size.0,size.1);
+                    }
+                }
+            }
             if self.travel {
                 if view == "journey" {
                     log::info!("PROBE journey {}", app.peek());

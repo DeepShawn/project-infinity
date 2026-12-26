@@ -22,8 +22,8 @@ test('每一段着色器都通过浏览器自己的 WebGPU 编译器 @gpu', asyn
   const bad = await page.evaluate(async (modules) => {
     type Info = { messages: { type: string; lineNum: number; linePos: number; message: string }[] }
     type Device = { createShaderModule(d: { code: string }): { getCompilationInfo(): Promise<Info> }; destroy(): void }
-    const gpu = (navigator as unknown as { gpu?: { requestAdapter(): Promise<{ requestDevice(): Promise<Device> } | null> } }).gpu
-    const adapter = await gpu?.requestAdapter()
+    const gpu = (navigator as unknown as { gpu?: { requestAdapter(options?: {forceFallbackAdapter?:boolean}): Promise<{ requestDevice(): Promise<Device> } | null> } }).gpu
+    const adapter = await gpu?.requestAdapter() ?? await gpu?.requestAdapter({forceFallbackAdapter:true})
     if (!adapter) return ['没有 WebGPU']
     const device = await adapter.requestDevice()
     const out: string[] = []

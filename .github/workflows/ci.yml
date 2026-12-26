@@ -74,12 +74,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { browser: chromium, part: 1/5 }
-          - { browser: chromium, part: 2/5 }
-          - { browser: chromium, part: 3/5 }
-          - { browser: chromium, part: 4/5 }
-          - { browser: chromium, part: 5/5 }
-          - { browser: webkit, part: 1/1 }
+          - { browser: chromium, part: 1/5, filter: '--grep-invert @expedition' }
+          - { browser: chromium, part: 2/5, filter: '--grep-invert @expedition' }
+          - { browser: chromium, part: 3/5, filter: '--grep-invert @expedition' }
+          - { browser: chromium, part: 4/5, filter: '--grep-invert @expedition' }
+          - { browser: chromium, part: 5/5, filter: '--grep-invert @expedition' }
+          # Keep the long, continuous courier route separate from other WebGL flights.
+          - { browser: chromium, part: 1/1, filter: '--grep @expedition' }
+          - { browser: webkit, part: 1/1, filter: '' }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
@@ -90,10 +92,13 @@ jobs:
         working-directory: platforms/web
       - run: npx playwright install --with-deps ${{ matrix.browser }}
         working-directory: platforms/web
-      # A Vulkan driver in software, so that headless Chromium has a WebGPU canvas at all.
+      # WebGPU uses the full browser in an X display for actual composited pixels.
       - if: matrix.browser == 'chromium'
-        run: sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
-      - run: npx playwright test --workers=1 --trace off --shard ${{ matrix.part }} --reporter=list,json,junit
+        run: sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers xvfb xauth
+      - run: |
+          runner=()
+          if [ "$BROWSER" = "chromium" ]; then runner=(xvfb-run -a -s "-screen 0 1280x1100x24"); fi
+          "${runner[@]}" npx playwright test --workers=1 --trace off --shard ${{ matrix.part }} ${{ matrix.filter }} --reporter=list,json,junit
         working-directory: platforms/web
         env:
           BROWSER: "${{ matrix.browser }}"
@@ -152,7 +157,7 @@ jobs:
         env:
           INFINITY_DESKTOP: ${{ github.workspace }}/target/debug/infinity
         working-directory: platforms/web
-        run: npx playwright test --project=phone-webgl --workers=1 --retries=0 --grep @travel tests/journey.spec.ts tests/relay.spec.ts
+        run: npx playwright test --project=phone-webgl --workers=1 --retries=0 --grep @travel tests/journey.spec.ts tests/relay.spec.ts tests/ferry-trip.spec.ts
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: web-travel, path: platforms/web/test-results, if-no-files-found: error }
