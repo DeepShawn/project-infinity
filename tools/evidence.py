@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Collect actual build and test outputs from one Actions run. No network or credentials."""
 import argparse
+from collections import Counter
 import hashlib
 import json
 import math
@@ -52,20 +53,50 @@ def hashes(folder):
     return result
 
 
+def cases(report):
+    """Do not key on spec.id. Playwright merges projects and uses the
+    first project's opaque ID, which can change in a filtered invocation."""
+    require(not report.get("errors"), "Playwright 报告列出未处理错误")
+    def walk(suite, path):
+        for spec in suite.get("specs", []):
+            for test in spec["tests"]:
+                yield (test["projectName"], spec["file"], spec["line"], spec["column"], *path, spec["title"])
+        for child in suite.get("suites", []):
+            yield from walk(child, (*path, child["title"]))
+    return Counter(walk(report, ()))
+
+
+def check_plan(folder, browser, actual):
+    plan = folder / "plans" / (browser + ".json")
+    require(plan.is_file(), f"缺少 {browser} 未分片清单")
+    expected = cases(json.loads(plan.read_text()))
+    require(bool(expected) and all(n == 1 for n in expected.values()), "空白或重复的测试清单")
+    require(expected == actual, f"{browser} 遗漏或重复测试。缺少 {list((expected-actual))[:2]}，额外 {list((actual-expected))[:2]}")
+    return len(expected)
+
+
 def web(folder, out):
     for name in ["index.html", "lab.html", "sw.js", "manifest.webmanifest", "wasm/audio.wasm"]:
         require((folder / "web" / name).is_file(), "缺少 " + name)
     require(any((folder / "web/assets").glob("*.wasm")), "缺少主程序")
     reports = sorted(folder.glob("browser-*/report.json"))
-    require(sum(p.parent.name.startswith("browser-chromium-") for p in reports) == 6, "缺少 Chromium 分片")
+    require(sum(p.parent.name.startswith("browser-chromium-") for p in reports) == 7, "缺少 Chromium 分片")
     require(sum(p.parent.name.startswith("browser-webkit-") for p in reports) == 1, "缺少 WebKit 报告")
+    entries = {"chromium": Counter(), "webkit": Counter()}
     rows = ["| 浏览器任务 | 首次通过 | 重试后通过 | 跳过 | 失败 |", "|---|---:|---:|---:|---:|"]
     for p in reports:
-        stats = json.loads(p.read_text())["stats"]
+        report = json.loads(p.read_text())
+        stats = report["stats"]
         require(stats["unexpected"] == 0 and stats["expected"] + stats["flaky"] > 0, f"{p} 有失败或未运行")
+        part = cases(report)
+        require(part.total() == sum(stats[k] for k in ["expected","flaky","skipped"]), f"{p} 测试数不匹配")
+        entries[p.parent.name.split("-")[1]].update(part)
         tag = p.parent.name
         rows.append(f"| {tag} | {stats['expected']} | {stats['flaky']} | {stats['skipped']} | {stats['unexpected']} |")
         shutil.copyfile(p.with_suffix(".xml"), out / (tag + ".xml"))
+    for name, covered in entries.items():
+        count = check_plan(folder, name, covered)
+        rows += ["", f"{name} 的 {count} 个条目和未分片清单逐项匹配，含显式跳过的项目。"]
     rows += ["", "移动端数据来自浏览器模拟。重试与跳过项请查阅对应的 JUnit XML 和浏览器原始报告。", "",
              "静态文件的完整性和首屏体积由构建任务检查。Pages 地址与部署结果见独立的发布任务。"]
     return rows

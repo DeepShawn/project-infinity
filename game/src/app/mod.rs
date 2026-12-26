@@ -179,7 +179,9 @@ impl App {
     }
     /// The window changed: size in points, pixels per point, and what is covered at its edges.
     pub fn resize(&mut self, w: f32, h: f32, dpr: f32, safe: [f32; 4]) {
-        self.size = [w.max(1.0), h.max(1.0), dpr];
+        let size = [w.max(1.0), h.max(1.0), dpr];
+        if self.size[..2] != size[..2] || self.safe != safe { self.touch.viewport_changed() }
+        self.size = size;
         self.safe = safe;
         self.r.resize((w * dpr).round() as u32, (h * dpr).round() as u32);
         self.gov.reset();

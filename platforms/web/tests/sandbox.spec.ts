@@ -140,6 +140,9 @@ test('律文：用真的键盘写一个新机制，它立刻成为物理 @gpu', 
   await g.tap('tab:3')
   await g.tap('blank')
   await expect.poll(async () => (await now()).desk?.lines ?? 0).toBe(4)
+  // The writing desk slides in for 0.32 simulation seconds. Hit the sky
+  // after that movement, with the final projection and touch regions.
+  await g.settle(0.4)
   const { width, height } = page.viewportSize()!
   // What stands there already works: a touch gives birth to a stone.
   const before = (await now()).bodies

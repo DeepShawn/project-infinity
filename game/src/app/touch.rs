@@ -66,6 +66,7 @@ pub struct Gesture { pub n: usize, pub pan: [f32; 2], /** Logarithm of how far t
 #[derive(Default)]
 pub struct Touch {
     pub list: Vec<Pointer>, areas: Vec<Area>, last: Vec<Area>,
+    awaiting_layout: bool,
     pub wheel: [f32; 2], pub pinch: f32, pub mouse: Option<[f32; 2]>,
     pub keys: HashSet<Key>, pub struck: Vec<Key>, pub typed: Vec<char>, pub back: bool,
     pub tilt: Option<[f32; 3]>, pub spin: Option<[f32; 3]>,
@@ -77,8 +78,21 @@ pub struct Touch {
     pub now: f64,
 }
 impl Touch {
+    /// The last frame is in a different coordinate system. Retire its
+    /// hit areas and touches together. A tap before the new layout is
+    /// committed must not become a click or a free gesture in the world.
+    pub fn viewport_changed(&mut self) {
+        self.last.clear();
+        self.areas.clear();
+        self.list.clear();
+        self.mouse = None;
+        self.wheel = [0.; 2];
+        self.pinch = 0.;
+        self.awaiting_layout = true;
+    }
     pub fn event(&mut self, e: &Event) {
         match *e {
+            Event::Down { .. } if self.awaiting_layout => {}
             Event::Down { id, x, y, mouse, button } => {
                 self.list.retain(|p| p.id != id);
                 let owner = self.last.iter().rev().find(|a| x >= a.x && x < a.x + a.w && y >= a.y && y < a.y + a.h).map_or(WORLD, |a| a.id);
@@ -113,6 +127,7 @@ impl Touch {
         self.list.retain(|p| !p.up);
         for p in &mut self.list { p.old = p.pos; p.fresh = false }
         std::mem::swap(&mut self.last, &mut self.areas);
+        self.awaiting_layout = false;
         self.areas.clear();
         self.wheel = [0.0; 2];
         self.pinch = 0.0;
@@ -209,6 +224,27 @@ mod tests {
         assert!(!t.unseen(3));
         t.event(&Event::Move { id: 3, x: 44.0, y: 10.0 });
         assert!(t.unseen(3));
+    }
+    #[test] fn rotation_retires_the_previous_hit_map_until_a_new_layout_is_ready() {
+        let mut t = Touch::default();
+        let wipe = id("wipe");
+        t.area(wipe, 360., 246., 65., 42.);
+        t.end();
+        down(&mut t, 1, 381., 265.);
+        assert!(t.held(wipe));
+        t.viewport_changed();
+        assert!(t.find(wipe).is_none());
+        assert!(!t.held(wipe));
+        t.event(&Event::Up { id: 1, x: 381., y: 265. });
+        down(&mut t, 2, 23., 31.);
+        assert!(!t.clicked(wipe));
+        assert!(t.free().next().is_none());
+        t.area(wipe, 165., 341., 65., 42.);
+        t.end();
+        down(&mut t, 3, 178., 352.);
+        t.event(&Event::Up { id: 3, x: 178., y: 352. });
+        assert!(t.clicked(wipe));
+        assert_eq!(t.find(wipe), Some([165., 341., 65., 42.]));
     }
     #[test] fn two_fingers_spread_and_twist() {
         let mut t = Touch::default();

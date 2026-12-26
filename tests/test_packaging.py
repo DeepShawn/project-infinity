@@ -264,16 +264,37 @@ class EvidenceTests(unittest.TestCase):
                 f = root / "web" / name
                 f.parent.mkdir(parents=True, exist_ok=True)
                 f.touch()
-            for i, browser in enumerate(["chromium"] * 6 + ["webkit"]):
+            plans = root / "plans"
+            plans.mkdir()
+            catalog = {"chromium": [], "webkit": []}
+            for i, browser in enumerate(["chromium"] * 7 + ["webkit"]):
                 with self.assertRaises(ValueError):
                     web(root, out)
                 folder = root / f"browser-{browser}-{i}"
                 folder.mkdir()
                 stats = dict(unexpected=0, expected=1, skipped=2, flaky=0)
-                (folder / "report.json").write_text(json.dumps({"stats": stats}))
+                suite = {"title": "group", "specs": [{
+                    "title": "touch", "line": i, "column": 3, "file": "play.spec.ts",
+                    "tests": [{"projectName": q} for q in ("phone", "tablet", "desktop")]}]}
+                catalog[browser].append(suite)
+                data = {"stats": stats, "suites": [suite]}
+                (folder / "report.json").write_text(json.dumps(data))
                 (folder / "report.xml").touch()
-            self.assertIn("browser-webkit-6", "".join(web(root, out)))
+            for browser, suites in catalog.items():
+                (plans / (browser + ".json")).write_text(json.dumps({"suites": suites}))
+            self.assertIn("browser-webkit-7", "".join(web(root, out)))
+            for q in ("phone", "unlisted"):
+                suite["specs"][0]["tests"][1]["projectName"] = q
+                (folder / "report.json").write_text(json.dumps(data))
+                with self.assertRaisesRegex(ValueError, "遗漏或重复"):
+                    web(root, out)
+            suite["specs"][0]["tests"][1]["projectName"] = "tablet"
+            stats["skipped"] = 1
+            (folder / "report.json").write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "测试数不匹配"):
+                web(root, out)
+            stats["skipped"] = 2
             stats["unexpected"] = 1
-            (folder / "report.json").write_text(json.dumps({"stats": stats}))
+            (folder / "report.json").write_text(json.dumps(data))
             with self.assertRaises(ValueError):
                 web(root, out)
