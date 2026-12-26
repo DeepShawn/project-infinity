@@ -45,7 +45,7 @@ def healthy(log, before, now):
         raise RuntimeError(f"Window process changed: {before!r} to {now!r}")
 
 
-def confirm(folder, android):
+def confirm(folder, android, *, api26=False):
     """Re-check the retained screenshots and process log at packaging time."""
     data = json.loads((folder / "window.json").read_text())
     steps = data["steps"]
@@ -54,18 +54,23 @@ def confirm(folder, android):
     sequence = [("title", "home", "letter"), ("letter", "letter", "send-star"),
                 ("impact", "sandbox", "collect"), ("filters", "letter", "add-layer")]
     if android:
-        sequence += [("sideways", "letter", "add-layer"), ("back", "letter", "add-layer")]
+        if api26:
+            if (folder / "sdk.txt").read_text().strip() != "26":
+                raise RuntimeError("The minimum SDK test did not run on API 26")
+        else:
+            sequence.append(("sideways", "letter", "add-layer"))
+        sequence.append(("back", "letter", "add-layer"))
         if not re.search("PROBE hidden.*PROBE shown", log, re.S):
             raise RuntimeError("No background/foreground cycle")
-        if "SELFTEST PASSED" not in (folder / "instrumentation.txt").read_text():
+        if not api26 and "SELFTEST PASSED" not in (folder / "instrumentation.txt").read_text():
             raise RuntimeError("Missing instrumentation result")
     else:
         sequence.append(("portrait", "letter", "add-layer"))
     if [(s["name"], s["screen"], s["control"]) for s in steps] != sequence:
         raise RuntimeError("Missing or unordered window steps")
-    if (steps[0]["width"] > steps[0]["height"]) == (steps[-1]["width"] > steps[-1]["height"]):
+    if not api26 and (steps[0]["width"] > steps[0]["height"]) == (steps[-1]["width"] > steps[-1]["height"]):
         raise RuntimeError("Window did not rotate")
-    if android and (steps[0]["width"] >= steps[0]["height"]
+    if android and not api26 and (steps[0]["width"] >= steps[0]["height"]
                     or any(s["width"] <= s["height"] for s in steps[-2:])):
         raise RuntimeError("Expected portrait, then landscape before and after resume")
     if len({s["sha256"] for s in steps[:4]}) < 4:
@@ -162,19 +167,20 @@ class Window:
                          ("dumpsys", "window", "displays")):
                 f.write(self.shell(*args))
 
-    def play(self):
+    def play(self, *, api26=False):
         self.tap(self.hit("title", "home", "letter"))
         self.tap(self.hit("letter", "letter", "send-star"))
         self.tap(self.hit("impact", "sandbox", "collect"))
         self.hit("filters", "letter", "add-layer")
         if self.adb:
-            self.landscape()
-            self.hit("sideways", "letter", "add-layer", True)
+            if not api26:
+                self.landscape()
+                self.hit("sideways", "letter", "add-layer", True)
             self.shell("input", "keyevent", "KEYCODE_HOME")
             self.wait("suspended", lambda s: "PROBE hidden" in s, 45)
             self.shell("am", "start", "-W", "-n", GAME)
             self.wait("resumed", lambda s: "PROBE shown" in s, 45)
-            self.hit("back", "letter", "add-layer", True)
+            self.hit("back", "letter", "add-layer", None if api26 else True)
         else:
             command("xdotool", "windowsize", self.xid, "400", "710")
             self.hit("portrait", "letter", "add-layer", False)
@@ -187,10 +193,10 @@ def main(platform, folder, executable):
     out = Path(folder).resolve()
     out.mkdir(parents=True, exist_ok=True)
     (out / "window.json").unlink(missing_ok=True)
-    if platform == "android":
+    if platform in ("android", "android-26"):
         command(executable, "shell", "am", "start", "-W", "-n", GAME, "--ez", "survey", "true")
-        Window(out, adb=executable).play()
-        confirm(out, True)
+        Window(out, adb=executable).play(api26=platform == "android-26")
+        confirm(out, True, api26=platform == "android-26")
     elif platform == "linux":
         # The app receives only OS pointer events. Use isolated settings and
         # request the same timed window as the other desktop graphics checks.

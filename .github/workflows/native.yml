@@ -129,10 +129,16 @@ jobs:
         with: { name: infinity-android, path: "platforms/android/app/build/outputs/**/*.a[pa][kb]", if-no-files-found: error }
 
   android-run:
-    name: Android 模拟器运行
+    name: Android 模拟器运行（API ${{ matrix.api }}）
     needs: android
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 34, artifact: proof-android }
+          - { api: 26, artifact: proof-android-26 }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
@@ -141,9 +147,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - run: tools/test-android.sh "$(find apk -name '*x86_64-debug.apk')" proof
+        env:
+          API: ${{ matrix.api }}
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: proof-android, path: proof, if-no-files-found: ignore }
+        with: { name: "${{ matrix.artifact }}", path: proof, if-no-files-found: ignore }
 
   ios:
     name: iOS 模拟器与归档

@@ -83,14 +83,16 @@ public final class Game extends NativeActivity implements SensorEventListener {
 
     // Publish an operating limit, not an estimated temperature. Keep the API
     // 29 listener in a separate class so Android 8/9 never has to load it.
-    private static final class Thermal implements PowerManager.OnThermalStatusChangedListener {
-        final PowerManager manager;
-        Thermal(PowerManager m) { manager = m; }
-        @Override public void onThermalStatusChanged(int status) {
-            limits(manager, status);
+    private static final class Thermal {
+        private Thermal() {}
+        static Runnable listen(PowerManager manager) {
+            if (Build.VERSION.SDK_INT < 29) return null;
+            PowerManager.OnThermalStatusChangedListener listener = status -> limits(manager, status);
+            manager.addThermalStatusListener(listener);
+            return () -> manager.removeThermalStatusListener(listener);
         }
     }
-    private Thermal heat;
+    private Runnable stopThermal;
     private final BroadcastReceiver saver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             PowerManager m = getSystemService(PowerManager.class);
@@ -111,15 +113,12 @@ public final class Game extends NativeActivity implements SensorEventListener {
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(saver, f, Context.RECEIVER_NOT_EXPORTED);
             else registerReceiver(saver, f);
             limits(m, Build.VERSION.SDK_INT >= 29 ? m.getCurrentThermalStatus() : 0);
-            if (Build.VERSION.SDK_INT >= 29) {
-                heat = new Thermal(m);
-                m.addThermalStatusListener(heat);
-            }
+            if (Build.VERSION.SDK_INT >= 29) stopThermal = Thermal.listen(m);
         } else {
             unregisterReceiver(saver);
-            if (Build.VERSION.SDK_INT >= 29 && heat != null) {
-                m.removeThermalStatusListener(heat);
-                heat = null;
+            if (stopThermal != null) {
+                stopThermal.run();
+                stopThermal = null;
             }
         }
     }

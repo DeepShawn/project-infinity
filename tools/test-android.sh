@@ -21,7 +21,16 @@ for _ in $(seq 180); do [ "$("$adb" shell getprop sys.boot_completed 2>/dev/null
 "$adb" shell settings put secure immersive_mode_confirmations confirmed
 # Keep the lockscreen away from the virtual display during the GPU tests.
 "$adb" shell svc power stayon true
-"$adb" shell wm user-rotation lock 0
+actual=$("$adb" shell getprop ro.build.version.sdk | tr -d '\r')
+[[ $actual == "$api" ]] || { echo "需要 Android API $api，实际为 $actual" >&2; exit 1; }
+printf '%s\n' "$actual" > "$out/sdk.txt"
+if [[ $api == 26 ]]; then
+    # WindowManager's newer rotation commands don't exist on Android 8.
+    "$adb" shell settings put system accelerometer_rotation 0
+    "$adb" shell settings put system user_rotation 0
+else
+    "$adb" shell wm user-rotation lock 0
+fi
 "$adb" install -r "$apk"
 "$adb" logcat -c
 "$adb" logcat -v brief RustStdoutStderr:V AndroidRuntime:E DEBUG:F ActivityManager:W '*:S' >"$out/logcat.txt" &
@@ -35,8 +44,10 @@ collect() {
         timeout 10 "$adb" shell dumpsys window displays >"$out/displays.txt" || true
         timeout 10 "$adb" shell dumpsys activity activities >"$out/activities.txt" || true
     fi
-    timeout 15 "$adb" exec-out run-as "$app" tar c -C files selftest >"$out/selftest.tar" &&
-        tar xf "$out/selftest.tar" -C "$out" && rm "$out/selftest.tar" || status=1
+    if [[ $api != 26 ]]; then
+        timeout 15 "$adb" exec-out run-as "$app" tar c -C files selftest >"$out/selftest.tar" &&
+            tar xf "$out/selftest.tar" -C "$out" && rm "$out/selftest.tar" || status=1
+    fi
     kill "$logger" 2>/dev/null || true
     cut -c1-260 "$out/logcat.txt" | tail -60
     timeout 10 "$adb" emu kill >/dev/null 2>&1 || true
@@ -44,6 +55,13 @@ collect() {
     exit "$status"
 }
 trap collect EXIT
+if [[ $api == 26 ]]; then
+    # Minimum SDK: create the Activity and exercise onResume/onPause,
+    # including returning to the exact same puzzle after an OS task switch.
+    python3 tools/window_check.py android-26 "$out" "$adb"
+    test -s "$out/window.json"
+    exit 0
+fi
 # Standalone instrumentation and a fresh, normal game window are separate
 # processes. There must not be a restart during the window test.
 timeout 900 "$adb" shell am instrument -w "$app/io.github.deepshawn.infinity.EngineCheck" | tee "$out/instrumentation.txt"

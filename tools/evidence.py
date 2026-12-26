@@ -85,6 +85,38 @@ def endurance(folder, out, version, sha):
     return ["", f"另附 {len(marks)} 份连续观测样本，前台运行 {run['elapsed']/1000:.1f} 秒。软件渲染视口的结果见 endurance.md 和 endurance.json。"]
 
 
+ANDROID_TARGETS = {"arm64-v8a": (2, 183), "armeabi-v7a": (1, 40), "x86_64": (2, 62)}
+
+
+def android_packages(paths):
+    """Check packaged machine code, including the AAB delivered to stores."""
+    expected = {(mode, abi) for mode in ("debug", "release") for abi in (*ANDROID_TARGETS, "universal")}
+    expected.add(("bundle", "universal"))
+    for path in paths:
+        if path.suffix == ".aab":
+            mode, abi, prefix = "bundle", "universal", "base/"
+        else:
+            name = re.fullmatch(r"app-(.+)-(debug|release)(?:-unsigned)?\.apk", path.name)
+            require(name, f"未知 APK 名称 {path.name}")
+            abi, mode = name.groups()
+            prefix = ""
+        require((mode, abi) in expected, f"重复或多余的 Android 架构 {path.name}")
+        expected.remove((mode, abi))
+        targets = ANDROID_TARGETS if abi == "universal" else [abi]
+        libraries = {f"{prefix}lib/{t}/libinfinity.so": t for t in targets}
+        with ZipFile(path) as z:
+            names = [n for n in z.namelist() if n.endswith("/libinfinity.so")]
+            require(sorted(names) == sorted(libraries), f"引擎库不匹配 {path.name}")
+            for n, target in libraries.items():
+                with z.open(n) as lib:
+                    head = lib.read(20)
+                bits, machine = ANDROID_TARGETS[target]
+                require(len(head) == 20 and head[:4] == b"\x7fELF" and head[4:6] == bytes((bits, 1))
+                        and int.from_bytes(head[18:20], "little") == machine,
+                        f"引擎与处理器不匹配 {path.name} {target}")
+    require(not expected, f"缺少 Android 包 {sorted(expected)}")
+
+
 def native(folder, out):
     paths = [p for p in folder.rglob("*") if p.is_file()]
     rows = ["| 目标 | 原生自检 |", "|---|---|"]
@@ -106,12 +138,17 @@ def native(folder, out):
         rows.append(f"| {label} | [通过]({target}.md) |")
         shutil.copyfile(report, out / (target + ".md"))
     require((folder / "infinity-windows-x64-debug/infinity.exe").is_file(), "缺少 Windows Debug")
+    compat = folder / "proof-android-26"
+    confirm(compat, True, api26=True)
+    shutil.copyfile(compat / "window.json", out / "android-26-window.json")
     apks = [p for p in paths if p.suffix == ".apk"]
     aabs = [p for p in paths if p.suffix == ".aab"]
-    require(any("debug" in p.name for p in apks) and any("release" in p.name for p in apks) and aabs, "Android 包不完整")
+    android_packages(apks + aabs)
     unsigned = ["unsigned" in p.name for p in apks + aabs if "debug" not in p.name]
     require(len(set(unsigned)) == 1, "Android 签名状态不一致")
     rows += ["", "- Android 模拟器和 Linux 虚拟显示器均用系统输入完成取火、收集与转屏。Android 另验前后台恢复。",
+             "- Android 8.0 最低版本的独立窗口测试还检查了系统版本、触控取火、后台切换和同进程返回。转屏和离屏自检在 API 34 测量。",
+             "- 已核对 8 个 APK 与 1 个 AAB 内的引擎库及 ELF 目标架构。涵盖 ARM64、ARMv7 和 x86_64。",
              "- Android Release " + ("待签名" if unsigned[0] else "已验签")]
     ios = [p for p in paths if p.suffix == ".ipa" or p.name.endswith(".xcarchive.zip")]
     require(len(ios) == 1, "需要一个 iOS 归档或 IPA")

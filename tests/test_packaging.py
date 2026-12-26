@@ -5,9 +5,42 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from zipfile import ZipFile
 
 from tools.apple_profile import BUNDLE, options
-from tools.evidence import endurance, hashes, version, web
+from tools.evidence import android_packages, endurance, hashes, version, web
+
+
+class AndroidPackageTests(unittest.TestCase):
+    def test_each_distribution_carries_the_right_processor_build(self):
+        ids = {"arm64-v8a": (2, 183), "armeabi-v7a": (1, 40), "x86_64": (2, 62)}
+
+        def write(path, targets, wrong=False):
+            prefix = "base/" if path.suffix == ".aab" else ""
+            with ZipFile(path, "w") as z:
+                for target in targets:
+                    bits, machine = ids[target]
+                    header = b"\x7fELF" + bytes([bits, 1]) + bytes(12) + bytes([0 if wrong else machine, 0])
+                    z.writestr(f"{prefix}lib/{target}/libinfinity.so", header)
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            for mode in ["debug", "release-unsigned"]:
+                for arch in [*ids, "universal"]:
+                    write(root / f"app-{arch}-{mode}.apk", ids if arch == "universal" else [arch])
+            bundle = root / "app-release-unsigned.aab"
+            write(bundle, ids)
+            packages = list(root.iterdir())
+            android_packages(packages)
+            for candidate in (packages[1:], packages + [bundle]):
+                with self.assertRaises(ValueError):
+                    android_packages(candidate)
+            write(bundle, ["arm64-v8a"])
+            with self.assertRaisesRegex(ValueError, "引擎库"):
+                android_packages(packages)
+            write(bundle, ids, wrong=True)
+            with self.assertRaisesRegex(ValueError, "处理器"):
+                android_packages(packages)
 
 
 class AppleProfileTests(unittest.TestCase):

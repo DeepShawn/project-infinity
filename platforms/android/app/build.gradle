@@ -10,6 +10,7 @@ def key = System.getenv('INFINITY_KEYSTORE')
 android {
     namespace 'io.github.deepshawn.infinity'
     compileSdk 36
+    buildToolsVersion "36.0.0"
     defaultConfig {
         applicationId 'io.github.deepshawn.infinity'
         minSdk 26
