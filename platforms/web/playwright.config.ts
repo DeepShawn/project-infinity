@@ -18,7 +18,7 @@ const chromium = {
     args: ['--headless=new', '--no-sandbox', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist'],
   },
 }
-const webgpu = { ...chromium, launchOptions: { ...chromium.launchOptions, args: [...chromium.launchOptions.args, '--use-angle=vulkan', '--disable-vulkan-surface', '--use-webgpu-adapter=swiftshader'] } }
+const webgpu = { ...chromium, launchOptions: { ...chromium.launchOptions, args: [...chromium.launchOptions.args, '--use-angle=swiftshader', '--disable-vulkan-surface', '--use-webgpu-adapter=swiftshader'] } }
 const phone = { ...devices['Pixel 7'], deviceScaleFactor: 1 }
 const apple = { ...devices['iPhone 14'], deviceScaleFactor: 1 }
 

@@ -77,7 +77,12 @@ test('没有网络也能打开', async ({ page, context, browserName }, info) =>
     await b.put('./index.html', new Response('old'))
   })
   const g = await new Game(page, info).open('&sw=1')
-  await page.waitForFunction(async () => { const r = await navigator.serviceWorker.getRegistration(); return r?.active?.state === 'activated' }, undefined, { timeout: 30_000 })
+  // Poll the resolved state. A Promise (even one that resolves to false)
+  // can be truthy before the worker has activated or taken control.
+  await expect.poll(() => page.evaluate(async () => {
+    const r = await navigator.serviceWorker.getRegistration()
+    return r?.active?.state === 'activated' && navigator.serviceWorker.controller === r.active
+  }), { timeout: 30_000 }).toBe(true)
   const cachesHere = await page.evaluate(() => caches.keys())
   expect(cachesHere).toContain('project-infinity-012345678abc')
   expect(cachesHere).not.toContain('project-infinity-012345678abd')

@@ -65,12 +65,17 @@ def confirm(folder, android):
         raise RuntimeError("Missing or unordered window steps")
     if (steps[0]["width"] > steps[0]["height"]) == (steps[-1]["width"] > steps[-1]["height"]):
         raise RuntimeError("Window did not rotate")
+    if android and (steps[0]["width"] >= steps[0]["height"]
+                    or any(s["width"] <= s["height"] for s in steps[-2:])):
+        raise RuntimeError("Expected portrait, then landscape before and after resume")
     if len({s["sha256"] for s in steps[:4]}) < 4:
         raise RuntimeError("Screenshots did not change")
     for step in steps:
         name = step["name"]
         png = (folder / f"{name}.png").read_bytes()
-        if hashlib.sha256(png).hexdigest() != step["sha256"]:
+        if (not png.startswith(b"\x89PNG\r\n\x1a\n") or len(png) < 1024
+                or struct.unpack(">II", png[16:24]) != (step["width"], step["height"])
+                or hashlib.sha256(png).hexdigest() != step["sha256"]):
             raise RuntimeError(f"Unexpected screenshot: {name}")
         signature = "PROBE hit {screen} {control} {x} {y} {width} {height}".format(**step)
         if not Target.find(signature) or signature not in log:
@@ -147,13 +152,23 @@ class Window:
         else:
             command("xdotool", "mousemove", "--window", self.xid, target.x, target.y, "click", "1")
 
+    def landscape(self):
+        # Use the active DisplayRotation through WindowManager. A write to
+        # Settings.System can be ignored or overwritten by the virtual display.
+        self.shell("wm", "fixed-to-user-rotation", "enabled")
+        self.shell("wm", "user-rotation", "lock", 1)
+        with (self.out / "rotation.txt").open("wb") as f:
+            for args in (("wm", "user-rotation"), ("wm", "fixed-to-user-rotation"),
+                         ("dumpsys", "window", "displays")):
+                f.write(self.shell(*args))
+
     def play(self):
         self.tap(self.hit("title", "home", "letter"))
         self.tap(self.hit("letter", "letter", "send-star"))
         self.tap(self.hit("impact", "sandbox", "collect"))
         self.hit("filters", "letter", "add-layer")
         if self.adb:
-            self.shell("settings", "put", "system", "user_rotation", 1)
+            self.landscape()
             self.hit("sideways", "letter", "add-layer", True)
             self.shell("input", "keyevent", "KEYCODE_HOME")
             self.wait("suspended", lambda s: "PROBE hidden" in s, 45)

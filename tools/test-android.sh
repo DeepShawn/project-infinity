@@ -21,8 +21,7 @@ for _ in $(seq 180); do [ "$("$adb" shell getprop sys.boot_completed 2>/dev/null
 "$adb" shell settings put secure immersive_mode_confirmations confirmed
 # Keep the lockscreen away from the virtual display during the GPU tests.
 "$adb" shell svc power stayon true
-"$adb" shell settings put system accelerometer_rotation 0
-"$adb" shell settings put system user_rotation 0
+"$adb" shell wm user-rotation lock 0
 "$adb" install -r "$apk"
 "$adb" logcat -c
 "$adb" logcat -v brief RustStdoutStderr:V AndroidRuntime:E DEBUG:F ActivityManager:W '*:S' >"$out/logcat.txt" &
@@ -33,6 +32,8 @@ collect() {
     if ((status != 0)); then
         timeout 10 "$adb" exec-out screencap -p >"$out/failure.png" || true
         timeout 10 "$adb" shell dumpsys activity lastanr >"$out/lastanr.txt" || true
+        timeout 10 "$adb" shell dumpsys window displays >"$out/displays.txt" || true
+        timeout 10 "$adb" shell dumpsys activity activities >"$out/activities.txt" || true
     fi
     timeout 15 "$adb" exec-out run-as "$app" tar c -C files selftest >"$out/selftest.tar" &&
         tar xf "$out/selftest.tar" -C "$out" && rm "$out/selftest.tar" || status=1
