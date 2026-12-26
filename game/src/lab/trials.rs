@@ -26,6 +26,7 @@ pub const TRIALS: &[Trial] = &[
     Trial { id: "closed", group: PULL, name: "会闭合的轨道", about: "引力随距离变化的方式有无数种，只有平方反比和弹簧能让轨道首尾相接。", run: closed },
     Trial { id: "tree", group: PULL, name: "树与逐对求和", about: "一千两百颗星，两两相加要一百四十万次。用树只要一小部分，误差必须小于百分之一。", run: tree },
     Trial { id: "crash", group: PULL, name: "碰撞守恒", about: "两颗行星迎面相撞，碎成许多块。质量和动量一点也不能少。", run: crash },
+    Trial { id: "tide", group: PULL, name: "日月与潮线", about: "在岫舟丙的镜滩等十个小时，分开计算每个天体的贡献。看潮水何时越过滩头，逐分钟试走三段水路。", run: tide::trial },
     Trial { id: "gates", group: SPACE, name: "穿门再穿回来", about: "三千扇大小不一、朝向任意的门。走过去再走回来，必须站在原处；也不能把人变成镜像。", run: gates },
     Trial { id: "fall", group: SPACE, name: "永远下落", about: "地上一扇门，天上一扇门，连在一起。小球落了十秒还没落地，速度正好是 g 乘以十秒。", run: fall },
     Trial { id: "stack", group: SPACE, name: "四维积木", about: "五块超立方体叠在四维的地面上，五秒后还要立着；墙在我们这一层挡得住球，隔壁那一层挡不住。", run: stack },
@@ -553,6 +554,7 @@ mod relay;
 mod ferry;
 mod postlight;
 mod ruler;
+mod tide;
 
 fn streets() -> Report {
     use inf_life::town::Town;

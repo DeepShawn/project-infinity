@@ -151,3 +151,13 @@ fn all_rejections_have_a_separating_plane_in_float32() {
         "removed {removed}, passed {passed}"
     );
 }
+
+#[test]
+fn water_behind_the_edge_can_rise_into_view() {
+    let camera = cam([V3::X, V3::Y, V3::Z], [0.5, 0.5]);
+    let b = patch(&[[-1., -1., -1.], [1., 1., 1.]]);
+    let offset = offset(v3(0., -20., -20.));
+    assert!(Frustum::new(&camera).misses(&b, offset));
+    assert!(Frustum::new(&camera).displaced(3.).misses(&b, offset));
+    assert!(!Frustum::new(&camera).displaced(12.).misses(&b, offset));
+}

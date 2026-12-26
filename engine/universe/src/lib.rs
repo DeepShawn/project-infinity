@@ -11,6 +11,7 @@ pub mod planet;
 pub mod rules;
 pub mod stars;
 pub mod system;
+pub mod tide;
 pub mod web;
 
 /// Black-body colour in linear RGB, normalised to its brightest channel (Tanner Helland's fit).

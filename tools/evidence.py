@@ -15,9 +15,11 @@ from zipfile import ZipFile
 if __package__:
     from .ios_check import confirm_ios
     from .window_check import confirm
+    from .tide_check import complete as confirm_tide
 else:
     from ios_check import confirm_ios
     from window_check import confirm
+    from tide_check import complete as confirm_tide
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -344,6 +346,9 @@ def native(folder, out):
             check = confirm_ios(proof)
             require(json.loads((proof / "window.json").read_text()) == check, "iOS 窗口记录不符")
             shutil.copyfile(proof / "window.json", out / "ios-window.json")
+        if target == "linux-x64":
+            confirm_tide(proof / "tide")
+            shutil.copyfile(proof / "tide/voyage.json", out / "native-tide.json")
         if target in ("android", "linux-x64"):
             ui = proof if target == "android" else proof / "touch"
             confirm(ui, target == "android")

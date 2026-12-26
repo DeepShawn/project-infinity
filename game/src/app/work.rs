@@ -15,6 +15,8 @@ codec_struct!(Ground { system, rules, planet, moon, sites });
 pub enum Task {
     Web { seed: u64, grid: u32, count: u32 },
     Tiles { at: Ground, ids: Vec<(u8, u8, u32, u32)> },
+    /// A local tangent grid in the tidal survey.
+    Shore { ids: Vec<(u8, u8)> },
     Chart { at: Ground, width: u32 },
     /// Finds out how a chamber is solved, for the one who asks for a sign.
     Solve { stage: u32 },
@@ -45,6 +47,7 @@ impl Codec for Task {
             Task::Flora { at, kind } => { w.u8(5); at.enc(w); kind.enc(w) }
             Task::Grove { at, id, room } => { w.u8(6); at.enc(w); id.enc(w); room.enc(w) }
             Task::Fauna { at, plants } => { w.u8(7); at.enc(w); plants.enc(w) }
+            Task::Shore { ids } => { w.u8(9); ids.enc(w) }
             Task::Folk { at, signs, map } => { w.u8(8); at.enc(w); signs.enc(w); map.enc(w) }
         }
     }
@@ -58,6 +61,7 @@ impl Codec for Task {
             5 => Task::Flora { at: Codec::dec(r)?, kind: Codec::dec(r)? },
             6 => Task::Grove { at: Codec::dec(r)?, id: Codec::dec(r)?, room: Codec::dec(r)? },
             7 => Task::Fauna { at: Codec::dec(r)?, plants: Codec::dec(r)? },
+            9 => Task::Shore { ids: Codec::dec(r)? },
             8 => Task::Folk { at: Codec::dec(r)?, signs: Codec::dec(r)?, map: Codec::dec(r)? },
             _ => return Err(DecodeError::BadValue("任务")),
         })
@@ -119,6 +123,10 @@ fn on_world<T>(g: &Ground, f: impl FnOnce(&Planet, f64, f64) -> T) -> Option<T> 
 pub fn run(t: &Task) -> Done {
     match t {
         Task::Web { seed, grid, count } => Done::Web(web::grow(*seed, if *grid >= 64 { 64 } else { 32 }, (*count).clamp(1000, 400_000) as usize)),
+        Task::Shore { ids } => {
+            let at = Ground { system: crate::tide::SYSTEM, rules: Rules::home(), planet: 2, moon: u16::MAX, sites: vec![] };
+            on_land(&at, |l| crate::tide::chart::tiles(l, ids)).flatten().map_or(Done::Nothing, Done::Tiles)
+        }
         Task::Tiles { at, ids } => on_land(at, |l| ids.iter().map(|(face, level, x, y)| { let mut t = l.tile(TileId { face: (*face).min(5), level: (*level).min(24), x: *x, y: *y }); let g = grove::turf(l, &t, TURF); grove::roof(l, &mut t); (t, g) }).collect()).map_or(Done::Nothing, Done::Tiles),
         Task::Chart { at, width } => on_land(at, |l| l.chart((*width).clamp(16, 2048) as usize)).map_or(Done::Nothing, Done::Chart),
         Task::Globe { look, kind, width } => { use inf_physics::cosmos::BodyKind::*; let k = [Rock, Ocean, Ice, Gas].into_iter().find(|k| *k as u8 == *kind).unwrap_or(Rock); if k == Gas { Done::Nothing } else { Done::Chart(crate::sandbox::view::face(k, *look).chart((*width).clamp(16, 2048) as usize)) } }
@@ -174,7 +182,7 @@ mod tests {
         let rules = Rules::home();
         let sys = (1..60).find(|s| System::new(*s, &rules).garden().is_some()).unwrap();
         let at = Ground { system: sys, rules, planet: System::new(sys, &rules).garden().unwrap() as u16, moon: u16::MAX, sites: vec![(V3::Y, 300.0, 10.0)] };
-        for t in [Task::Web { seed: 3, grid: 32, count: 2000 }, Task::Tiles { at: at.clone(), ids: vec![(2, 3, 1, 5)] }, Task::Chart { at: at.clone(), width: 32 }, Task::Flora { at: at.clone(), kind: 4 }, Task::Folk { at: at.clone(), signs: vec![Sign { year: 900.0, place: 3, kind: 0 }], map: 64 }, Task::Fauna { at: at.clone(), plants: vec![14.0; 7] }, Task::Grove { at, id: (1, 17, 9000, 70000), room: vec![] }, Task::Solve { stage: 7 }, Task::Globe { look: 9, kind: 2, width: 32 }] {
+        for t in [Task::Shore { ids: vec![(3,4)] }, Task::Web { seed: 3, grid: 32, count: 2000 }, Task::Tiles { at: at.clone(), ids: vec![(2, 3, 1, 5)] }, Task::Chart { at: at.clone(), width: 32 }, Task::Flora { at: at.clone(), kind: 4 }, Task::Folk { at: at.clone(), signs: vec![Sign { year: 900.0, place: 3, kind: 0 }], map: 64 }, Task::Fauna { at: at.clone(), plants: vec![14.0; 7] }, Task::Grove { at, id: (1, 17, 9000, 70000), room: vec![] }, Task::Solve { stage: 7 }, Task::Globe { look: 9, kind: 2, width: 32 }] {
             assert_eq!(Task::from_bytes(&t.to_bytes()).as_ref(), Ok(&t));
             let a = run(&t).to_bytes();
             assert_eq!(run_bytes(&t.to_bytes()), a);

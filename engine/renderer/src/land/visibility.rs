@@ -17,6 +17,7 @@ pub(super) struct Bounds {
 pub(super) struct Frustum {
     planes: [V3; 5],
     margin: f64,
+    displacement_pad: f64,
 }
 
 fn xyz(a: [f32; 4]) -> V3 {
@@ -75,7 +76,23 @@ impl Frustum {
             // Allow for f32 add, dot, divide and multiply in projection,
             // including cancellation when the camera is inside a patch.
             margin: (1. + tx.max(ty)) * 32. * f32::EPSILON as f64,
+            displacement_pad: 0.,
         }
+    }
+
+    /// Tide shifts the vertices after the static bounds were computed.
+    /// The support of a displacement ball on a clip normal n is r |n|.
+    pub(super) fn displaced(mut self, amplitude: f64) -> Self {
+        if amplitude > 0. {
+            let largest = self
+                .planes
+                .iter()
+                .map(|n| n.len2())
+                .fold(0., f64::max)
+                .sqrt();
+            self.displacement_pad = largest * (amplitude * 1.0001 + 0.002);
+        }
+        self
     }
 
     /// Reject only when one clip plane excludes the entire convex box.
@@ -84,7 +101,7 @@ impl Frustum {
         let shift = xyz(offset);
         let center = b.center + shift;
         let scale = shift.abs().dot(V3::splat(1.)) + b.magnitude + 1.;
-        let pad = self.margin * scale;
+        let pad = self.margin * scale + self.displacement_pad;
         let [x, y, z] = b.half;
         self.planes
             .iter()

@@ -20,12 +20,14 @@ pub struct LandView<'a> {
     pub air: [f32; 3], pub scale: f64, pub cloud: f32, pub cloud_tint: [f32; 3], pub cloud_height: f64,
     pub seed: f32, /** 0 none, 1 water, 2 lava. */ pub sea: u8, pub plant: [f32; 3], /** Whether the life map belongs to this planet. */ pub living: bool, /** How strongly the lands of its nations are coloured. */ pub realm: f32,
     pub sky: f32, pub sky_turn: Quat,
+    /// Body-fixed equilibrium sea, enabled for coastal expeditions.
+    pub tide: inf_universe::tide::Field,
     /// What stands on it.
     pub wild: Option<WildView<'a>>,
 }
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-struct U { c: Cam, beta: [f32; 4], size: [f32; 4], sun: [f32; 4], color: [f32; 4], up: [f32; 4], cloud: [f32; 4], look: [f32; 4], sky: [f32; 4], plant: [f32; 4], more: [f32; 4], shift: [f32; 4], base: [f32; 4], wind: [f32; 4], casts: [f32; 4], herd: [f32; 4], open: [f32; 4], streets: [[f32; 4]; 3], cast: [[[f32; 4]; 4]; 3] }
+struct U { c: Cam, beta: [f32; 4], size: [f32; 4], sun: [f32; 4], color: [f32; 4], up: [f32; 4], cloud: [f32; 4], look: [f32; 4], sky: [f32; 4], plant: [f32; 4], more: [f32; 4], shift: [f32; 4], base: [f32; 4], wind: [f32; 4], casts: [f32; 4], herd: [f32; 4], open: [f32; 4], streets: [[f32; 4]; 3], tide: [[f32; 4]; 2], cast: [[[f32; 4]; 4]; 3] }
 static VERT: [VertexAttribute; 4] = vertex_attr_array![0 => Float32x3, 1 => Float32, 2 => Snorm8x4, 3 => Unorm8x4];
 static TILE: [VertexAttribute; 2] = vertex_attr_array![4 => Float32x4, 5 => Float32x4];
 
@@ -110,7 +112,9 @@ impl Land {
         let cast = |origin: V3| core::array::from_fn(|i| if i < wild::CASTS { w.and_then(|w| w.casts[i]) } else { moving }.map_or([[0.0; 4]; 4], |c| wild::matrix(c.at, c.sun, c.range, origin)));
         let texel = |i: usize| w.and_then(|w| w.casts[i].map(|c| (2.0 * c.range / w.side.max(1) as f64) as f32)).unwrap_or(1.0);
         let wrap = |p: V3| f(V3 { x: p.x.rem_euclid(512.0), y: p.y.rem_euclid(512.0), z: p.z.rem_euclid(512.0) }, 0.0);
+        let [diag, mixed] = v.tide.coefficients();
         let u = U {
+            tide: [c(diag, v.tide.bound() as f32), c(mixed, 0.)],
             streets: w.and_then(|w| w.streets).map_or([[0.0; 4]; 3], |t| [
                 f(t.centre - v.cam.eye, t.radius as f32), f(t.x, t.first as f32), f(t.z, t.pitch as f32),
             ]),
@@ -120,7 +124,7 @@ impl Land {
             shift: [0.0, 0.0, 0.0, w.map_or(0.0, |w| w.storm)], base: { let mut b = wrap(v.cam.eye); b[3] = (samples > 1) as u8 as f32; b }, wind: f(w.map_or(V3::X, |w| w.wind), 1.0), casts: [maps as f32, texel(0), texel(1), w.map_or(1.0, |w| w.side as f32)], herd: [w.zip(moving).map_or(0.0, |(w, c)| (2.0 * c.range / w.side as f64) as f32), 0.0, 0.0, 0.0], open: w.and_then(|w| w.open).map_or([0.0; 4], |(c, r)| f(c, r as f32)), cast: cast(v.cam.eye),
         };
         let off = s.uniform(&u);
-        let frustum = Frustum::new(&u.c);
+        let frustum = Frustum::new(&u.c).displaced(v.tide.bound());
         let mut tiles = Vec::with_capacity(v.tiles.len());
         for id in v.tiles {
             let k = (v.planet, *id);

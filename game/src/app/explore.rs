@@ -15,6 +15,7 @@ use inf_universe::{atom, galaxy::Form, planet::Climate, rules::Rules, system::{A
 enum Sheet { None, Laws, Places, World }
 pub struct Explore {
     delivery: Option<super::letter::Delivery>,
+    survey: bool,
     pub(super) subject: Option<town::Subject>,
     pub x: Explorer, pub(super) c: Canvas, pub(super) tan: [f64; 2], cores: Vec<Core>,
     /// The animal somebody has touched.
@@ -53,7 +54,7 @@ impl Explore {
         let cores = quest::cores(x.home, x.own);
         let rules = x.own.unwrap_or(Rules::home());
         let stage = x.stage();
-        Explore { delivery:None, cores, rules, stage, dial: Dial::default(), ruled: [0.0; 4], guest: None, read: false, loops: x.loops, x, c: Canvas::new(), tan: [0.3, 0.62], way: None, pull: 0.0, spin: [0.0; 2], stick: None, since: 0.0, open: 0.0, heard: false, said: vec![], ping: None, gem: [-1e3; 2], sheet: Sheet::None, page: 0, clock: false, photo: false, flash: 0.0, photon: None, undone: false, will: Will::default(), sing: 0.0, kept: 0.0, pet: None, subject: None, around: Nature::default(), ears: 0.0 }
+        Explore { delivery:None, survey:false, cores, rules, stage, dial: Dial::default(), ruled: [0.0; 4], guest: None, read: false, loops: x.loops, x, c: Canvas::new(), tan: [0.3, 0.62], way: None, pull: 0.0, spin: [0.0; 2], stick: None, since: 0.0, open: 0.0, heard: false, said: vec![], ping: None, gem: [-1e3; 2], sheet: Sheet::None, page: 0, clock: false, photo: false, flash: 0.0, photon: None, undone: false, will: Will::default(), sing: 0.0, kept: 0.0, pet: None, subject: None, around: Nature::default(), ears: 0.0 }
     }
     /// Goes on where one was last, or starts outside the universe that belongs to the player.
     pub fn new(seed: u64, last: Option<Vec<u8>>) -> Explore {
@@ -66,6 +67,14 @@ impl Explore {
         e.c.folk.eras.push(era);
         e.read=true;
         e.delivery=Some(super::letter::Delivery::new(letter, e.x.feet.expect("a town square")));
+        e
+    }
+    pub(super) fn coast(a: &Address) -> Self {
+        let mut e = Self::of(Explorer::at(a));
+        e.survey = true;
+        e.c.beacon_lit = true;
+        e.read = true;
+        e.say("岫舟丙 · 灯塔外海。潮水仍在变。\n走近塔基，或向外缩到整颗星球。");
         e
     }
     pub fn visit(a: &Address, era: Option<Era>, other: Option<Era>) -> Explore {
@@ -81,7 +90,7 @@ impl Explore {
     pub(super) fn say(&mut self, s: &str) { if self.said.iter().all(|t| t.0 != s) { self.said.push((s.into(), 0.0, None)) } }
     fn small(&self) -> f64 { self.tan[0].min(self.tan[1]) }
     fn keep(&mut self, cx: &mut Cx) {
-        if self.delivery.is_some() {self.c.folk.changed=false;self.kept=0.;return}
+        if self.survey || self.delivery.is_some() {self.c.folk.changed=false;self.kept=0.;return}
         cx.host.save("explore", Some(&self.x.address().to_bytes()));
         if std::mem::take(&mut self.c.folk.changed) {
             let mut s = Save::new(Kept::Profile);
@@ -589,10 +598,11 @@ pub(super) fn read(c: &str) -> Option<(Address, Option<Era>, Option<Era>)> {
 
 impl Screen for Explore {
     fn name(&self) -> &'static str { "explore" }
-    fn checkpoint(&self) -> Option<&'static str> { if self.delivery.is_some() {None} else {Some("explore")} }
+    fn checkpoint(&self) -> Option<&'static str> { if self.survey || self.delivery.is_some() {None} else {Some("explore")} }
     fn peek(&self) -> String {
         let p = &self.x.here.path;
-        format!("{{\"ring\":{},\"lg\":{:.4},\"stage\":\"{}\",\"name\":\"{}\",\"flying\":{},\"solid\":{},\"feet\":{},\"loops\":{},\"crossed\":{},\"knot\":{},\"star\":{},\"body\":{},\"years\":{:.6},{},{}}}", self.x.ring(), self.x.lg, self.stage.name(), self.about().0, self.x.goal.is_some(), self.c.solid, self.x.feet.is_some(), self.x.loops, self.x.crossed, p.knot.is_some(), p.star.is_some(), p.body.is_some(), self.x.years, self.about_beasts(), self.about_folk())
+        let water = self.x.here.tide(self.x.years).zip(self.x.feet).map(|(t,f)| t.height(f.dir)).unwrap_or_default();
+        format!("{{\"tide\":{water:.5},\"beacon\":{},\"ring\":{},\"lg\":{:.4},\"stage\":\"{}\",\"name\":\"{}\",\"flying\":{},\"solid\":{},\"feet\":{},\"loops\":{},\"crossed\":{},\"knot\":{},\"star\":{},\"body\":{},\"years\":{:.6},{},{}}}", self.c.beacon_lit, self.x.ring(), self.x.lg, self.stage.name(), self.about().0, self.x.goal.is_some(), self.c.solid, self.x.feet.is_some(), self.x.loops, self.x.crossed, p.knot.is_some(), p.star.is_some(), p.body.is_some(), self.x.years, self.about_beasts(), self.about_folk())
     }
     fn hide(&mut self, cx: &mut Cx) { self.keep(cx) }
     fn probe(&mut self, cx: &mut Cx, what: &str) -> bool {
@@ -606,7 +616,7 @@ impl Screen for Explore {
     }
     fn back(&mut self, _: &mut Cx, _: &Reply) { self.heard = false; self.c.lent() }
     fn done(&mut self, cx: &mut Cx, id: u64, d: &mut Done) -> bool { self.c.done(&mut self.x, cx.r, id, d) }
-    fn event(&mut self, cx: &mut Cx, e: &Event) { if let Event::Text(Some(s)) = e && !s.trim().is_empty() { let seed = poem::seed_from_text(s.trim()) as u64; self.keep(cx); *self = Explore::born(seed) } }
+    fn event(&mut self, cx: &mut Cx, e: &Event) { if let Event::Text(Some(s)) = e && !s.trim().is_empty() { let seed = poem::seed_from_text(s.trim()) as u64; self.keep(cx); let survey=self.survey; *self = Explore::born(seed); self.survey=survey } }
     fn frame(&mut self, cx: &mut Cx) -> Go {
         let ty = if cx.h > cx.w { 0.62 } else { 0.42 };
         self.tan = [ty * (cx.w / cx.h) as f64, ty];

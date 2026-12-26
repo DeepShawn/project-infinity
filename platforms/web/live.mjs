@@ -298,16 +298,104 @@ try {
   await page.waitForFunction(() => !!window.infinity.game.spot('loom-play'))
   result.loom = {draft, loose, loop, tested, code, guest}
   await picture('offline-guest')
+
+  {
+    await page.goto('about:blank')
+    const chart = await page.goto(url.href, {waitUntil: 'domcontentloaded'})
+    assert.equal(chart?.fromServiceWorker(), true)
+    await enter('home')
+    await tap('rooms')
+    await enter('atlas')
+    await tap('beacon')
+    await enter('beacon')
+    await watch('ready', true)
+    const survey = await read()
+    assert.equal(survey.block, 'flood')
+    assert.equal(survey.tiles, 64)
+    await picture('offline-survey')
+    const departure = async minute => {
+      // Undo can finish during the frame in which the dial was hidden.
+      // Read both the new minute range and its hit box in the same frame.
+      const point = await page.waitForFunction(target => {
+        const g = window.infinity.game
+        const box = g.spot('beacon-time')
+        if (!box) return null
+        const [x, y, w, h] = box
+        const a = JSON.parse(g.peek()).range[0]
+        return [x + w * (target - a)/(810 - a), y + 0.5 * h]
+      }, minute)
+      const [x, y] = await point.jsonValue()
+      await point.dispose()
+      await page.touchscreen.tap(x, y)
+      await page.waitForFunction(target => Math.abs(JSON.parse(window.infinity.game.peek()).depart-target)<=2, minute)
+      for (let k = 0; k < 2; k++) {
+        const before = (await read()).depart
+        if (before === minute) break
+        await tap(before < minute ? 'beacon-more' : 'beacon-less')
+        await page.waitForFunction(t => JSON.parse(window.infinity.game.peek()).depart!==t, before)
+      }
+      await watch('depart', minute)
+    }
+    const sail = async (minute, leg) => {
+      await departure(minute)
+      await watch('block', 'clear')
+      await tap('beacon-sail')
+      await watch('leg', leg)
+      return read()
+    }
+    const shore = await sail(420, 1)
+    await departure(712)
+    await watch('block', 'arch')
+    const obstruction = await read()
+    await tap('beacon-sail')
+    await watch('stopped', true)
+    const struck = await read()
+    assert.equal(struck.now, obstruction.tick)
+    assert.deepEqual(struck.starts, [420, 0, 0])
+    await picture('offline-arch')
+    await tap('beacon-backtime')
+    await watch('paused', true)
+    const beforeArch = await read()
+    assert.equal(beforeArch.now, struck.now-20)
+    await tap('beacon-undo')
+    await watch('moving', false)
+    const bridge = await sail(687, 2)
+    await departure(738)
+    await watch('block', 'sun')
+    await departure(761)
+    await watch('block', 'dark')
+    const beacon = await sail(746, 3)
+    assert.deepEqual(beacon.starts, [420, 687, 746])
+    assert.equal(beacon.now, 3104)
+    assert.ok(beacon.light >= 0 && beacon.light < Math.sin(Math.PI / 45))
+    assert.ok(beacon.tide - beacon.bed >= 1.5)
+    result.beacon = {survey, shore, obstruction, struck, beforeArch, bridge, beacon}
+    await picture('offline-beacon')
+    await tap('beacon-land')
+    await enter('explore')
+    await watch('solid', true)
+    const coast = await read()
+    assert.equal(coast.beacon, true)
+    assert.equal(coast.name, '岫舟丙')
+    assert.ok(coast.feet && Math.abs(coast.tide - beacon.tide) < 0.45)
+    await page.waitForFunction(h => JSON.parse(window.infinity.game.peek()).tide > h + .002, coast.tide)
+    result.beacon.coast = coast
+    await picture('offline-coast')
+    await tap('back')
+    await enter('beacon')
+    await watch('now', 3104)
+  }
   await context.setOffline(false)
   const lab = await page.goto(new URL('lab.html', url).href)
   assert.equal(lab?.status(), 200)
   await page.waitForFunction(() => window.lab?.done, undefined, { timeout: 180000 })
   result.trials = await page.evaluate(() => window.lab.outcomes.map(t => ({ id: t.id, ok: t.ok, same: t.same, hash: t.hash })))
-  assert.ok(result.trials.length >= 33 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t => t.id === 'tide')?.hash, '7d1ab1466ff3320f')
+  assert.ok(result.trials.length >= 34 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])
-  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺与离线寄题通过')
+  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行与潮汐点灯通过')
   result.complete = true
 } catch (e) {
   result.errors.push(String(e))

@@ -17,4 +17,5 @@ pub mod level;
 pub mod levels;
 pub mod session;
 pub mod survey;
+pub mod tide;
 pub mod view;

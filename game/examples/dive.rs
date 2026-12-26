@@ -121,7 +121,7 @@ fn main() {
         let t1 = std::time::Instant::now();
         let sizes: std::collections::BTreeMap<u8, usize> = c.around().iter().fold(Default::default(), |mut m, t| { *m.entry(t.level).or_default() += 1; m });
         r.ui.begin(w as f32, h as f32, 1.0);
-        let (layers, look) = c.layers(&x, &r, tier, tan, 40.0);
+        let (layers, look) = c.layers(&x, &mut r, tier, tan, 40.0);
         let names: Vec<_> = layers.iter().map(|l| match l { Layer::Web(v) => format!("web {:.2}", v.fade), Layer::Galaxy(v) => format!("galaxy {:.2}", v.fade), Layer::Isles(v) => format!("isles {:.2}", v.fade), Layer::Space(v) => format!("space sky {:.2} balls {} lines {} specks {}", v.sky, v.balls.len(), v.lines.len(), v.specks.len()), Layer::Land(v) => format!("land {:.2} tiles {}", v.fade, v.tiles.len()), Layer::Crystal(v) => format!("crystal {:.2}/{:.2}", v.fade, v.solid), Layer::Beads(v) => format!("beads {:.2} n {}", v.fade, v.beads.len()), Layer::Cloud(v) => format!("cloud {:.2}", v.fade), Layer::Room(..) => "room".into() }).collect();
         let list = layers.len();
         let k = std::time::Instant::now();

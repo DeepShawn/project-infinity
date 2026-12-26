@@ -24,6 +24,7 @@ pub struct Canvas {
     balls: Vec<Ball>, lines: Vec<Line>, specks: Vec<Speck>, tiles: Vec<TileId>, shown: Vec<TileId>, lattice: Vec<Bead>, core: Vec<Bead>, gate: Vec<Bead>,
     pub(super) cluster: Option<(u64, u32, Vec<(V3, Galaxy)>)>, isles: Vec<Isle>,
     /// Whether the ground in view is complete.
+    pub beacon_lit: bool,
     pub solid: bool, pub atom: Atom, pub wild: wild::Wild, pub beasts: beasts::Beasts, pub folk: folk::Folk,
 }
 /// Sizes of things by quality.
@@ -174,7 +175,7 @@ impl Canvas {
         if let Some(v) = &mut self.wild.town { v.clock += dt }
     }
     /// The layers of this frame, farthest first.
-    pub fn layers(&mut self, x: &Explorer, r: &Renderer, tier: usize, tan: [f64; 2], time: f64) -> (Vec<Layer<'_>>, Look) {
+    pub fn layers(&mut self, x: &Explorer, r: &mut Renderer, tier: usize, tan: [f64; 2], time: f64) -> (Vec<Layer<'_>>, Look) {
         let q = &SCOPES[tier.min(3)];
         let clock = (time % 3600.0) as f32;
         let cam = |eye: V3, axes: [V3; 3]| Camera { eye, axes, tan, time: clock };
@@ -221,6 +222,7 @@ impl Canvas {
         let show_space = lg < w - 0.7 && lg > land_from(place) - 0.6 && !open || lg < w - 0.7 && !self.solid && lg > 0.0;
         if show_space { self.field(x, q); self.system(x, r, q, tan) }
         self.shown.clear();
+        let tide = place.tide(x.years);
         if let (Some(l), Some(sys), Some(b)) = (&place.land, &place.system, place.path.body) && !self.tiles.is_empty() {
             let (eye, axes) = if x.feet.is_some() { (x.land_eye(), x.land_axes()) } else { let k = x.spin().conj(); (k.rot((x.system_eye() - sys.place(b, x.years, &place.rules)) * AU), axes.map(|a| k.rot(a))) };
             let under = x.feet.map_or(0.0, |f| f.ground);
@@ -229,6 +231,9 @@ impl Canvas {
         if x.feet.is_some() && lg < 3.4 && lg > -1.45 && let (Some(sys), Some(b)) = (&place.system, place.path.body) {
             let to = x.spin().conj().rot((sys.place(Where::Star(sys.sun() as u8), x.years, &place.rules) - sys.place(b, x.years, &place.rules)).norm());
             self.wild.look(x, tier, x.land_eye(), x.land_axes(), tan, to, &self.shown);
+            if let Some(field) = tide {
+                self.wild.port(r, x, field, self.beacon_lit);
+            }
             self.beasts.look(x, tier, x.land_eye(), x.land_axes(), tan, to);
             if let Some(town) = &self.wild.town {
                 self.beasts.crowd(town, x, tier, tan, to);
@@ -264,7 +269,7 @@ impl Canvas {
             let to = turn.conj().rot((sys.place(Where::Star(sys.sun() as u8), x.years, &place.rules) - sys.place(b, x.years, &place.rules)).norm());
             let fade = if s.solid { down(land_from(place) - 0.45, land_from(place) - 0.05) } else { 0.0 };
             if fade > 0.0 || x.feet.is_some() {
-                out.push(Layer::Land(LandView { planet: l.seed, cam: cam(eye, axes), radius: l.radius, tiles: &s.shown, fade: if x.feet.is_some() && !show_space { 1.0 } else { fade }, sun: to, sun_color: sunlight(sun.temp), bright: 1.0, air: l.air.blue.map(|v| v * l.air.dense as f32), scale: l.air.scale, cloud: l.air.cloud, cloud_tint: l.air.cloud_tint, cloud_height: 4200.0, seed: (l.seed % 997) as f32 / 997.0, sea: if l.climate == Climate::Lava { 2 } else { l.has_sea() as u8 }, plant: f3(l.plant), living: s.folk.shows(l.seed), realm: s.folk.lands, sky: 1.0, sky_turn: turn, wild: if x.feet.is_some() && lg < 3.4 { s.wild.view(l, tier).map(|w| WildView { herd: s.beasts.view(), open: s.beasts.open, ..w }) } else { None } }));
+                out.push(Layer::Land(LandView { tide: tide.unwrap_or_default(), planet: l.seed, cam: cam(eye, axes), radius: l.radius, tiles: &s.shown, fade: if x.feet.is_some() && !show_space { 1.0 } else { fade }, sun: to, sun_color: sunlight(sun.temp), bright: 1.0, air: l.air.blue.map(|v| v * l.air.dense as f32), scale: l.air.scale, cloud: l.air.cloud, cloud_tint: l.air.cloud_tint, cloud_height: 4200.0, seed: (l.seed % 997) as f32 / 997.0, sea: if l.climate == Climate::Lava { 2 } else { l.has_sea() as u8 }, plant: f3(l.plant), living: s.folk.shows(l.seed), realm: s.folk.lands, sky: 1.0, sky_turn: turn, wild: if x.feet.is_some() && lg < 3.4 { s.wild.view(l, tier).map(|w| WildView { herd: s.beasts.view(), open: s.beasts.open, ..w }) } else { None } }));
             }
             look.ao = 0.0;
             // Under the trees it is dark, on ice it is glaring: the eye gets used to both.

@@ -18,6 +18,8 @@ struct U {
     town: vec4<f32>,   // centre relative to the eye; w: outer street radius, 0 for no settlement
     east: vec4<f32>,   // the first avenue; w: radius of the first row of houses
     south: vec4<f32>,  // the other avenue; w: row spacing
+    tide_diag: vec4<f32>, // quadratic (xx, yy, zz) in metres, w: maximum displacement
+    tide_mix: vec4<f32>,  // quadratic (xy, yz, zx), already doubled
     shade: array<mat4x4<f32>, 3>,
 };
 @group(0) @binding(0) var<uniform> u: U;

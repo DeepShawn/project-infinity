@@ -9,6 +9,7 @@ pub(super) struct Survey {
     travel: bool,
     ferry: bool,
     loom: bool,
+    coast: bool,
 }
 
 #[derive(PartialEq)]
@@ -25,6 +26,7 @@ impl Survey {
         (plan.stop.is_some() || std::env::var_os("INFINITY_SURVEY").is_some() || std::env::var_os("INFINITY_SELFTEST").is_some() || std::env::args().any(|v| v == "--selftest"))
             .then(|| Self {
                 travel: plan.stop.is_some() && std::env::var_os("INFINITY_TRAVEL_TEST").is_some(),
+                coast: plan.stop.is_some() && std::env::var_os("INFINITY_COAST_TEST").is_some(),
                 loom: plan.stop.is_some() && std::env::var_os("INFINITY_LOOM_TEST").is_some(),
                 ferry: plan.stop.is_some() && std::env::var_os("INFINITY_FERRY_TEST").is_some(),
                 ..Self::default()
@@ -39,6 +41,10 @@ impl Survey {
         crate::simulator::submitted(app.r.presented);
         let view = app.screen();
         let control = match view {
+            "home" if self.coast => "rooms",
+            "atlas" if self.coast => "beacon",
+            "beacon" if self.coast && app.spot("beacon-land").is_some() => "beacon-land",
+            "beacon" if self.coast => "beacon-sail",
             "loom" if self.loom && app.spot("loom-file").is_some() => "loom-file",
             "loom" if self.loom => "loom-play",
             "chamber" if self.loom && app.spot("next").is_some() => "next",
@@ -74,6 +80,7 @@ impl Survey {
         // The ferry observation contains only the numeric dial, time,
         // navigation and validation fields. It runs in timed checks only.
         let flight = match view {
+            "beacon" if self.coast => Some(app.peek()),
             "loom" if self.loom => Some(app.peek()),
             "chamber" if self.loom && control=="ruler-stamp" => app.handoff_measure(),
             "harbor" | "postlight" if self.ferry => Some(app.peek()),
@@ -89,6 +96,22 @@ impl Survey {
             self.since = None;
             // Explicit timed travel checks report the numeric preview and
             // another touch target. Never print player text or file contents.
+            if self.coast && view == "beacon" {
+                // Only fixed station numbers and physical quantities. Emit after
+                // motion stops, together with the real dial at this window size.
+                if let Some(value) = next.flight.as_ref() {
+                    log::info!("PROBE tide {value}");
+                }
+                if let Some([x,y,w,h]) = app.spot("beacon-time") {
+                    let [left,right,middle] = [x,x+w,y+h/2.].map(|n| (n*scale).round() as i32);
+                    log::info!("PROBE dial {left} {right} {middle}");
+                    for extra in ["beacon-less", "beacon-more", "beacon-undo", "beacon-backtime"] {
+                        if let Some(pt)=app.spot(extra).and_then(|r|center(r,size,scale)) {
+                            log::info!("PROBE hit {view} {extra} {} {} {} {}",pt[0],pt[1],size.0,size.1);
+                        }
+                    }
+                }
+            }
             if self.loom {
                 if let Some(value) = next.flight.as_ref() {
                     log::info!("PROBE weave {value}");

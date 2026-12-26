@@ -25,6 +25,7 @@ impl Screen for Atlas {
         let dark = self.dark;
         let mut go = Go::Stay;
         let mut open_loom = false;
+        let mut open_coast = false;
         {
             let mut p = cx.pen();
             let (w, h, u) = (p.w, p.h, p.u);
@@ -88,9 +89,11 @@ impl Screen for Atlas {
             if let Some(n) = rows.checked_mul(cols).and_then(|k| k.checked_sub(STAGES.len())).filter(|&n| n >= 2) {
                 let center = if rows % 2 == 1 { x0 + cw - step_x * n as f32 * 0.5 } else { x0 + step_x * n as f32 * 0.5 };
                 let bottom = y0 + ch - step_y * 0.5;
-                let width = (step_x * n as f32 - 8.0 * u).min(144.0 * u);
+                let width = (step_x * n as f32 * 0.5 - 5.0 * u).min(100.0 * u);
                 let height = (step_y - 6.0 * u).min(41.0 * u);
-                open_loom = p.pill(id("loom"), center - width * 0.5, bottom - height * 0.5, width, height, "折光工坊", true);
+                let short = width < 67.0*u;
+                open_loom = p.pill(id("loom"), center - width - 2.5*u, bottom - height * 0.5, width, height, if short {"折光"} else {"折光工坊"}, true);
+                open_coast = p.pill(id("beacon"), center + 2.5*u, bottom - height * 0.5, width, height, if short {"潮汐"} else {"潮汐信标"}, true);
             }
             let by = if tall || short { h - sb - 34.0 * u } else { h - sb - 26.0 * u };
             let (b0, b1) = if tall || short { (sl + 0.27 * aw, sl + 0.69 * aw) } else { (x0 + 0.25 * cw, x0 + 0.72 * cw) };
@@ -101,6 +104,11 @@ impl Screen for Atlas {
         }
         if open_loom && matches!(&go, Go::Stay) {
             go = Go::Push(Box::new(super::loom::Desk::author(cx.host)));
+        }
+        if open_coast && matches!(&go, Go::Stay) {
+            if let Some(screen)=super::beacon::Beacon::open(cx.host) {
+                go=Go::Push(Box::new(screen))
+            } else { cx.play(inf_audio::Kind::Deny,0.8,1.) }
         }
         let warm = smooth(self.enter);
         if let Some(r) = &mut self.room { r.preview(cx, Look { exposure: 0.85 * warm, vignette: 0.5, ..Look::default() }) }

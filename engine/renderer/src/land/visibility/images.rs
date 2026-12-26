@@ -73,6 +73,7 @@ fn terrain_matches_all_draws() {
         let view = LandView {
             cam,
             planet: SEED,
+            tide: Default::default(),
             radius: world.radius,
             tiles: &ids,
             fade: 1.,
@@ -136,4 +137,138 @@ fn terrain_matches_all_draws() {
         );
         assert_eq!(changed, 0);
     }
+    check_tidal_coast(&mut r);
+}
+
+/// At the same real coast, compare GPU flooding with a second copy where
+/// the CPU raises each wet vertex from the sum of individual tidal sources.
+/// Keep lighting and the camera fixed to isolate the effect of the water.
+fn check_tidal_coast(r: &mut Renderer) {
+    use inf_core::m;
+    use inf_universe::{
+        rules::Rules,
+        system::{System, Where},
+        tide::{Field, Tide},
+    };
+    let rules = Rules::home();
+    let sys = System::new(860016082737780607, &rules);
+    let body = Where::Planet(2);
+    let land = &sys.planet(body).unwrap().land;
+    let centre = v3(-0.1767472562316, 0.4791127340911, 0.8597740374345).norm();
+    assert_eq!(land.climate, Climate::Garden);
+    assert!(land.height(centre, 1.).abs() < 0.01);
+    let east = V3::Y.cross(centre).norm();
+    let level = 15;
+    let cell = |a: f64| {
+        ((m::atan2(a, centre.z) * 2. / m::PI + 0.5) * (1u32 << level) as f64).floor() as u32
+    };
+    let (x, y) = (cell(centre.x), cell(centre.y));
+    let mut ids = vec![];
+    for i in x - 1..=x + 1 {
+        for j in y - 1..=y + 1 {
+            let id = TileId {
+                face: 4,
+                level,
+                x: i,
+                y: j,
+            };
+            let t = land.tile(id);
+            r.land.add(&r.gpu, land.seed, &t);
+            ids.push(id);
+        }
+    }
+    let canvas = r.gpu.canvas();
+    let out = canvas.create_view(&Default::default());
+    let slope = [0.70, 0.525];
+    let draw = |r: &mut Renderer, key, tide| {
+        let cam = Camera {
+            eye: centre * (land.radius + 235.),
+            axes: [east, centre.cross(east), centre],
+            tan: slope,
+            time: 100.,
+        };
+        let view = LandView {
+            planet: key,
+            cam,
+            radius: land.radius,
+            tiles: &ids,
+            fade: 1.,
+            sun: (centre + east).norm(),
+            sun_color: [1.0, 0.9, 0.8],
+            bright: 1.,
+            air: land.air.blue,
+            scale: land.air.scale,
+            cloud: 0.,
+            cloud_tint: land.air.cloud_tint,
+            cloud_height: 4200.,
+            seed: 0.437,
+            sea: 1,
+            plant: land.plant.map(|v| v as f32),
+            living: false,
+            realm: 0.,
+            sky: 1.,
+            sky_turn: Quat::ID,
+            wild: None,
+            tide,
+        };
+        let frame = Frame {
+            layers: &[Layer::Land(view)],
+            mirror: false,
+            look: Look {
+                grain: 0.,
+                tan: slope.map(|v| v as f32),
+                ..Default::default()
+            },
+        };
+        r.render_to(&frame, &out);
+        r.gpu.read(&canvas)
+    };
+    let mut pair = vec![];
+    for hours in [7., 22.] {
+        let tide = Tide::at(&sys, body, hours / 8766., &rules).unwrap();
+        let mut crossed = 0;
+        for &id in &ids {
+            let mut t = land.tile(id);
+            for v in &mut t.verts {
+                if v.nrm[3] != 127 {
+                    continue;
+                }
+                let [x, y, z] = v.pos.map(f64::from);
+                let q = v3(x, y, z);
+                let n = (q + t.center).norm();
+                let sea: f64 = tide.sources.iter().map(|s| s.height(n)).sum();
+                let before = f64::from(v.deep);
+                let after = before + sea;
+                if (before > 0.) != (after > 0.) {
+                    crossed += 1;
+                }
+                v.pos = (q + n * (after.max(0.) - before.max(0.))).f32();
+                v.deep = after as f32;
+            }
+            r.land.add(&r.gpu, land.seed + 1, &t);
+        }
+        let real = draw(r, land.seed, tide.field);
+        let check = draw(r, land.seed + 1, Field::default());
+        assert_eq!(real.len(), (SIZE.0 * SIZE.1 * 4) as usize);
+        assert_eq!(real.len(), check.len());
+        let difference = real
+            .iter()
+            .zip(check)
+            .map(|(a, b)| f64::from(a.abs_diff(b)))
+            .sum::<f64>()
+            / (real.len() as f64);
+        println!(
+            "tide {hours} h: {:.5} m, {crossed} wet/dry reversals, mean absolute byte error {difference:.6}",
+            tide.field.height(centre)
+        );
+        assert!(crossed > 300 && difference < 0.5);
+        pair.push(real);
+    }
+    let changed = pair[0]
+        .chunks_exact(4)
+        .zip(pair[1].chunks_exact(4))
+        .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 5))
+        .count();
+    println!("tide high vs low: {changed} changed pixels");
+    assert!(changed > (SIZE.0 * SIZE.1 / 10) as usize);
 }

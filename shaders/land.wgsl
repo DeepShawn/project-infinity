@@ -10,6 +10,17 @@ struct V {
     o.n = a.nrm.xyz;
     o.col = a.col;
     o.deep = a.deep;
+    if (u.tide_diag.w > 0.0 && a.nrm.w > 0.5) {
+        // Keep the radius out of the final subtract. Even at planetary
+        // distances, an ankle-deep channel should not jump in metre steps.
+        let radial = normalize(u.up.xyz * (u.air.size.x + u.up.w) + o.q);
+        let level = dot(u.tide_diag.xyz, radial * radial)
+                  + dot(u.tide_mix.xyz, radial * radial.yzx);
+        o.deep = a.deep + level;
+        let delta = radial * (max(o.deep, 0.0) - max(a.deep, 0.0));
+        o.q += delta;
+        o.p += delta;
+    }
     o.fade = a.off.w;
     o.pos = project(u.c, o.q);
     o.z = o.pos.w;

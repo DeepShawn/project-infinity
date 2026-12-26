@@ -47,7 +47,7 @@ pub struct Land {
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct Vert { /** Metres from the centre of the tile. */ pub pos: [f32; 3], /** Metres below the sea; negative on land. */ pub deep: f32, pub nrm: [i8; 4], pub col: [u8; 4] }
+pub struct Vert { /** Metres from the centre of the tile. */ pub pos: [f32; 3], /** Metres below the sea; negative on land. */ pub deep: f32, /** Snorm xyz and a saltwater mask (w) for equilibrium tides. */ pub nrm: [i8; 4], pub col: [u8; 4] }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TileId { pub face: u8, pub level: u8, pub x: u32, pub y: u32 }
@@ -289,16 +289,28 @@ impl Land {
     }
     /// Builds the mesh of one tile.
     pub fn tile(&self, id: TileId) -> Tile {
-        let n = GRID + 1;
         let step = self.radius * id.span() / GRID as f64;
-        let finest = 1.6 * step;
-        let center = id.dir(0.5, 0.5) * self.radius;
+        self.patch(id, 1.6 * step, 0.035 * self.radius * id.span() + 2.0 * step, |x, y| {
+            id.dir(x as f64 / GRID as f64, y as f64 / GRID as f64)
+        })
+    }
+    /// A grid addressed in local survey coordinates. Use the same sampling
+    /// and surface construction as the quadtree, with a neighbour ring on
+    /// every side. The callback maps grid indices (including -1 and GRID+1)
+    /// to unit surface directions. Its id belongs to a separate cache.
+    pub fn survey(&self, id: TileId, step: f64, dir: impl Fn(i32, i32) -> V3) -> Tile {
+        self.patch(id, 1.0, step * (0.035 * GRID as f64 + 2.0), dir)
+    }
+    fn patch(&self, id: TileId, finest: f64, drop: f64, dir: impl Fn(i32, i32) -> V3) -> Tile {
+        let n = GRID + 1;
+        let mid = GRID as i32 / 2;
+        let center = dir(mid, mid) * self.radius;
         // One extra ring of samples gives normals that agree with the neighbours.
         let e = n + 2;
         let mut p = vec![V3::ZERO; e * e];
         let mut hs = vec![(0.0, 0.0); e * e];
         for y in 0..e { for x in 0..e {
-            let d = id.dir((x as f64 - 1.0) / GRID as f64, (y as f64 - 1.0) / GRID as f64);
+            let d = dir(x as i32 - 1, y as i32 - 1);
             let (h, w) = self.shape(d, finest);
             hs[y * e + x] = (h, w);
             p[y * e + x] = d * (self.radius + h);
@@ -319,9 +331,8 @@ impl Land {
             lo = lo.min(h);
             hi = hi.max(h);
             let b = |v: f64| (v * 127.0) as i8;
-            verts.push(Vert { pos: q.f32(), deep: (w - h) as f32, nrm: [b(nr.x), b(nr.y), b(nr.z), 0], col: c.map(|v| (m::pow(v, 1.0 / 2.2) * 255.0) as u8) });
+            verts.push(Vert { pos: q.f32(), deep: (w - h) as f32, nrm: [b(nr.x), b(nr.y), b(nr.z), if self.climate == Climate::Garden && w == 0.0 { 127 } else { 0 }], col: c.map(|v| (m::pow(v, 1.0 / 2.2) * 255.0) as u8) });
         } }
-        let drop = 0.035 * self.radius * id.span() + 2.0 * step;
         for side in 0..4 { for k in 0..n {
             let i = match side { 0 => k, 1 => (n - 1) * n + k, 2 => k * n, _ => k * n + n - 1 };
             let mut v = verts[i];

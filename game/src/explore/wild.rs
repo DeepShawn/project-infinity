@@ -261,6 +261,11 @@ impl Wild {
     }
     /// Things in the picture, kinds of meshes, tiles with grass.
     pub fn count(&self) -> [usize; 3] { [self.items.len(), self.sets.len(), self.turf.len()] }
+    pub(super) fn port(&mut self, r: &mut Renderer, x: &Explorer, tide: inf_universe::tide::Field, lit: bool) {
+        if self.buckets.len() == KINDS * LODS && x.here.land.as_ref().is_some_and(|l| l.seed == self.world) {
+            super::port::visit(r, x, &mut self.items, &mut self.sets, tide, lit);
+        }
+    }
     pub fn view(&self, l: &Land, tier: usize) -> Option<WildView<'_>> {
         if l.seed != self.world { return None }
         let q = &SCOPES[tier.min(3)];

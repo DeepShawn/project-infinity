@@ -72,7 +72,7 @@ impl Screen for Passage {
         let empty = Summary::default();
         let s = self.pack.as_ref().map_or(&empty, |p| &p.info);
         format!(
-            r#"{{"preview":{},"confirm":{},"exportable":{},"tick":{},"bodies":{},"hash":"{:016x}","rooms":{},"marks":{},"drafts":{},"scripts":{},"charts":{},"courier":{},"cities":{},"visit":{},"omitted":{}}}"#,
+            r#"{{"preview":{},"confirm":{},"exportable":{},"tick":{},"bodies":{},"hash":"{:016x}","rooms":{},"marks":{},"drafts":{},"scripts":{},"charts":{},"coast":{},"courier":{},"cities":{},"visit":{},"omitted":{}}}"#,
             self.incoming,
             self.confirm,
             self.pack.is_some(),
@@ -84,6 +84,7 @@ impl Screen for Passage {
             s.drafts,
             s.scripts,
             s.charts,
+            s.coast,
             s.courier,
             s.cities,
             s.visit.as_ref().map_or(0, |v| v.1),
@@ -241,6 +242,9 @@ impl Screen for Passage {
                     vec![]
                 };
                 let mut detail = detail;
+                if s.coast > 0 {
+                    detail.push(("潮汐信标", format!("已过 {} 段 · 共三段", s.coast)));
+                }
                 if s.charts > 0 {
                     detail.push(("渡星", format!("{} 张航图", s.charts)));
                 }

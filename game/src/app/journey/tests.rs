@@ -92,8 +92,9 @@ fn only_portable_documents_and_progress_travel() {
         Profile::load(trip.base.raw(b"PROF").unwrap()),
         Some(p.clone())
     );
+    let absent = ["visit", "charts", "loom", crate::tide::voyage::SLOT];
     for (key, tag) in &FILES[1..] {
-        if matches!(*key, "visit" | "charts" | "loom") {
+        if absent.contains(key) {
             assert!(trip.base.raw(tag).is_none());
             continue;
         }
@@ -106,7 +107,9 @@ fn only_portable_documents_and_progress_travel() {
         }
         assert_eq!(trip.base.raw(tag), h.load(key).as_deref());
     }
-    assert_eq!(trip.base.chunks.len() + 2, FILES.len());
+    // The protocol header travels alongside exactly these v1 documents.
+    assert_eq!(trip.base.chunks.len(), FILES.len() - absent.len() + 1);
+    assert_eq!(trip.info.coast, 0);
     assert_eq!(trip.base.get::<u16>(PASS), Ok(Some(V1)));
     assert!(Pack::collect(&h, &p).unwrap().info.omitted);
 }
@@ -360,4 +363,45 @@ fn a_private_workshop_travels_as_an_unproven_copy() {
     sender.save(SLOT, None);
     assert!(switch(&mut sender, &mut profile, None));
     assert_eq!(sender.load(SLOT), Some(page.encode()));
+}
+
+#[test]
+fn signed_crossings_are_remeasured_and_isolated_in_transit() {
+    use crate::tide::{
+        Coast,
+        voyage::{Log, SLOT},
+    };
+    let c = Coast::new().unwrap();
+    let mut sender = Quiet::default();
+    let p = Profile::default();
+    let log = Log::restore(&c, [420, 687, 0]).unwrap();
+    sender.save(SLOT, Some(&log.pack()));
+    let trip = Pack::collect(&sender, &p).unwrap();
+    assert_eq!(trip.info.coast, 2);
+    assert_eq!(trip.base.get::<u16>(PASS), Ok(Some(WITH_COAST)));
+    let mut altered = trip.base.clone();
+    altered.put(PASS, &WITH_LOOM);
+    assert!(Pack::inspect(altered).is_none());
+    let mut forged = trip.base.clone();
+    let mut other_log = Save::new(Kind::Profile);
+    other_log.put(b"TIDE", &[1u16, 420, 705, 746]);
+    forged
+        .chunks
+        .iter_mut()
+        .find(|(k, _)| *k == tag(b"COAS"))
+        .unwrap()
+        .1 = other_log.encode();
+    assert!(Pack::inspect(forged).is_none());
+    let mut other = Quiet::default();
+    let mut player = Profile::default();
+    let home = Log::restore(&c, [300, 0, 0]).unwrap();
+    other.save(SLOT, Some(&home.pack()));
+    assert!(switch(&mut other, &mut player, Some(trip)));
+    assert_eq!(Log::unpack(&c, &other.load(SLOT).unwrap()), Some(log));
+    let lamp = Log::restore(&c, [420, 687, 746]).unwrap();
+    other.save(SLOT, Some(&lamp.pack()));
+    assert_eq!(Pack::collect(&other, &player).unwrap().info.coast, 3);
+    assert!(switch(&mut other, &mut player, None));
+    assert_eq!(Log::unpack(&c, &other.load(SLOT).unwrap()), Some(home));
+    assert_eq!(Log::unpack(&c, &sender.load(SLOT).unwrap()), Some(log));
 }

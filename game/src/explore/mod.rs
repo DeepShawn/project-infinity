@@ -9,6 +9,7 @@ pub mod folk;
 pub mod ground;
 pub mod micro;
 pub mod path;
+pub(crate) mod port;
 pub mod quest;
 pub mod ride;
 pub mod sight;
@@ -57,6 +58,14 @@ pub const CLUSTER: u32 = 400;
 /// A path with everything along it worked out.
 pub struct Place { pub path: Path, pub seed: u64, pub rules: Rules, pub galaxy: Option<Galaxy>, pub system: Option<System>, pub land: Option<Land>, pub grain: Grain }
 impl Place {
+    /// The survey planet carries its tides into the open world, including
+    /// visits by address and time reversal. Other worlds retain their datum.
+    pub fn tide(&self, years: f64) -> Option<inf_universe::tide::Field> {
+        let sys = self.system.as_ref()?;
+        if sys.seed != crate::tide::SYSTEM || self.path.body != Some(crate::tide::BODY)
+            || self.rules != Rules::home() { return None }
+        Some(inf_universe::tide::Tide::at(sys, crate::tide::BODY, years, &self.rules)?.field)
+    }
     pub fn new(home: u64, own: Option<Rules>, path: Path) -> Place {
         let (seed, rules) = universe(home, path.ring, own);
         let mut p = Place { path: Path { ring: path.ring % RING, ..Path::default() }, seed, rules, galaxy: None, system: None, land: None, grain: Grain::new(seed, None) };
@@ -188,7 +197,7 @@ impl Explorer {
             let dir = if dir.len2() > 0.5 { dir.norm() } else { V3::X };
             let f = a.fwd - dir * a.fwd.dot(dir);
             let mut f = Feet { dir, fwd: if f.len2() > 1e-9 { f.norm() } else { dir.any_perp() }, pitch: a.pitch, ground: 0.0 };
-            f.ground = level(l, dir, 1.0);
+            f.ground = footing(l, dir, 1.0, e.here.tide(e.years));
             e.feet = Some(f);
         }
         e
@@ -578,7 +587,9 @@ impl Explorer {
         let v = (2.6 + 1.5 * h).min(0.25 * r);
         let w = (s.walk[0].hypot(s.walk[1])).max(1.0);
         f.go(s.walk[0] / w * v * dt / r, s.walk[1] / w * v * dt / r);
-        let g = level(l, f.dir, (h * 0.03).clamp(0.4, 4000.0));
+        let tide = self.here.tide(self.years);
+        if tide.is_some() { port::keep_out(f, l, h) }
+        let g = footing(l, f.dir, (h * 0.03).clamp(0.4, 4000.0), tide);
         f.ground += (g - f.ground) * if h > 2000.0 { damp(3.0, dt) } else { damp(9.0, dt) };
         // Never below the ground.
         if f.ground + h < g + 1.2 { f.ground = g + 1.2 - h }
@@ -610,6 +621,11 @@ pub fn prospect(l: &Land, dir: V3) -> V3 {
     best.1
 }
 /// Height of what one stands on: ground, or water.
+fn footing(l: &Land, dir: V3, finest: f64, tide: Option<inf_universe::tide::Field>) -> f64 {
+    let Some(field) = tide else { return level(l, dir, finest) };
+    let (bed, water) = l.shape(dir, finest);
+    bed.max(if water == 0. { field.height(dir) } else { water })
+}
 pub fn level(l: &Land, dir: V3, finest: f64) -> f64 { l.surface(dir, finest) }
 
 #[cfg(test)]
