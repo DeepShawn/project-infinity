@@ -94,11 +94,13 @@ test.describe('落星信差', () => {
     // Drive the same on-screen stick as a player. No simulation or UI state is set.
     const touch = await page.context().newCDPSession(page)
     const move = async (dx: number, dy: number, arrived: (s: Awaited<ReturnType<Game['peek']>>) => boolean) => {
+      const point = (x: number, y: number) => [{ x, y, id: 2 }]
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(53, 385) })
+      // Establish a stationary origin after the finger has actually landed.
+      // CDP can take many simulation ticks to deliver touchStart.
       const initial = await g.peek()
       const trace = [initial]
       let last = Number(initial.tick)
-      const point = (x: number, y: number) => [{ x, y, id: 2 }]
-      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(53, 385) })
       await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(53 + dx, 385 + dy) })
       try {
         // A slow software renderer may take many seconds to display even a
@@ -114,17 +116,27 @@ test.describe('落星信差', () => {
           expect(Number(seen.tick)-Number(initial.tick),'所用模拟拍数').toBeLessThan(245)
           if(arrived(seen)) break
           const axis=dx?'w':'z'
-          expect(Math.abs(Number(seen[axis])-Number(trace.at(-2)![axis])),'角色前进距离').toBeGreaterThan(0.01)
+          const forward = axis==='w' ? Math.sign(dx) : Math.sign(dy)
+          expect(forward*(Number(seen[axis])-Number(trace.at(-2)![axis])),'角色前进距离').toBeGreaterThan(0.01)
           last=Number(seen.tick)
         }
       } finally {
         await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+        const released=await g.frames()
+        await expect.poll(()=>g.frames()).toBeGreaterThan(released+1)
+        trace.push(await g.peek())
         await info.attach(dx?'W 方向':'前进方向',{body:JSON.stringify(trace),contentType:'application/json'})
       }
     }
-    await move(17, 0, s => Number(s.w) > 2.52)
-    const released=await g.frames()
-    await expect.poll(()=>g.frames()).toBeGreaterThan(released+1)
+    // The renderer can keep moving while the lift is in transit. Use the
+    // same small reverse thumb adjustment a player can make after coasting.
+    await move(17, 0, s => Number(s.w) >= 2.48)
+    for(let attempt=0;attempt<3;attempt++){
+      const error=2.8-Number((await g.peek()).w)
+      if(Math.abs(error)<0.4) break
+      const dir=Math.sign(error)
+      await move(dir*(Math.abs(error)>1?12:9),0,s=>dir*(2.8-Number(s.w))<0.12)
+    }
     expect(Math.abs(Number((await g.peek()).w)-2.8)).toBeLessThan(0.48)
     await page.screenshot({ path: info.outputPath('across.png') })
     await move(0, -43, s => Boolean(s.done))
