@@ -37,6 +37,7 @@ test('接力菜单、回放刻度与横竖屏 @layout',async ({page}, info) => {
   await enter(g)
   await g.tap('pause')
   await g.spot('relay')
+  await g.settle()
   const frozen = await g.peek()
   expect(frozen.paused).toBe(true)
   const sizes = [page.viewportSize()!]
@@ -48,13 +49,16 @@ test('接力菜单、回放刻度与横竖屏 @layout',async ({page}, info) => {
   }
   await g.tap('relay')
   await g.reaches('relay')
+  // All targets can settle in the same frame while the transition veil
+  // is still covering the sign. Wait for 0.7 s of game time (fade: 0.55).
+  await g.settle()
   for(const v of sizes.reverse()) {
     await page.setViewportSize(v)
     await g.fits(['back','export-reel','step-back','step-next','scrub','replay','rate','relay-end','take'])
+    const region=await g.spot('replay')
     const shot=await page.screenshot({path:info.outputPath('relay-'+v.width+'.png')})
     // A touch target can still be registered if its ink was accidentally
     // queued after the render pass. Check the actual play sign and its bezel.
-    const region=await g.spot('replay')
     const visible=await page.evaluate(async ({region,bytes,v})=>{
       const image=await createImageBitmap(new Blob([Uint8Array.from(atob(bytes),c=>c.charCodeAt(0))]))
       const canvas=document.createElement('canvas')
