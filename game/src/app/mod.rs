@@ -17,6 +17,7 @@ mod inbox;
 mod loom;
 mod strand;
 mod letter;
+pub mod offline;
 pub mod pen;
 pub mod play;
 pub mod sandbox;
@@ -79,6 +80,10 @@ pub trait Host {
     fn fullscreen(&mut self) {}
     /// Leaves for the laboratory (see [`Caps::lab`]).
     fn lab(&mut self) {}
+    /// Platforms that can manage an offline copy may expose it here.
+    fn edition(&self) -> Option<offline::Edition> { None }
+    fn update_pending(&self) -> bool { false }
+    fn install(&mut self, _action: &str) {}
     fn submit(&mut self, id: u64, t: Task);
     fn poll(&mut self) -> Option<(u64, Done)>;
     /// Seconds since some moment, to measure how long things take.

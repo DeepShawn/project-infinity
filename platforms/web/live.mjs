@@ -61,6 +61,36 @@ try {
   await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated')
   result.device = await page.evaluate(() => JSON.parse(window.infinity.game.stats()))
   await picture('home')
+  // This browser context is private to the test. Remove one delivered
+  // file from its copy, then use the same controls as a player to mend it.
+  const local = async n => {
+    await page.waitForFunction(lost => {
+      const e = window.infinity.page.edition()
+      return e.ready > 0 && e.ready + lost === e.total && e.phase === (lost ? 'damaged' : 'ready')
+    }, n)
+    return page.evaluate(() => window.infinity.page.edition())
+  }
+  const installed = await local(0)
+  assert.equal(installed.build, result.build)
+  assert.equal(await page.evaluate(async () => {
+    const scope = (await navigator.serviceWorker.ready).scope
+    const keys = (await caches.keys()).filter(k => k.startsWith('project-infinity:' + scope + ':'))
+    if (keys.length !== 1) return false
+    return (await caches.open(keys[0])).delete('./OFL.txt')
+  }), true)
+  await tap('set')
+  await enter('settings')
+  await tap('offline')
+  await enter('offline')
+  const missing = await local(1)
+  await tap('repair')
+  const repaired = await local(0)
+  assert.deepEqual(repaired, installed)
+  await picture('repaired')
+  await tap('back')
+  await enter('settings')
+  await tap('back')
+  await enter('home')
   await tap('letter')
   await enter('letter')
   await tap('send-star')
@@ -79,6 +109,10 @@ try {
   const cached = await page.reload()
   assert.equal(cached?.fromServiceWorker(), true, '未由离线缓存响应')
   await enter('home')
+  const restored = await local(0)
+  assert.deepEqual(restored, installed)
+  assert.equal(await page.evaluate(async () => (await fetch('./OFL.txt')).ok), true)
+  result.install = { installed, missing, repaired, restored }
   await tap('letter')
   await enter('letter')
   await page.waitForFunction(() => JSON.parse(window.infinity.game.peek()).stage === 1)

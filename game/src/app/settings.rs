@@ -143,6 +143,7 @@ impl Screen for Settings {
             info(&caps.name.chars().take(20).chain(['…']).collect::<String>()),
             info(""),
         ];
+        let offline = cx.host.edition().is_some();
         let (motion, lab) = (cx.host.caps().motion, cx.host.caps().lab);
         let (mut wants, mut leave, mut wipe, mut change_tier) = (false, false, false, false);
         let mut go = Go::Stay;
@@ -311,7 +312,8 @@ impl Screen for Settings {
                     }
                     y += l.row;
                 }
-                let gap = if lab { (0.22 * w).min(120. * u) } else { 0. };
+                let gap = if offline { (0.31 * w).min(154. * u) }
+                    else if lab { (0.22 * w).min(120. * u) } else { 0. };
                 let y = l.bottom - 41. * u;
                 if lab
                     && p.word(
@@ -325,6 +327,9 @@ impl Screen for Settings {
                     )
                 {
                     leave = true
+                }
+                if offline && p.word(id("offline"), c, y, 14. * u, 0.1, "离线与更新", of(IVORY, 0.90)) {
+                    go = Go::Push(Box::<super::offline::Offline>::default())
                 }
                 if p.word(
                     id("wipe"),

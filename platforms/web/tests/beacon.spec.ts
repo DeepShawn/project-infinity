@@ -64,7 +64,7 @@ test('从镜滩到灯塔的实测海图、图例与跟随镜头 @layout @gpu',as
   g.clean()
 })
 
-test('跟潮取镜、碰桥倒行、撤段、离线点灯和探访原址',async({page,browserName,context},info)=>{
+test('跟潮取镜、碰桥倒行、撤段、离线点灯和探访原址 @expedition',async({page,browserName,context},info)=>{
   test.setTimeout(540_000)
   const g=await new Game(page,info).open('&sw=1')
   await go(g)

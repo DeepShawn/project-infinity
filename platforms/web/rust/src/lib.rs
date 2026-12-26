@@ -27,6 +27,15 @@ extern "C" {
     #[wasm_bindgen(method, js_name = wantMotion)] fn want_motion(this: &Page);
     #[wasm_bindgen(method)] fn fullscreen(this: &Page);
     #[wasm_bindgen(method)] fn lab(this: &Page);
+    #[wasm_bindgen(method)] fn edition(this: &Page) -> Edition;
+    #[wasm_bindgen(method, js_name = updatePending)] fn update_pending(this: &Page) -> bool;
+    #[wasm_bindgen(method)] fn install(this: &Page, action: &str);
+    pub type Edition;
+    #[wasm_bindgen(method, getter)] fn build(this: &Edition) -> String;
+    #[wasm_bindgen(method, getter)] fn candidate(this: &Edition) -> String;
+    #[wasm_bindgen(method, getter)] fn ready(this: &Edition) -> u32;
+    #[wasm_bindgen(method, getter)] fn total(this: &Edition) -> u32;
+    #[wasm_bindgen(method, getter)] fn phase(this: &Edition) -> String;
     #[wasm_bindgen(method)] fn submit(this: &Page, id: f64, task: Uint8Array) -> bool;
     #[wasm_bindgen(method)] fn clock(this: &Page) -> f64;
 }
@@ -55,6 +64,15 @@ impl Host for Browser {
     fn want_motion(&mut self) { self.page.want_motion() }
     fn fullscreen(&mut self) { self.page.fullscreen() }
     fn lab(&mut self) { self.page.lab() }
+    fn update_pending(&self) -> bool { self.page.update_pending() }
+    fn edition(&self) -> Option<inf_game::app::offline::Edition> {
+        let e = self.page.edition();
+        Some(inf_game::app::offline::Edition {
+            build: e.build(), candidate: e.candidate(), phase: e.phase(),
+            ready: e.ready(), total: e.total(),
+        })
+    }
+    fn install(&mut self, action: &str) { self.page.install(action) }
     fn submit(&mut self, id: u64, t: Task) { if !self.page.submit(id as f64, Uint8Array::from(&t.to_bytes()[..])) { self.here.submit(id, t) } }
     fn poll(&mut self) -> Option<(u64, Done)> { let d = self.done.borrow_mut().pop_front(); d.or_else(|| self.here.poll()) }
     fn clock(&self) -> f64 { self.page.clock() }

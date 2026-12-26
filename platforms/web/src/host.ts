@@ -3,6 +3,7 @@ import { work, type Game } from './wasm/infinity.js'
 import { listen } from './motion'
 import type { Sound } from './sound'
 import type { Store } from './store'
+import { Installer, type Edition } from './install'
 
 const CODE = /[#&]w=([A-Za-z0-9_-]+)/
 
@@ -17,7 +18,17 @@ export class Page {
   private ready = false
   private readonly file = document.createElement('input')
 
-  constructor(private readonly store: Store, private readonly voice: Sound, module: WebAssembly.Module) {
+  readonly installer: Installer
+  edition(): Edition { return this.installer.view }
+  updatePending(): boolean { return !!this.installer.view.candidate }
+  install(action: string): void { this.installer.act(action) }
+
+  constructor(private readonly store: Store, private readonly voice: Sound, module: WebAssembly.Module, build: string) {
+    this.installer = new Installer(build, async () => {
+      if (this.game?.screen() !== 'offline') return false
+      this.game.hide()
+      return await this.store.settled() && this.game.screen() === 'offline'
+    }, () => { if (!document.hidden) this.game?.show() })
     try {
       const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'infinity' })
       this.worker = w

@@ -127,7 +127,7 @@ type Me = { mood: string; speed: number; dead: boolean; at: [number, number]; ti
 
 test.describe('动物', () => {
 test.use({ viewport: { width: 300, height: 600 } })
-test('动物：点一只，把整群拖回最早的祖先，再成为它、奔跑、倒流 @gpu', async ({ page, browserName }, info) => {
+test('动物：点一只，把整群拖回最早的祖先，再成为它、奔跑、倒流 @gpu @expedition', async ({ page, browserName }, info) => {
   test.slow()
   test.skip(browserName !== 'chromium', '按住与拖动由 Chromium 的调试协议产生')
   const g = await new Game(page, info).open('', `#w=${MEADOW}`)

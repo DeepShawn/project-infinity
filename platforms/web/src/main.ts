@@ -8,6 +8,7 @@ import { ReserveWatch } from './reserve'
 import * as motion from './motion'
 import { Sound } from './sound'
 import { Store } from './store'
+import { coldStart } from './install'
 
 declare const __BUILD__: string
 const el = <T extends Element>(id: string) => document.getElementById(id) as unknown as T
@@ -26,25 +27,8 @@ function safe(): [number, number, number, number] {
   return [s.paddingLeft, s.paddingTop, s.paddingRight, s.paddingBottom].map((v) => parseFloat(v) || 0) as [number, number, number, number]
 }
 
-async function refresh(): Promise<void> {
-  if (!('serviceWorker' in navigator) || query.has('lab') || location.hostname === 'localhost' && !query.has('sw')) return
-  try {
-    const reg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
-    // A newer version is ready: start with it, before anything of the old one runs.
-    if (reg.waiting && navigator.serviceWorker.controller && !sessionStorage.getItem('fresh')) {
-      sessionStorage.setItem('fresh', '1')
-      await new Promise<void>((r) => { navigator.serviceWorker.oncontrollerchange = () => r(); reg.waiting?.postMessage('activate'); setTimeout(r, 1500) })
-      location.reload()
-      await new Promise(() => undefined)
-    }
-  } catch (e) { console.warn('无法离线保存', e) }
-}
-
 async function start(): Promise<void> {
-  // An unregistered site has no update to activate. Get the first frame on
-  // screen before asking the browser to install the offline copy.
-  const updating = 'serviceWorker' in navigator && !!navigator.serviceWorker.controller
-  if (updating) await refresh()
+  await coldStart()
   const voice = new Sound()
   const [module, font, store] = await Promise.all([engineModule(progress), fetch(fontUrl).then((r) => r.arrayBuffer()), query.has('lab') ? Store.blank() : Store.open()])
   const { memory } = await init({ module_or_path: module })
@@ -52,7 +36,7 @@ async function start(): Promise<void> {
   const phone = matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0
   const caps = new Float32Array([+matchMedia('(any-pointer: fine)').matches, +phone, +motion.able(), navigator.hardwareConcurrency || 2, (navigator as { deviceMemory?: number }).deviceMemory ?? 0])
   let view = el<HTMLCanvasElement>('view')
-  const page = new Page(store, voice, module)
+  const page = new Page(store, voice, module, __BUILD__)
   const dpr = () => Math.min(devicePixelRatio || 1, 3)
   const create = (gpu: boolean) => {
     view.width = Math.round(innerWidth * dpr())
@@ -77,8 +61,8 @@ async function start(): Promise<void> {
   const bytes = () => memory.buffer.byteLength + page.workerBytes
   Object.assign(window, { infinity: { game, page, voice, store, build: __BUILD__, frames: 0, memory: bytes } })
   run(game, page, voice, view, graphics, store, (t) => reserve.sample(t, bytes()))
-  if (!updating) requestAnimationFrame(() => requestAnimationFrame(() => { void refresh() }))
-  try { sessionStorage.removeItem('fresh') } catch { /* private tab */ }
+  requestAnimationFrame(() => requestAnimationFrame(() => { void page.installer.start() }))
+
 }
 
 function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, graphics: Graphics, store: Store, pressure: (time: number) => boolean): void {

@@ -51,6 +51,7 @@ impl Screen for Home {
         let t = self.t;
         let visit = self.visit.is_some();
         let away = cx.host.cabin().away();
+        let update = cx.host.update_pending();
         {
             let mut p = cx.pen();
             let (w, h, u) = (p.w, p.h, p.u);
@@ -78,6 +79,9 @@ impl Screen for Home {
                 if p.pill(id("harbor"), sl+153.0*u,st+16.0*u,68.0*u,32.0*u,"渡星",false)
                     && let Some(h)=super::harbor::Harbor::new(p.time.to_bits()) {go=Go::Push(Box::new(h))}
                 if p.orb(id("set"), w - sr - 30.0 * u, st + 32.0 * u, 17.0 * u, Icon::Gear, 0.0).clicked { go = Go::Push(Box::new(Settings::new())) }
+                if update && p.pill(id("update"), x - 58. * u, y + 44. * u, 116. * u, 37. * u, "新版已备好", true) {
+                    go = Go::Push(Box::<super::offline::Offline>::default())
+                }
                 p.ui.alpha = 1.0;
                 if visit && p.word(id("resume"), 0.5 * w, h - sb - if tall { 124.0 } else { 24.0 } * u, 15.0 * u, 0.2, "继续上次的房间", of(BRASS, 0.95 * b)) { go = Go::Stay; if let Some(q) = self.visit.take().and_then(|v| play::interrupted(&v)) { go = Go::Push(q) } }
             }

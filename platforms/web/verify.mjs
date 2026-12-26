@@ -1,5 +1,6 @@
 // Checks that a build is complete, stays within its budget and works under any path.
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
 import { join } from 'node:path'
 
@@ -17,6 +18,10 @@ const sw = readFileSync(join(out, 'sw.js'), 'utf8')
 const listed = JSON.parse(/const FILES = (\[.*\])/.exec(sw)[1]).map((f) => f.slice(2)).sort()
 const there = files.map((f) => f.slice(out.length + 1).replaceAll('\\', '/')).filter((f) => f !== 'sw.js').sort()
 if (JSON.stringify(listed) !== JSON.stringify(there)) fail.push('离线清单与文件不符')
+const checks = JSON.parse(/const CHECKS = (\[.*\])/.exec(sw)[1])
+const entries = JSON.parse(/const FILES = (\[.*\])/.exec(sw)[1])
+if (checks.length !== entries.length || entries.some((f,i) =>
+  checks[i] !== 'sha256-'+createHash('sha256').update(readFileSync(join(out, f))).digest('base64'))) fail.push('离线完整性记录与文件不符')
 const wasm = files.filter((f) => f.endsWith('.wasm'))
 for (const f of wasm) if (!WebAssembly.validate(readFileSync(f))) fail.push(`${f} 不是有效的 WebAssembly`)
 const first = files.filter((f) => !/icons|lab|sw\.js/.test(f)).reduce((n, f) => n + gzipSync(readFileSync(f)).length, 0)

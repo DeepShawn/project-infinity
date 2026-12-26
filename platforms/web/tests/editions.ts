@@ -1,0 +1,64 @@
+import { readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { extname, join } from 'node:path'
+import { manifest } from '../offline-build'
+
+const mime: Record<string,string> = {
+  '.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript',
+  '.wasm':'application/wasm','.otf':'font/otf','.png':'image/png','.webmanifest':'application/manifest+json',
+}
+
+/** Two snapshots at the same path. The first is the actual build artifact.
+ * Only a build label and the worker manifest change in the second fixture.
+ * Neither changes the Wasm or its storage adapters. */
+export async function editions() {
+  const dist = join(process.cwd(),'dist')
+  const source = readFileSync(join(dist, 'sw.js'),'utf8')
+  const files = JSON.parse(/const FILES = (\[.*\])/.exec(source)![1]) as string[]
+  const build = JSON.parse(/const BUILD = (".*")/.exec(source)![1]) as string
+  const next = build + '-B'
+  const releases = [new Map<string,Buffer>(),new Map<string,Buffer>()]
+  for(const file of files) {
+    const original = readFileSync(join(dist,file))
+    releases[0].set(file,original)
+    releases[1].set(file,file.endsWith('.js') ? Buffer.from(original.toString().replaceAll(build,next)) : original)
+  }
+  const template = readFileSync('sw.js','utf8')
+  if(manifest(template,releases[0],build)!==source) throw new Error('测试输入与正式包不同')
+  releases[1].set('./sw.js',Buffer.from(manifest(template,releases[1],next)))
+  releases[0].set('./sw.js',Buffer.from(source))
+  let which = 0
+  let corrupt = false
+  let disconnected = false
+  const prefix = '/project-infinity/'
+  const requests: string[] = []
+  const server = createServer((q,r)=>{
+    const path = new URL(q.url!, 'http://localhost').pathname
+    const file = path.startsWith(prefix) ? './' + (path.slice(prefix.length) || 'index.html') : ''
+    if (disconnected) { requests.push(path); q.socket.destroy(); return }
+    if (file === './companion.html') {
+      r.writeHead(200,{'content-type':'text/html'})
+      r.end('<title>同一目录里的第二页</title>')
+      return
+    }
+    const bytes = releases[which].get(file)
+    if(!bytes){r.writeHead(404);r.end();return}
+    r.writeHead(200,{'content-type':mime[extname(file)]??'text/plain','cache-control':'no-store'})
+    if(corrupt && file==='./OFL.txt') r.end('incomplete')
+    else r.end(bytes)
+  })
+  await new Promise<void>((resolve,reject)=>{
+    server.on('error',reject)
+    server.listen(0,'localhost',resolve)
+  })
+  const at=server.address()
+  if (!at || typeof at==='string') throw new Error('没有监听地址')
+  return {
+    home:'http://localhost:' + at.port + prefix, build, next, total:files.length,
+    swap:()=>{which=1},
+    corrupt:(on:boolean)=>{corrupt=on},
+    cut:()=>{disconnected=true},
+    requests,
+    close:()=>{ server.close(); server.closeAllConnections() },
+  }
+}

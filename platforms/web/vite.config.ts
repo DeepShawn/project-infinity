@@ -1,9 +1,11 @@
-import { createHash } from 'node:crypto'
+import { manifest } from './offline-build.ts'
 import { copyFileSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 
 const files = (dir: string): string[] => readdirSync(dir).flatMap((f) => { const p = join(dir, f); return statSync(p).isDirectory() ? files(p) : [p] })
+
+const build = [process.env.npm_package_version ?? JSON.parse(readFileSync(join(import.meta.dirname, 'package.json'), 'utf8')).version, process.env.GITHUB_SHA?.slice(0, 7) ?? 'local'].join(' · ')
 
 /** Writes a service worker that knows every file of this build, so the game also starts without a network. */
 function offline(): Plugin {
@@ -15,12 +17,8 @@ function offline(): Plugin {
     closeBundle() {
       copyFileSync(join(import.meta.dirname, '../../assets/fonts/OFL.txt'), join(out, 'OFL.txt'))
       const list = files(out).filter((f) => !f.endsWith('sw.js') && !f.endsWith('.map')).sort()
-      const hash = createHash('sha256')
-      for (const f of list) hash.update(relative(out, f)).update(readFileSync(f))
-      const names = list.map((f) => './' + relative(out, f).replaceAll('\\', '/'))
-      const worker = readFileSync(join(import.meta.dirname, 'sw.js'), 'utf8')
-      const version = hash.update(worker).digest('hex').slice(0, 12)
-      const code = worker.replace('__VERSION__', version).replace('__FILES__', JSON.stringify(names))
+      const entries = new Map(list.map(f => ['./' + relative(out, f).replaceAll('\\', '/'), readFileSync(f)] as const))
+      const code = manifest(readFileSync(join(import.meta.dirname, 'sw.js'), 'utf8'), entries, build)
       writeFileSync(join(out, 'sw.js'), code)
     },
   }
@@ -30,7 +28,7 @@ const size = (f: string) => { try { return statSync(join(import.meta.dirname, f)
 export default defineConfig({
   // Works under any path, such as https://name.github.io/project-infinity/.
   base: './',
-  define: { __WASM_SIZE__: size('src/wasm/infinity_bg.wasm'), __BUILD__: JSON.stringify([process.env.npm_package_version ?? JSON.parse(readFileSync(join(import.meta.dirname, 'package.json'), 'utf8')).version, process.env.GITHUB_SHA?.slice(0, 7) ?? 'local'].join(' · ')) },
+  define: { __WASM_SIZE__: size('src/wasm/infinity_bg.wasm'), __BUILD__: JSON.stringify(build) },
   server: { fs: { allow: ['../..'] } },
   worker: { format: 'es' },
   build: {

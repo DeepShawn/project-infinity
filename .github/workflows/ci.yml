@@ -106,8 +106,9 @@ jobs:
           - { browser: chromium, suite: WebGL, part: 4/4, filter: '--project=phone-webgl --project=small-phone --project=sideways --project=tablet --project=desktop --grep-invert @expedition' }
           - { browser: chromium, suite: WebGPU, part: 1/2, filter: '--project=phone-webgpu' }
           - { browser: chromium, suite: WebGPU, part: 2/2, filter: '--project=phone-webgpu' }
-          # Keep the long, continuous courier route separate from other WebGL flights.
-          - { browser: chromium, suite: Expedition, part: 1/1, filter: '--grep @expedition' }
+          # Group the sustained WebGL flights separately. The animal test also
+          # runs on WebGPU in the GPU shards, exactly once per backend.
+          - { browser: chromium, suite: Expedition, part: 1/1, filter: '--project=phone-webgl --grep @expedition' }
           - { browser: webkit, suite: WebKit, part: 1/1, filter: '' }
     steps:
       - uses: actions/checkout@v5
