@@ -34,10 +34,10 @@ pub struct Input { /** Right, forward. */ pub walk: [i8; 2], /** Right, up. */ p
 codec_struct!(Input { walk, look, turn, tilt, act, tap, cmds });
 /// Changes that do not come from a body in the room.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Cmd { /** Rewrites a law: which one, and its value. */ Law(u8, f64), Sew(u16, u16), Unsew(u16) }
+pub enum Cmd { /** Rewrites a law: which one, and its value. */ Law(u8, f64), Sew(u16, u16), Unsew(u16), Survey(u8) }
 impl Codec for Cmd {
-    fn enc(&self, w: &mut Writer) { match self { Cmd::Law(k, v) => { w.u8(0); w.u8(*k); w.f64(*v) } Cmd::Sew(a, b) => { w.u8(1); a.enc(w); b.enc(w) } Cmd::Unsew(a) => { w.u8(2); a.enc(w) } } }
-    fn dec(r: &mut Reader) -> Result<Self, DecodeError> { Ok(match r.u8()? { 0 => Cmd::Law(r.u8()?, r.finite()?), 1 => Cmd::Sew(Codec::dec(r)?, Codec::dec(r)?), 2 => Cmd::Unsew(Codec::dec(r)?), _ => return Err(DecodeError::BadValue("指令")) }) }
+    fn enc(&self, w: &mut Writer) { match self { Cmd::Law(k, v) => { w.u8(0); w.u8(*k); w.f64(*v) } Cmd::Sew(a, b) => { w.u8(1); a.enc(w); b.enc(w) } Cmd::Unsew(a) => { w.u8(2); a.enc(w) } Cmd::Survey(i) => { w.u8(3); w.u8(*i) } } }
+    fn dec(r: &mut Reader) -> Result<Self, DecodeError> { Ok(match r.u8()? { 0 => Cmd::Law(r.u8()?, r.finite()?), 1 => Cmd::Sew(Codec::dec(r)?, Codec::dec(r)?), 2 => Cmd::Unsew(Codec::dec(r)?), 3 => Cmd::Survey(r.u8()?), _ => return Err(DecodeError::BadValue("指令")) }) }
 }
 
 /// Something that happened this tick, for sound, light and messages.
@@ -352,6 +352,17 @@ impl Chamber {
             match c {
                 Cmd::Law(k, v) if p & power::LAWS != 0 => { set_law(&mut self.laws, *k, *v); self.rebuild(); for (b, t) in self.bodies.iter_mut().zip(&self.tags) { b.wake(); if t.thing != SHARD { b.bounce = self.level.things[t.thing as usize].bounce.max(self.laws.bounce) } } }
                 Cmd::Sew(x, y) if p & power::FOLD != 0 => { let n = self.level.portals.len(); if (*x as usize) < n && (*y as usize) < n && x != y && self.level.portals[*x as usize].free && self.level.portals[*y as usize].free { let s = self.sheet_of(self.actors[i].space); self.sew(s, *x, *y) } }
+                Cmd::Survey(index) if p & power::SURVEY != 0 => {
+                    if let Some(station) = self.built.stations.get(*index as usize).copied() {
+                        let s = self.sheet_of(self.actors[i].space);
+                        if self.sheets[s].levers & station.bit == 0 {
+                            let met = station.read(self, s).is_some_and(|r| station.goal.holds(&r));
+                            if met { self.sheets[s].levers |= station.bit }
+                            let space = station.space + (s * self.places()) as u16;
+                            self.emit(if met { What2::Lever } else { What2::Deny }, space, station.origin, 1.0);
+                        }
+                    }
+                }
                 Cmd::Unsew(x) if p & power::FOLD != 0 && self.level.portals.get(*x as usize).is_some_and(|p| p.free) => { let s = self.sheet_of(self.actors[i].space); self.unsew(s, *x) }
                 _ => {}
             }
@@ -749,6 +760,9 @@ impl Chamber {
                 if on || self.sheets[k].kept >> i & 1 == 1 { sig |= 1 << p.signal }
             }
             for (i, l) in level.levers.iter().enumerate() { if self.sheets[k].levers >> i & 1 == 1 { sig |= 1 << l.signal } }
+            for station in &self.built.stations {
+                if self.sheets[k].levers & station.bit != 0 { sig |= 1 << station.signal }
+            }
             let pulses = level.pulses.iter().fold(0u64, |a, p| a | 1 << p.signal);
             for p in &level.pulses { if ((self.clock + p.shift) / p.every).rem_euclid(1.0) * p.every < p.on { sig |= 1 << p.signal } }
             for i in 0..level.lasers.len() {

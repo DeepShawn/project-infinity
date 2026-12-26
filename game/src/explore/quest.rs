@@ -42,7 +42,7 @@ pub fn known(law: usize, solved: &dyn Fn(&str) -> bool) -> bool { let (a, b) = w
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test] fn every_law_has_a_place_and_every_room_belongs_to_one() {
+    #[test] fn every_law_has_a_place_and_every_main_room_belongs_to_one() {
         let c = cores(7, None);
         assert_eq!(c.iter().map(|c| c.law).collect::<Vec<_>>(), (0..7).collect::<Vec<_>>());
         assert_eq!(c, cores(7, None));
@@ -52,6 +52,10 @@ mod tests {
         assert_eq!(c[5].path.ring, 1);
         let mut rooms: Vec<usize> = LAWS.iter().flat_map(|l| l.rooms.iter().copied()).collect();
         rooms.sort();
-        assert_eq!(rooms, (0..crate::levels::STAGES.len()).collect::<Vec<_>>());
+        assert_eq!(rooms, (0..crate::levels::LAW_ROOMS).collect::<Vec<_>>());
+        for stage in &crate::levels::STAGES[crate::levels::LAW_ROOMS..] {
+            let l = crate::levels::build(stage);
+            assert!(!crate::survey::stations(&l).unwrap().is_empty());
+        }
     }
 }

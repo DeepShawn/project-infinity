@@ -539,24 +539,39 @@ fn ray_box(o: V4, d: V4, c: V4, h: V4, r: &M4) -> Option<(f64, V4)> {
     }
     (t0 <= t1 && t0 > 0.0).then_some((t0, n))
 }
+pub mod ruler;
+
+struct RayPart {
+    cross: Option<inf_spacetime::Crossing>,
+    lim: f64,
+    hit: Option<(f64, V4, What)>,
+}
+
+/// One straight piece. Instruments and physics see the same door, solid,
+/// body or aperture, including the priority of an exact contact on a seam.
+fn until_boundary(ar: &Arena, bodies: &[Rigid], space: SpaceId, o: V4, d: V4, left: f64, skip: Option<u16>) -> RayPart {
+    let cross = ar.net.first_crossing(space, o, o + d * left);
+    let lim = cross.as_ref().map_or(left, |c| c.t * left);
+    let mut hit: Option<(f64, V4, What)> = None;
+    let mut take = |r: Option<(f64, V4)>, w: What| if let Some((t, n)) = r && t <= lim && hit.is_none_or(|h| t < h.0) { hit = Some((t, n, w)) };
+    for (i, s) in ar.solids.iter().enumerate() { if s.on && s.space == space { take(ray_box(o, d, s.center, s.half, &s.rot), What::Solid(i as u16)) } }
+    for b in bodies {
+        if b.space != space || Some(b.id) == skip { continue }
+        take(match b.shape {
+            Shape::Box(h) => ray_box(o, d, b.pos, h, &b.rot.mat()),
+            Shape::Ball(r) => { let q = b.pos - o; let t = q.dot(d); let e = r * r - (q.len2() - t * t); (e >= 0.0 && t - e.sqrt() > 0.0).then(|| { let t = t - e.sqrt(); (t, (o + d * t - b.pos).norm()) }) }
+        }, What::Body(b.id));
+    }
+    RayPart { cross, lim, hit }
+}
+
 /// Follows a ray through solids, bodies and gates, for up to `max` metres.
 pub fn raycast(ar: &Arena, bodies: &[Rigid], space: SpaceId, o: V4, dir: V4, max: f64, skip: Option<u16>) -> Option<Hit> { trace(ar, bodies, space, o, dir, max, skip, |_, _, _| {}) }
 /// The same, reporting every straight piece of the path.
 pub fn trace(ar: &Arena, bodies: &[Rigid], mut space: SpaceId, mut o: V4, dir: V4, max: f64, skip: Option<u16>, mut leg: impl FnMut(SpaceId, V4, V4)) -> Option<Hit> {
     let (mut d, mut left, mut map, mut gone, mut gates) = (dir.norm(), max, Sim4::ID, 0.0, 0);
     loop {
-        let cross = ar.net.first_crossing(space, o, o + d * left);
-        let lim = cross.as_ref().map_or(left, |c| c.t * left);
-        let mut hit: Option<(f64, V4, What)> = None;
-        let mut take = |r: Option<(f64, V4)>, w: What| if let Some((t, n)) = r && t <= lim && hit.is_none_or(|h| t < h.0) { hit = Some((t, n, w)) };
-        for (i, s) in ar.solids.iter().enumerate() { if s.on && s.space == space { take(ray_box(o, d, s.center, s.half, &s.rot), What::Solid(i as u16)) } }
-        for b in bodies {
-            if b.space != space || Some(b.id) == skip { continue }
-            take(match b.shape {
-                Shape::Box(h) => ray_box(o, d, b.pos, h, &b.rot.mat()),
-                Shape::Ball(r) => { let q = b.pos - o; let t = q.dot(d); let e = r * r - (q.len2() - t * t); (e >= 0.0 && t - e.sqrt() > 0.0).then(|| { let t = t - e.sqrt(); (t, (o + d * t - b.pos).norm()) }) }
-            }, What::Body(b.id));
-        }
+        let RayPart { cross, lim, hit } = until_boundary(ar, bodies, space, o, d, left, skip);
         leg(space, o, o + d * hit.map_or(lim, |h| h.0));
         if let Some((t, normal, what)) = hit { return Some(Hit { what, space, point: o + d * t, normal, dist: gone + t / map.s, map, gates }) }
         let c = cross?;

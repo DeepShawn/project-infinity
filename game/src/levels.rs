@@ -6,6 +6,9 @@ use inf_core::{M4, V4, v3, v4};
 use inf_dimension::maze::{Cell, Maze};
 
 type Try = Result<(), String>;
+mod optics;
+/// Rooms tied to the original seven laws. New field studies are optional.
+pub const LAW_ROOMS: usize = 16;
 pub struct Stage { pub id: &'static str, pub name: &'static str, /** What is learned here. */ pub about: &'static str, pub make: fn() -> Level, pub solve: fn(&mut Bot) -> Try }
 pub const STAGES: &[Stage] = &[
     Stage { id: "wake", name: "醒来", about: "重量", make: wake, solve: wake_bot },
@@ -24,6 +27,8 @@ pub const STAGES: &[Stage] = &[
     Stage { id: "law", name: "立法", about: "改写定律", make: law_level, solve: law_bot },
     Stage { id: "palm", name: "掌中", about: "自含之屋", make: palm, solve: palm_bot },
     Stage { id: "one", name: "归一", about: "一切", make: one, solve: one_bot },
+    Stage { id: "horizon", name: "量到无穷", about: "闭路测量", make: optics::horizon, solve: optics::survey },
+    Stage { id: "spindle", name: "换尺", about: "空间接线", make: optics::spindle, solve: optics::sew },
 ];
 pub fn stage(id: &str) -> Option<&'static Stage> { STAGES.iter().find(|s| s.id == id) }
 pub fn build(s: &Stage) -> Level { let mut l = (s.make)(); l.name = s.name.into(); l }

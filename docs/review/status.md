@@ -134,7 +134,7 @@
 - 已完成并验证。[19 项网页流程](https://github.com/DeepShawn/project-infinity/actions/runs/51991362840)全部通过。[公开站](https://deepshawn.github.io/project-infinity/)显示 `0.5.0 · 8ab3c80`。逐项复查 20 个静态文件及首页。独立 Chromium 触控打开、取火、收集、断网重开、渡星与实验室 31 项都通过。「初渡」第 138 拍开门，抵达摘要 `7602694cd2e12b4c`。
 - 已完成并验证。工作区 353 项测试。Chromium 100 项、WebKit 33 项首次通过，分别按条件跳过 2、18 项，无重试。WebKit 正式包另将晨光、转屏与律文输入各重复两次，6 项通过。前台连续观测 148.9 秒。手机视口及软件渲染不代表真机性能。
 - 已完成并验证。第 113 拍的三体世界、285 拍的房间接力与 32 字节的[渡星航图](https://deepshawn.github.io/project-infinity/#w=4oieVwEY70hMFRUBRkVSWQ8BApmkptfy9PutxgEPAAI)均在 Web、Linux 原生窗口之间往返。航图在原生窗口求解后导回，双历史沙盒 1511 字节。独立用全新浏览器直接从公开站的同一链接收信，120 拍、原速、W 转向加一格，抵达摘要同为 `a58b860f5615f6f9`。
-- 已完成并验证。[原生矩阵](https://github.com/DeepShawn/project-infinity/actions/runs/51991362750)的 Windows、Linux、三种 Android ABI、APK/AAB 与 API 26、34 模拟器任务通过。首轮 Apple 两项等待后取消，均未开始运行。复跑结果另列。
+- 已完成并验证。[原生矩阵](https://github.com/DeepShawn/project-infinity/actions/runs/51991362750)的 Windows、Linux、三种 Android ABI、APK/AAB 与 API 26、34 模拟器任务通过。首轮 Apple 两项等待后取消，均未开始运行。macOS 在第二轮通过，iOS 在第三轮获得机器，模拟器和待签名归档通过。11 项任务均通过，下载后复查全部 107 份构建文件与运行记录，大小和 SHA-256 一致。未导出 IPA，尚未在实体手机上验证。
 
 ## 光行时邮局 · 0.6.0 本地检查
 
@@ -147,3 +147,19 @@
 - 已完成并验证。本机 Linux 优化版用 Vulkan 与桌面 GL 的 llvmpipe 渲染器各绘制五个场景，检查图册与 X11 窗口，32 个实验均通过。上述渲染使用共享 CPU，不能用于承诺实体设备帧率。
 - 已完成并验证。正式包另试了一张 31 字节的新航图。网页、原生窗口均收乙、甲、丙。选乙信回到 195 拍，摘要 `3053cacc7ac36f95`。双历史导出 1531 字节，回读摘要 `9f4de8b3eb4f9af1`。独立复查 `tools/evidence.py` 要求的两个文件与 14 张原生窗口截图，全部相符。
 - 已完成并验证。第一次优化测试包沿用了早于转屏改动的测试二进制，日志里只有 368 项。明确使受影响的两个模块失效后重编，全工作区 369 项均通过，单独核对了新增的转屏用例。Clippy 工作区与 Wasm、Python 工具 22 项、TypeScript、actionlint、ShellCheck 通过。分片清单与未筛选清单一致，Chromium 110 项、WebKit 54 项。实际发布结果另记。
+
+## 光行时邮局 · 08f9eaa 发布
+
+- 已完成并验证。[19 项网页流程](https://github.com/DeepShawn/project-infinity/actions/runs/51994502229)全部通过，Chromium 108 项、WebKit 36 项首次通过，按条件跳过 2、18 项，无重试。复查公开站首页、20 个静态文件与 `0.6.0 · 08f9eaa` 版本。32 项实验和碰撞通过，离线重开后重做渡星会合和光邮三影。
+- 已完成并验证。在 354.173 拍接收的三束光分别发于 124.864、200.501、260.284 拍。从第三个像进入，落在 263 拍，摘要 `fe0546f02c4f66db`。接收线选中的发信事件和沙盒恢复到的采样拍不同，面板分别显示两者。
+- 已完成并验证。[32 字节的个性化航图](https://deepshawn.github.io/project-infinity/#w=4oieVwGiBxbQFRUBRkVSWQ8BAv-CusHbkPaS2gEPAAI)在网页生成，在 Linux X11 窗口求解，再将 1489 字节的世界传回网页。抵达摘要 `26ae443594d61e9f`。两端都是乙、丙、甲，平均到达时刻有两个像，选乙进入 195 拍，摘要 `d132f6da9768def5`。独立浏览器从公开链接重飞，首次加载遇到 Chromium 证书验证器切换错误。保留失败记录，在启用证书检查的新浏览器重新打开后抵达摘要一致。以上使用模拟视口，实体机耗电与帧率仍待验证。
+
+## 闭路测量员 · 0.7.0 本地检查
+
+- 已完成并验证。六项测线测试覆盖静态几何、刚体、尺度变换与不收敛路径，四项测站测试包含过去第 6 拍改变门网后第 20 拍重演留印。前 16 间法则房不变，两间新房用正常指令求解和回放。独立求和 30 圈并与实际过门过程对照，Rust 与 Wasm 的 `ruler` 实验均为 `eebf494c5a7272d9`。
+- 已完成并验证。首次手机视口试验发现快速点击圈尺可能停在 4 圈，调整为按下、拖动和单帧点击都更新读数，复测正确选到 8 圈。WebKit 4 项、Chromium 小屏与横屏 4 项、WebGPU 一项通过。另在 390×390、568×320、320×568 之间旋转，重接门对并核对触点。
+- 已完成并验证。20 个静态文件，首屏压缩后 2454 KB。正式包在 Chromium 手机视口运行 33 项实验和离线重开。断网后进入换尺，初始尽头 12 米，甲接丁后在 11 米处碰墙，再将丙接乙，得到 16 米的尽头，留印成功，合计前进 3 拍。
+- 已完成并验证。本机 Linux 优化包在 Vulkan、GL 后端各绘制五个场景，验证 33 项实验和 X11 窗口。渲染使用 llvmpipe 软件设备，未配独立音频设备。分片清单复核为 Chromium 119 条、WebKit 58 条，实际执行与条件跳过以发布记录为准。
+- 已完成并验证。正式包单独运行手机视口 Chromium 的四项量尺用例，全部首次通过。工作区 `cargo test --workspace --locked` 382 项通过，无失败和忽略，包含十七、十八间的求解、倒流重演与视线。原生库在 Android ARM64、Windows x86-64 MSVC、iOS ARM64 和 iOS ARM64 模拟器目标的类型检查全部通过。实体手机和原生 GPU 性能另验。
+- 已完成并验证。工作区全部目标、WebAssembly 主引擎和音频模块的 Clippy 无警告，22 项 Python 工具测试、actionlint 与 ShellCheck 通过。
+- [光行时邮局原生矩阵](https://github.com/DeepShawn/project-infinity/actions/runs/51994502211)已通过 Windows、Linux、macOS、三种 Android ABI、APK/AAB 和 API 26、34 模拟器。iOS 首三次未分配到机器，均在等待后取消。后续运行及签名状态另列。

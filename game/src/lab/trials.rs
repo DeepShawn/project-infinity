@@ -29,6 +29,7 @@ pub const TRIALS: &[Trial] = &[
     Trial { id: "gates", group: SPACE, name: "穿门再穿回来", about: "三千扇大小不一、朝向任意的门。走过去再走回来，必须站在原处；也不能把人变成镜像。", run: gates },
     Trial { id: "fall", group: SPACE, name: "永远下落", about: "地上一扇门，天上一扇门，连在一起。小球落了十秒还没落地，速度正好是 g 乘以十秒。", run: fall },
     Trial { id: "stack", group: SPACE, name: "四维积木", about: "五块超立方体叠在四维的地面上，五秒后还要立着；墙在我们这一层挡得住球，隔壁那一层挡不住。", run: stack },
+    Trial { id: "ruler", group: SPACE, name: "量到无穷", about: "向同一回廊的两端各量一次。改接两间房，检验为什么一间长八米、一间长十四米，却能组成只有十六米的无限回廊。", run: ruler::trial },
     Trial { id: "rewind", group: TIME, name: "倒流", about: "让三体世界走三千步，途中不断有人插手。然后随便回到其中两百个时刻，每一位都要和当时一样。", run: rewind },
     Trial { id: "fork", group: TIME, name: "分岔", about: "在过去改动一件事。新的历史要不一样，旧的历史一位也不能动。", run: fork },
     Trial { id: "revise", group: TIME, name: "改律即改史", about: "把律文里的一个数改掉，让同样的手指再活一遍；改回来，必须回到原来的那段历史。", run: revise },
@@ -551,6 +552,7 @@ mod courier;
 mod relay;
 mod ferry;
 mod postlight;
+mod ruler;
 
 fn streets() -> Report {
     use inf_life::town::Town;

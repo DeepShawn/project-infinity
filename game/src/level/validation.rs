@@ -85,6 +85,9 @@ impl Level {
                 return Some("传送门不合法");
             }
         }
+        if crate::survey::stations(self).is_none() {
+            return Some("量尺测站定义无效");
+        }
         let sig = self
             .plates
             .iter()

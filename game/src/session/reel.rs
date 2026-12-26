@@ -236,6 +236,7 @@ fn legal(l: &Level, cmd: &Cmd) -> bool {
         }
         Cmd::Sew(a, b) => a != b && gate(a) && gate(b),
         Cmd::Unsew(a) => gate(a),
+        Cmd::Survey(i) => crate::survey::stations(l).is_some_and(|s| (i as usize) < s.len()),
     }
 }
 

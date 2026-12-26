@@ -16,4 +16,5 @@ pub mod sandbox;
 pub mod level;
 pub mod levels;
 pub mod session;
+pub mod survey;
 pub mod view;
