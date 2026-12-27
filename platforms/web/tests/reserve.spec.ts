@@ -52,3 +52,58 @@ test('注入内存警告后重建星空，保留手动档位与沙盒历史 @gpu
   await expect.poll(async () => Number((await g.peek()).tick)).toBeGreaterThan(Number(JSON.parse(pair[0]!).tick))
   g.clean()
 })
+
+test('持续卡顿时先减少场景像素，触控位置和个人选择保持不变 @gpu', async ({ page }, info) => {
+  const g = await new Game(page, info).open()
+  await expect.poll(() => page.evaluate(() =>
+    (JSON.parse((window as unknown as Watch).infinity.game.stats()) as Status).webs
+  )).toBe(1)
+  await g.settle(1)
+  const record = await page.evaluate(async () => {
+    const client = (window as unknown as Watch).infinity as Watch['infinity'] & { onPicture?: () => void }
+    const game = client.game
+    const canvas = document.querySelector<HTMLCanvasElement>('#view')!
+    const read = () => {
+      const q = JSON.parse(game.stats()) as Status & { width: number; height: number; ms: number }
+      return { ms: q.ms, width: q.width, height: q.height, scale: q.scale, submitted: q.submitted,
+        tier: q.tier, choice: q.choice, pixels: [canvas.width, canvas.height], at: performance.now() }
+    }
+    const sample = [] as ReturnType<typeof read>[]
+    const raf = window.requestAnimationFrame
+    const before = client.onPicture
+    let k = 0
+    try {
+      // Delay callbacks in real time in this isolated page. No replacement
+      // timestamps, quality readings or synthetic frame submissions.
+      window.requestAnimationFrame = callback => window.setTimeout(
+        () => raf.call(window, callback), k++ % 2 ? 445 : 180)
+      await new Promise<void>(resolve => {
+        client.onPicture = () => {
+          before?.()
+          if (!sample.length) game.quality(0)
+          sample.push(read())
+          if (sample.length === 9) resolve()
+        }
+      })
+    } finally {
+      window.requestAnimationFrame = raf
+      if (before) client.onPicture = before
+      else delete client.onPicture
+    }
+    return sample
+  })
+  await info.attach('pressure.json', { body: JSON.stringify(record), contentType: 'application/json' })
+  const original = record[0]!
+  expect(original.scale).toBe(1)
+  const changed = record.findIndex(s => s.scale < 1)
+  expect(changed).toBeGreaterThanOrEqual(5)
+  expect(changed).toBeLessThanOrEqual(7)
+  const lower = record[changed]!
+  expect(lower.width).toBeLessThan(original.width)
+  expect(lower.height).toBeLessThan(original.height)
+  expect(lower.ms).toBeGreaterThanOrEqual(100)
+  expect(record.every(s => s.choice === 0 && s.tier === 0 && s.pixels.join() === original.pixels.join())).toBeTruthy()
+  await g.tap('table')
+  await g.reaches('sandbox')
+  g.clean()
+})

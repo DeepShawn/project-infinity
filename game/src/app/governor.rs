@@ -67,7 +67,9 @@ pub struct Governor {
     /// Milliseconds a frame may take.
     pub budget: f32,
     pub ms: f32,
-    late: u32,
+    /// The most recent seven foreground intervals. A single pause must
+    /// not enter the normal percentile estimator as a sustained overload.
+    late: u8,
     power: Power,
     hold: f32,
     pub warnings: u32,
@@ -210,16 +212,19 @@ impl Governor {
         if !dt.is_finite() || dt <= 0.0 {
             return false;
         }
-        if dt > 0.4 {
-            self.late += 1;
-            if self.late < 5 {
-                return false;
-            }
+        // A fluctuating 180/445 ms workload used to restart the emergency
+        // counter on every other frame and starve the 40-sample estimator.
+        // Keep the decision independent of the hiatus threshold. Consume
+        // all seven bits on a decision, even at the resolution floor.
+        self.late = ((self.late << 1) | u8::from(dt >= 0.100)) & 0x7f;
+        if self.late.count_ones() >= 5 {
             self.late = 0;
             self.ms = dt * 1000.0;
             return self.lower(0.62);
         }
-        self.late = 0;
+        if dt > 0.4 {
+            return false;
+        }
         self.hold = (self.hold - dt).max(0.0);
         self.wait -= dt;
         if self.wait > 0.0 {
@@ -318,6 +323,67 @@ mod tests {
             assert!(!g.frame(if k % 7 == 0 { 3.0 } else { 0.0166 }))
         }
         assert_eq!((g.tier, g.scale), (1, 1.0));
+    }
+    #[test]
+    fn emergency_needs_five_independent_intervals_per_change() {
+        // All orderings of seven intervals, plus an invalid sample between
+        // each pair. No decrease can spend the same evidence twice.
+        for mask in 0..128_u8 {
+            let mut g = Governor::build(4, 1, 1);
+            let mut hits = 0;
+            for i in 0..7 {
+                let bad = mask & (1 << i) != 0;
+                hits += usize::from(bad);
+                for dt in [0., -1., f32::NAN, f32::INFINITY] {
+                    assert!(!g.frame(dt));
+                }
+                let before = g.quality().scale;
+                let changed = g.frame(if bad {
+                    if i % 2 == 0 { 0.180 } else { 0.445 }
+                } else {
+                    0.016
+                });
+                assert_eq!(changed, bad && hits == 5, "mask {mask} at {i}");
+                assert_eq!(g.quality().scale, if hits >= 5 { 0.62 } else { before });
+            }
+            assert_eq!(g.tier, 1);
+        }
+        let mut g = Governor::build(4, 1, 1);
+        for _ in 0..4 {
+            assert!(!g.frame(0.100));
+        }
+        g.reset();
+        for _ in 0..4 {
+            assert!(!g.frame(0.420));
+        }
+        assert!(g.frame(0.100));
+        for _ in 0..4 {
+            assert!(!g.frame(0.445));
+        }
+        assert!(g.frame(0.180));
+        assert_eq!(g.scale, 0.5);
+    }
+    #[test]
+    fn a_sparse_slow_sample_expires_and_a_limit_is_respected() {
+        let mut g = Governor::build(3, 2, 2);
+        for i in 0..240 {
+            assert!(!g.frame(if i % 2 == 0 { 0.410 } else { 0.016 }));
+        }
+        assert_eq!((g.tier, g.scale), (3, 1.));
+        g.thermal(Power::Critical);
+        for _ in 0..1000 {
+            assert!(!g.frame(0.050));
+        }
+        assert_eq!((g.tier, g.scale), (0, 0.55));
+        for _ in 0..60 {
+            g.frame(0.125);
+        }
+        assert_eq!((g.tier, g.scale, g.choice()), (0, 0.5, 3));
+        g.thermal(Power::Normal);
+        for _ in 0..50000 {
+            g.frame(0.016);
+        }
+        assert_eq!(g.quality(), Quality::EXTREME);
     }
     #[test]
     fn quality_follows_the_time_a_frame_takes() {

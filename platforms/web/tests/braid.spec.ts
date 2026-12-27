@@ -26,6 +26,8 @@ test('星路 · 标题打开旅途，选择一站后原路返回 @layout @gpu',a
   await enter(g)
   await wait(g,{marks:[false,false,false],point:-1})
   await g.fits(deck)
+  // Station buttons settle before the 0.55 s transition veil clears.
+  await g.settle()
   await g.capture('constellation')
   await g.tap('seam-guide')
   await wait(g,{guide:true})
@@ -103,6 +105,7 @@ test('星路 · 三颗星，三道切痕和两把钟，合在一起留下八个�
   const g=await new Game(page,info).open()
   await enter(g)
   await milestones(g,browserName==='chromium')
+  await g.settle()
   await g.capture('assembled')
   await g.tap('seam-go')
   await wait(g,{inside:true,pins:0,framed:false,ready:false,ticks:[108,90,162]})
