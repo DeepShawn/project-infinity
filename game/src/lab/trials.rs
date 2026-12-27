@@ -42,6 +42,7 @@ pub const TRIALS: &[Trial] = &[
     Trial { id: "systems", group: WORLDS, name: "从种子到恒星系", about: "两百个恒星系，只从种子长出来。同一个种子，永远是同一片天空。", run: systems },
     Trial { id: "land", group: WORLDS, name: "从行星到脚下", about: "同一片地面，从一千公里到一米逐层长出细节。相邻的地块之间不能有缝。", run: land },
     Trial { id: "bodies", group: WORLDS, name: "由重量长成的身体", about: "同一个祖先，放到轻重不同的世界里演化。没有人告诉它们答案，但越重的世界，腿必须越粗。", run: bodies },
+    Trial { id: "kin", group: WORLDS, name: "一身两祖", about: "重演 44 世竞争，逐个核对每一对身体参数的来源。共同的祖形在当世赢过吗？", run: kin::trial },
     Trial { id: "annals", group: WORLDS, name: "一万两千年", about: "一颗星球上的人从第一堆火活到最后。给他们一个征兆，之前的历史一位也不能动，之后的要重新发生。", run: annals },
     Trial { id: "streets", group: WORLDS, name: "两生街", about: "同一条街，落星改变了其中一段历史。回到前一个十年，建筑要分毫不差。再让行人倒行，脚步必须原路返回。", run: streets },
     Trial { id: "courier", group: WORLDS, name: "落星信差", about: "让两颗行星相撞。把同一粒星火用不同的滤膜送到希安，数清街道上的旧址，去另一页历史回信。", run: courier::trial },
@@ -557,6 +558,7 @@ mod postlight;
 mod ruler;
 mod tide;
 mod umbra;
+mod kin;
 
 fn streets() -> Report {
     use inf_life::town::Town;

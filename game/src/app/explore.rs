@@ -623,7 +623,17 @@ impl Screen for Explore {
         self.become_it(cx, id);
         true
     }
-    fn back(&mut self, _: &mut Cx, _: &Reply) { self.heard = false; self.c.lent() }
+    fn back(&mut self, cx: &mut Cx, r: &Reply) {
+        self.heard = false;
+        self.c.lent();
+        if let Reply::Ancestor(q) = r
+            && self.pet.as_ref().is_some_and(|p| (p.id,p.kind) == (q.id,q.kind))
+            && self.x.here.land.as_ref().is_some_and(|l| l.seed == q.seed)
+            && self.c.beasts.borrow(cx.r, q.id, q.kind, q.body, q.generation, q.source)
+        {
+            self.become_it(cx, q.id);
+        }
+    }
     fn done(&mut self, cx: &mut Cx, id: u64, d: &mut Done) -> bool { self.c.done(&mut self.x, cx.r, id, d) }
     fn event(&mut self, cx: &mut Cx, e: &Event) { if let Event::Text(Some(s)) = e && !s.trim().is_empty() { let seed = poem::seed_from_text(s.trim()) as u64; self.keep(cx); let survey=self.survey; *self = Explore::born(seed); self.survey=survey } }
     fn frame(&mut self, cx: &mut Cx) -> Go {
@@ -683,7 +693,7 @@ impl Screen for Explore {
         // Who is already falling need not be told how.
         if self.x.vel.abs() > 1.2 && let Some(s) = self.said.first_mut() && s.2.is_none() && s.1 > 0.6 { s.1 += cx.dt * 6.0 }
         self.recall(cx);
-        if self.delivery.is_none() {
+        if self.delivery.is_none() && !self.riding() && self.pet.is_none() {
         if self.stage == Stage::Planet && self.since > 1.5 && self.said.is_empty() && self.peopled() && cx.profile.once(26) { cx.keep(); self.say("这里有人。\n轻点「年」，看他们从哪里来，往哪里去。") }
         if self.here_in_town().is_some() && !self.dial.open && self.said.is_empty() && self.subject.is_none()
             && self.c.wild.town.as_ref().is_some_and(|v| v.plan.homes > 0) && cx.profile.once(28) {
@@ -729,7 +739,8 @@ impl Screen for Explore {
             p.ui.alpha = a;
             p.ui.grad(0.0, 0.0, w, 104.0 * u, 0.0, of(INK, 0.50), of(INK, 0.0));
             let me = self.who();
-            let (over, head, under) = me.as_ref().map_or((self.stage.name(), &title, &facts), |m| ("你现在是", &m.0, &m.1));
+            let body = self.c.beasts.ancestor().map(|[age,slot]| format!("第{age}世 · {slot}号"));
+            let (over, head, under) = me.as_ref().map_or((self.stage.name(), &title, &facts), |m| (body.as_deref().unwrap_or("你现在是"), &m.0, &m.1));
             p.spaced(0.5 * w, st + 24.0 * u, 10.5 * u, 0.5, over, Align::Center, of(BRASS, 0.9));
             p.spaced(0.5 * w, st + 47.0 * u, 19.0 * u, 0.12, head, Align::Center, of(IVORY, 1.0));
             p.text(0.5 * w, st + 67.0 * u, 11.5 * u, under, Align::Center, of(IVORY, 0.68));
@@ -739,7 +750,7 @@ impl Screen for Explore {
             self.names(&mut p);
             self.annals(&mut p, sheet);
             if !sheet && !self.clock && let Some(paper) = self.street(&mut p) { go = Go::Push(Box::new(super::studio::Studio::guest(paper))) }
-            if !sheet { become_ = self.card(&mut p); leave = self.body(&mut p) }
+            if !sheet { become_ = self.card(&mut p, &mut go); leave = self.body(&mut p) }
             // ---- time ----
             let (cx0, cy0) = (sl + 32.0 * u, h - sb - 34.0 * u);
             let still = self.x.pace == 0.0;

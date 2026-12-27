@@ -4,7 +4,7 @@
 use super::{Explorer, ride::Ride, town::{Visit, walker_key}, wild::{Wild, conditions, seen}};
 use crate::app::work::{Ground, Task};
 use inf_core::{Quat, V3, hash, m, mesh::{Mesh, Prop, f16}, smoothstep, v3};
-use inf_life::{body::{Frame, LODS}, fauna::Fauna, herd::{Beast, Cry, Guest, Habit, Herd, Mood, Posts, Scene}};
+use inf_life::{body::{Frame, LODS}, fauna::{Fauna, Form, Genome}, herd::{Beast, Cry, Guest, Habit, Herd, Mood, Posts, Scene}};
 use inf_renderer::{Renderer, wild::{self, Cast, ROW, Set}};
 use inf_universe::{planet::Climate, system::Where};
 
@@ -16,13 +16,19 @@ const SCOPES: [Scope; 4] = [
     Scope { many: 120, far: 420.0, fine: 2.4, shade: 52.0 },
     Scope { many: 240, far: 600.0, fine: 3.6, shade: 64.0 },
 ];
+#[derive(Clone,Copy,PartialEq)]
+pub enum Past {
+    Leader(f64),
+    Reunion { generation: usize, source: u8 },
+}
+
 #[derive(Default)]
 pub struct Beasts {
     world: u64, asked: bool, pub fauna: Option<Box<Fauna>>, frames: Vec<Frame>, pub herd: Option<Herd>,
     pub(super) posts: Posts, about: (u64, u32), was: Option<V3>, left: f64, pause: f64,
     items: Vec<Prop>, sets: Vec<Set>, bones: Vec<[f32; 4]>, lit: Vec<Prop>, lots: Vec<Set>, cast: Option<(V3, V3, f64)>,
-    /// Kinds shown as their ancestors were, and how much of their history had passed.
-    pub old: Option<(usize, f64)>,
+    /// One kind can borrow a leader's or an actual shared source's shape.
+    pub old: Option<(usize, Past)>,
     /// Those in the picture: which, where its middle is relative to the eye, and how large it is.
     pub seen: Vec<(usize, V3, f64)>,
     /// The one that somebody is just now, and the ball that must stay visible.
@@ -36,7 +42,7 @@ impl Beasts {
         let l = x.here.land.as_ref()?;
         if self.world != l.seed { *self = Beasts { world: l.seed, ..Beasts::default() } }
         if self.asked || l.climate != Climate::Garden || x.lg > 3.3 { return None }
-        let plants = wild.heights()?;
+        let plants = wild.heights(l.seed)?;
         self.asked = true;
         Some(Task::Fauna { at: at.clone(), plants })
     }
@@ -46,7 +52,7 @@ impl Beasts {
         self.frames = f.kinds.iter().map(|k| k.frame()).collect();
         self.fauna = Some(f);
     }
-    pub fn lost(&mut self) { self.asked = false }
+    pub fn lost(&mut self, world: u64) { if self.world == world { self.asked = false } }
     /// Lets them live for so many seconds; less than none takes them back.
     pub fn live(&mut self, x: &Explorer, wild: &Wild, dt: f64) {
         let (Some(f), Some(l), Some(feet)) = (&self.fauna, &x.here.land, &x.feet) else { return };
@@ -74,20 +80,34 @@ impl Beasts {
     /// Shows a kind as it was when a share of its history had passed; 1 is today. The whole herd
     /// changes: new bones, new skin, another stride.
     pub fn back(&mut self, r: &mut Renderer, kind: usize, t: f64) {
+        if self.old.unwrap_or((kind, Past::Leader(1.0))) == (kind, Past::Leader(t)) { return }
+        let Some(f) = &self.fauna else { return };
+        let (form, worth) = f.back(kind, t);
+        self.wear(r, kind, form, worth.speed);
+        self.old = (t < 1.0).then_some((kind, Past::Leader(t)));
+    }
+    pub fn ancestor(&self) -> Option<[usize;2]> {
+        if let Some((_,Past::Reunion{generation,source}))=self.old {Some([generation,source as usize])}else{None}
+    }
+    /// Replace the body and locomotion together, keeping the actual individual.
+    pub fn borrow(&mut self, r: &mut Renderer, id: u32, kind: usize, body: Genome, generation:usize, source:u8) -> bool {
+        if !self.herd.as_ref().is_some_and(|h| h.beasts.iter().any(|b| b.id == id && b.kind as usize == kind && b.mood != Mood::Dead)) { return false }
+        let Some((form, worth)) = self.fauna.as_ref().and_then(|f| f.return_shape(kind, body)) else { return false };
+        self.wear(r,kind,form,worth.speed);
+        self.old = Some((kind, Past::Reunion{generation,source}));
+        true
+    }
+    fn wear(&mut self, r: &mut Renderer, kind: usize, form: Form, speed: f64) {
         let (Some(f), Some(h)) = (&self.fauna, &mut self.herd) else { return };
-        if self.old.unwrap_or((kind, 1.0)) == (kind, t) { return }
-        let mut set = |kind: usize, t: f64| {
+        let mut set = |kind: usize, form: Form, speed: f64| {
             let k = &f.kinds[kind];
-            let (form, worth) = f.back(kind, t);
             let b = Frame::new(&form, k.role);
             for i in 0..LODS { r.land.wild.add(&r.gpu, key(self.world, kind, i), &b.mesh(i)) }
             self.frames[kind] = b;
-            h.habits[kind] = Habit::of(&form, k.role, worth.speed, f.world.g);
+            h.habits[kind] = Habit::of(&form, k.role, speed, f.world.g);
         };
-        // Only one kind at a time leaves the present.
-        if let Some((o, _)) = self.old && o != kind { set(o, 1.0) }
-        set(kind, t);
-        self.old = (t < 1.0).then_some((kind, t));
+        if let Some((o, _)) = self.old && o != kind { set(o, f.kinds[o].form, f.kinds[o].worth.speed) }
+        set(kind,form,speed);
     }
     pub fn cries(&mut self) -> Vec<Cry> { self.herd.as_mut().map_or(vec![], |h| std::mem::take(&mut h.cries)) }
     /// Chooses who is in the picture, bends every one of them, and lays them out for the renderer.
@@ -217,3 +237,12 @@ pub fn sun_of(x: &Explorer) -> V3 {
 }
 /// Weight of things at the ground.
 pub fn pull(x: &Explorer) -> f64 { let (Some(s), Some(p)) = (&x.here.system, x.here.planet()) else { return 1.0 }; conditions(s, p, p.a, &x.here.rules).0 }
+
+#[test]
+fn a_late_worker_failure_preserves_the_new_herd_request() {
+    let mut b = Beasts { world: 31, asked: true, ..Beasts::default() };
+    b.lost(17);
+    assert!(b.asked);
+    b.lost(31);
+    assert!(!b.asked);
+}

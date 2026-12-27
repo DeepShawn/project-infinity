@@ -13,6 +13,8 @@ pub struct Ground { pub system: u64, pub rules: Rules, pub planet: u16, /** Inde
 codec_struct!(Ground { system, rules, planet, moon, sites });
 #[derive(Clone, Debug, PartialEq)]
 pub enum Task {
+    /// Replay the body line of one selected group, recording actual sources.
+    Kin(inf_life::fauna::family::Origin),
     Web { seed: u64, grid: u32, count: u32 },
     Tiles { at: Ground, ids: Vec<(u8, u8, u32, u32)> },
     /// A local tangent grid in the tidal survey.
@@ -34,7 +36,7 @@ pub enum Task {
 /// A kind of plant as it came out of its evolution.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Grown { pub title: String, pub high: f64, pub wide: f64, pub leaf: f64, pub wood: f64, /** Fitness of the best of every generation. */ pub fit: Vec<f32>, pub lods: Vec<Mesh> }
-pub enum Done { Web(Web), /** Ground, and the grass on it. */ Tiles(Vec<(Tile, Vec<Prop>)>), Chart(Vec<[u8; 4]>), Solve(Vec<Deed>), Flora(Grown), Grove(Vec<Sprout>), /** Animals, and the meshes of every kind from near to far. */ Fauna(Box<Fauna>, Vec<Mesh>), Folk(Box<History>, Option<Atlas>), /** The task could not be done. */ Nothing }
+pub enum Done { Kin(Box<inf_life::fauna::family::Family>), Web(Web), /** Ground, and the grass on it. */ Tiles(Vec<(Tile, Vec<Prop>)>), Chart(Vec<[u8; 4]>), Solve(Vec<Deed>), Flora(Grown), Grove(Vec<Sprout>), /** Animals, and the meshes of every kind from near to far. */ Fauna(Box<Fauna>, Vec<Mesh>), Folk(Box<History>, Option<Atlas>), /** The task could not be done. */ Nothing }
 
 impl Codec for Task {
     fn enc(&self, w: &mut Writer) {
@@ -48,6 +50,7 @@ impl Codec for Task {
             Task::Grove { at, id, room } => { w.u8(6); at.enc(w); id.enc(w); room.enc(w) }
             Task::Fauna { at, plants } => { w.u8(7); at.enc(w); plants.enc(w) }
             Task::Shore { ids } => { w.u8(9); ids.enc(w) }
+            Task::Kin(at) => { w.u8(10); at.enc(w) }
             Task::Folk { at, signs, map } => { w.u8(8); at.enc(w); signs.enc(w); map.enc(w) }
         }
     }
@@ -62,6 +65,7 @@ impl Codec for Task {
             6 => Task::Grove { at: Codec::dec(r)?, id: Codec::dec(r)?, room: Codec::dec(r)? },
             7 => Task::Fauna { at: Codec::dec(r)?, plants: Codec::dec(r)? },
             9 => Task::Shore { ids: Codec::dec(r)? },
+            10 => Task::Kin(Codec::dec(r)?),
             8 => Task::Folk { at: Codec::dec(r)?, signs: Codec::dec(r)?, map: Codec::dec(r)? },
             _ => return Err(DecodeError::BadValue("任务")),
         })
@@ -83,6 +87,7 @@ impl Codec for Done {
             Done::Grove(v) => { w.u8(6); raw(w, v) }
             Done::Fauna(f, v) => { w.u8(7); f.enc(w); meshes(w, v) }
             Done::Folk(h, a) => { w.u8(8); h.enc(w); a.enc(w) }
+            Done::Kin(k) => { w.u8(10); k.enc(w) }
         }
     }
     fn dec(r: &mut Reader) -> Result<Self, DecodeError> {
@@ -95,6 +100,7 @@ impl Codec for Done {
             6 => Done::Grove(cooked(r)?),
             7 => Done::Fauna(Box::new(Fauna::dec(r)?), shapes(r)?),
             8 => Done::Folk(Box::new(History::dec(r)?), Codec::dec(r)?),
+            10 => Done::Kin(Box::new(Codec::dec(r)?)),
             _ => Done::Nothing,
         })
     }
@@ -123,6 +129,7 @@ fn on_world<T>(g: &Ground, f: impl FnOnce(&Planet, f64, f64) -> T) -> Option<T> 
 pub fn run(t: &Task) -> Done {
     match t {
         Task::Web { seed, grid, count } => Done::Web(web::grow(*seed, if *grid >= 64 { 64 } else { 32 }, (*count).clamp(1000, 400_000) as usize)),
+        Task::Kin(origin) => Done::Kin(Box::new(origin.follow())),
         Task::Shore { ids } => {
             let at = Ground { system: crate::tide::SYSTEM, rules: Rules::home(), planet: 2, moon: u16::MAX, sites: vec![] };
             on_land(&at, |l| crate::tide::chart::tiles(l, ids)).flatten().map_or(Done::Nothing, Done::Tiles)

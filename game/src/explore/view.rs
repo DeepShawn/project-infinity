@@ -52,9 +52,9 @@ impl Canvas {
             (Ask::Tiles(ids), Done::Tiles(t)) => { for i in &ids { self.wanted.remove(i); } if let Some(l) = &x.here.land && self.terrain == Some(l.seed) { let key = l.seed; if ids.len() == t.len() { for (t, turf) in t { r.land.add(&r.gpu, key, t); r.land.wild.sow(&r.gpu, key, t.id, turf) } } } }
             (Ask::Wild(w, e), Done::Flora(g)) => self.wild.grown(r, w, e, g),
             (Ask::Wild(w, e), Done::Grove(v)) => { if let Some(l) = x.here.land.as_ref().filter(|l| l.seed == w) { self.wild.planted(l, e, v) } }
-            (Ask::Wild(_, e), _) => self.wild.lost(e),
+            (Ask::Wild(w, e), _) => self.wild.lost(w, e),
             (Ask::Beasts(w), Done::Fauna(f, v)) => self.beasts.born(r, w, f.clone(), v),
-            (Ask::Beasts(_), _) => self.beasts.lost(),
+            (Ask::Beasts(w), _) => self.beasts.lost(w),
             (Ask::Chart(k), Done::Chart(c)) => { self.busy.remove(&k); let i = self.slot(k); r.space.add_chart(&r.gpu, &mut r.shared, i as u32, c) }
             (Ask::Tiles(ids), _) => for i in &ids { self.wanted.remove(i); },
             (Ask::Web(k) | Ask::Chart(k), _) => { self.busy.remove(&k); }
@@ -163,8 +163,16 @@ impl Canvas {
             let at = Ground { system: s.seed, rules: x.here.rules, planet: match b { Where::Moon(i, _) | Where::Planet(i) | Where::Star(i) => i as u16 }, moon: match b { Where::Moon(_, k) => k as u16, _ => u16::MAX }, sites: l.sites.iter().map(|s| (s.dir, s.radius, s.height)).collect() };
             for t in ids.chunks(3) { self.wanted.extend(t); let id = submit(Task::Tiles { at: at.clone(), ids: t.iter().map(|t| (t.face, t.level, t.x, t.y)).collect() }); self.asked.insert(id, Ask::Tiles(t.to_vec())); }
             r.land.trim(q.tiles.max(self.tiles.len() * 2));
-            // The ground comes first, then what stands on it.
-            if self.wanted.len() < 6 { for _ in 0..2 { if let Some(t) = self.wild.tend(x, r, tier, &at) { let e = wild::Wild::errand(&t).unwrap(); let id = submit(t); self.asked.insert(id, Ask::Wild(l.seed, e)); } } }
+            // Evolve one plant species even while the terrain queue is
+            // full. Animals need the heights of these species, never an
+            // entire hillside of decorative meshes. Keep groves behind soil.
+            let patches = self.wanted.len() < 6;
+            for _ in 0..if patches { 2 } else { 1 } {
+                let Some(t) = self.wild.tend(x, r, tier, &at, patches) else { break };
+                let e = wild::Wild::errand(&t).unwrap();
+                let id = submit(t);
+                self.asked.insert(id, Ask::Wild(l.seed, e));
+            }
             if let Some(t) = self.beasts.tend(x, &self.wild, &at) { let id = submit(t); self.asked.insert(id, Ask::Beasts(l.seed)); }
         }
     }

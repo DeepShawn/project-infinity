@@ -19,4 +19,5 @@ pub mod session;
 pub mod survey;
 pub mod tide;
 pub mod umbra;
+pub mod kin;
 pub mod view;

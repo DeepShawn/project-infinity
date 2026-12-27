@@ -8,6 +8,7 @@ pub mod ask;
 pub mod atlas;
 mod beacon;
 mod observatory;
+mod kin;
 pub mod beast;
 pub mod ride;
 pub mod explore;
@@ -91,7 +92,7 @@ pub trait Host {
     fn clock(&self) -> f64 { 0.0 }
 }
 
-pub enum Reply { Left, Solved, Weft(crate::levels::loom::Card) }
+pub enum Reply { Left, Solved, Ancestor(Box<kin::Return>), Weft(crate::levels::loom::Card) }
 /// Where to go after this frame.
 pub enum Go { Stay, Push(Box<dyn Screen>), Swap(Box<dyn Screen>), /** Transfer the selected simulation once covered. */ HandOff, Pop(Reply), /** All the way back to the first screen. */ Home }
 pub trait Screen {

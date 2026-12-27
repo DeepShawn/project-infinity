@@ -127,7 +127,7 @@ type Me = { mood: string; speed: number; dead: boolean; at: [number, number]; ti
 
 test.describe('动物', () => {
 test.use({ viewport: { width: 300, height: 600 } })
-test('动物：点一只，把整群拖回最早的祖先，再成为它、奔跑、倒流 @gpu @expedition', async ({ page, browserName }, info) => {
+test('动物：点一只，把整群拖回首代代表，再成为它、奔跑、倒流 @gpu @expedition', async ({ page, browserName }, info) => {
   test.slow()
   test.skip(browserName !== 'chromium', '按住与拖动由 Chromium 的调试协议产生')
   const g = await new Game(page, info).open('', `#w=${MEADOW}`)
@@ -227,4 +227,119 @@ test('编年：拖动一万两千年，给一座城一个征兆，历史从那�
   await expect.poll(async () => { const f = (await folk())!; return f.waits ? -1 : f.signs }, { timeout: 60_000 }).toBe(0)
   g.clean()
 })
+})
+
+type Pedigree = {ready:boolean;questions:number;index:number;found:boolean;feedback:string;angle:number;age:number;slots:number[];mass:number[];leg:number[];vertices:number[];help:boolean}
+type Body = {beast:[number,number]|null;pet:Beast|null;me:(Me & {mass:number;leg:number;source:number[];ancestral:boolean})|null;oldShape:boolean}
+
+test('一身两祖：沿两个参数的来源找第一次重逢，带回真实身体 @gpu @expedition',async({page,browserName},info)=>{
+  test.slow()
+  const g=new Game(page,info)
+  const offline=browserName==='chromium' && !g.webgpu
+  if(offline){
+    await g.open('&sw=1')
+    await page.waitForFunction(()=>navigator.serviceWorker.controller?.state==='activated')
+    await page.context().setOffline(true)
+  }
+  await g.open(offline?'&sw=1&visit=kin':'',`#w=${MEADOW}`)
+  if(offline)expect(await page.evaluate(()=>navigator.onLine)).toBe(false)
+  const visit=async()=>await g.peek() as unknown as Body
+  const kin=async()=>await g.peek() as unknown as Pedigree
+  await g.reaches('explore')
+  const {width,height}=page.viewportSize()!
+  await expect.poll(async()=>{
+    const view=await visit()
+    if (view.pet) return true
+    if(view.beast) await page.touchscreen.tap(view.beast[0]*width,view.beast[1]*height)
+    return false
+  },{timeout:135_000}).toBe(true)
+  await g.fits(['family','become'])
+  await g.capture('family')
+  await g.tap('family')
+  await g.reaches('kin')
+  await expect.poll(async()=> (await kin()).ready,{timeout:120_000}).toBe(true)
+  await g.settle()
+  const fields=['kin-back','kin-help','kin-turn','kin-line','kin-before','kin-after','kin-pair','kin-mark']
+  await g.fits(fields)
+  await g.capture('today')
+  const initial=await kin()
+  expect(initial.age).toBe(44)
+  expect(initial.vertices).toHaveLength(1)
+  expect(initial.vertices[0]).toBeGreaterThan(60)
+  expect(initial.questions).toBeGreaterThan(1)
+  await g.tap('kin-mark')
+  await expect.poll(async()=> (await kin()).feedback).toContain('Present')
+  expect((await kin()).found).toBe(false)
+  await g.tap('kin-help')
+  await expect.poll(async()=> (await kin()).help).toBe(true)
+  await g.settle(0.25)
+  await g.capture('guide')
+  await g.tap('kin-understood')
+  await expect.poll(async()=> (await kin()).help).toBe(false)
+  const turn=await g.spot('kin-turn')
+  if (browserName==='chromium'){
+    await g.drag([turn.x+turn.w*0.32,turn.y+turn.h*0.5],[turn.x+turn.w*0.56,turn.y+turn.h*0.5],150)
+    await expect.poll(async()=> Math.abs((await kin()).angle-initial.angle)).toBeGreaterThan(0.12)
+  }
+  await g.tap('kin-pair')
+  await expect.poll(async()=> (await kin()).index).toBe(1)
+  const l=await g.spot('kin-line')
+  await page.touchscreen.tap(l.x+1,l.y+l.h/2)
+  await expect.poll(async()=> (await kin()).age).toBe(1)
+  await g.tap('kin-pair')
+  await expect.poll(async()=> (await kin()).index).toBe(2)
+  await expect.poll(async()=> (await kin()).age).toBe(44)
+  // Step left, reading identities just as on the chart. No stored answer.
+  let apart=false
+  for(let age=43;age>=1;age--){
+    await g.tap('kin-before')
+    await expect.poll(async()=> (await kin()).age).toBe(age)
+    const now=await kin()
+    if(now.slots[0]!==now.slots[1]){
+      if(!apart){
+        await g.tap('kin-mark')
+        await expect.poll(async()=> (await kin()).feedback).toContain('Separate')
+        expect((await kin()).vertices).toHaveLength(2)
+        await g.capture('apart')
+        if(browserName==='chromium'){
+          await page.setViewportSize({width:740,height:340})
+          await g.settle(0.3)
+          await g.fits(fields)
+          await g.capture('turned')
+          await page.setViewportSize({width,height})
+          await g.settle(0.3)
+        }
+        apart=true
+      }
+    }else if(apart) break
+  }
+  const found=await kin()
+  expect(apart).toBe(true)
+  expect(found.slots[0]).toBe(found.slots[1])
+  expect(found.mass[0]).toBe(found.mass[1])
+  await g.tap('kin-mark')
+  await expect.poll(async()=> (await kin()).found).toBe(true)
+  await g.settle(0.25)
+  await g.capture('ancestor-found')
+  await g.tap('kin-wear')
+  await g.reaches('explore')
+  await expect.poll(async()=> (await visit()).me?.ancestral).toBe(true)
+  const rider=(await visit()).me!
+  expect(rider.source).toEqual([found.age,found.slots[0]])
+  expect(rider.mass).toBeCloseTo(found.mass[0]!,6)
+  expect(rider.leg).toBeCloseTo(found.leg[0]!,6)
+  expect((await visit()).pet).toBeNull()
+  await g.settle(0.45)
+  await g.capture('borrowed')
+  if(offline){
+    await g.drag([width*0.24,height*0.73],[width*0.24,height*0.58],4800)
+    const walked=(await visit()).me!
+    expect(Math.hypot(walked.at[0]-rider.at[0],walked.at[1]-rider.at[1])).toBeGreaterThan(1)
+    expect(walked.source).toEqual(rider.source)
+  }
+  await g.tap('back')
+  await expect.poll(async()=> (await visit()).me).toBeNull()
+  await expect.poll(async()=> (await visit()).oldShape).toBe(false)
+  console.log('kin',found.age,found.slots,'mass',rider.mass,'leg',rider.leg)
+  g.clean()
 })

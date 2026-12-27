@@ -10,6 +10,8 @@
 use inf_core::{Codec, DecodeError, Reader, Rng, Writer, clamp01, hash::seed, lerp, m, smoothstep};
 use inf_universe::planet::Land;
 
+pub mod family;
+
 pub const GENES: usize = 20;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Genome(pub [f64; GENES]);
@@ -61,7 +63,16 @@ impl Genome {
     pub fn get(&self, g: Gene) -> f64 { self.0[g as usize] }
     pub fn random(r: &mut Rng) -> Genome { Genome(core::array::from_fn(|_| r.f64())) }
     pub fn mutate(&self, r: &mut Rng, much: f64) -> Genome { Genome(self.0.map(|g| if r.chance(0.35) { let v = g + much * r.gauss(); clamp01(if v < 0.0 { -v } else if v > 1.0 { 2.0 - v } else { v }) } else { g })) }
-    pub fn cross(&self, o: &Genome, r: &mut Rng) -> Genome { Genome(core::array::from_fn(|i| if r.chance(0.5) { self.0[i] } else { o.0[i] })) }
+    pub fn cross(&self, o: &Genome, r: &mut Rng) -> Genome { self.cross_from(o, r).0 }
+    // Keep the actual draw even when the two values happen to be identical.
+    fn cross_from(&self, other: &Self, r: &mut Rng) -> (Self, u32) {
+        let mut from_second = 0;
+        let body = Self(core::array::from_fn(|i| {
+            if r.chance(0.5) { self.0[i] }
+            else { from_second |= 1 << i; other.0[i] }
+        }));
+        (body, from_second)
+    }
     pub fn form(&self, role: Role, pairs: usize) -> Form {
         let g = |k: Gene| self.get(k);
         let e = |k: Gene, a: f64, b: f64| a * m::pow(b / a, g(k));
@@ -195,6 +206,13 @@ pub const AGES: usize = 44;
 /// older than anything one does with it. `taste` is what each kind finds beautiful in its mates.
 /// Lets one kind for every way of life evolve together from the same first ancestor.
 pub fn evolve(sd: u64, w: &World, first: &Genome, pairs: usize, ages: usize) -> [(Genome, Lineage); ROLES.len()] {
+    select(sd, w, first, pairs, ages, None)
+}
+
+fn select(
+    sd: u64, w: &World, first: &Genome, pairs: usize, ages: usize,
+    mut journal: Option<&mut family::Journal>,
+) -> [(Genome, Lineage); ROLES.len()] {
     let mut r = Rng::new(sd ^ 0xfa0a);
     let mut folk: [Vec<Genome>; ROLES.len()] = ROLES.map(|k| { let mut q = Rng::new(seed(sd, k as u64)); (0..FOLK).map(|i| first.mutate(&mut q, if i == 0 { 0.10 } else { 0.24 })).collect() });
     let taste: [[f64; 6]; ROLES.len()] = ROLES.map(|_| core::array::from_fn(|_| 0.42 * r.range(-1.0, 1.0)));
@@ -219,9 +237,24 @@ pub fn evolve(sd: u64, w: &World, first: &Genome, pairs: usize, ages: usize) -> 
             out[i].1.line.push(all[best]);
             out[i].1.fit.push(worth[best].1.fit);
             next[i] = Some((worth[best].0, worth[best].1));
+            let mut record = journal.as_deref_mut().filter(|j| j.kind == i);
+            if let Some(log) = &mut record {
+                log.row(all, best);
+                for (child, &parent) in rank[..3].iter().enumerate() {
+                    log.link(child, parent, parent, 0);
+                }
+            }
             let mut v: Vec<Genome> = rank[..3].iter().map(|k| all[*k]).collect();
-            let pick = |r: &mut Rng| { let a = r.below(FOLK as u32).min(r.below(FOLK as u32)).min(r.below(FOLK as u32)); all[rank[a as usize]] };
-            while v.len() < FOLK { let (a, b) = (pick(&mut r), pick(&mut r)); let g = if r.chance(0.7) { a.cross(&b, &mut r) } else { a }; v.push(g.mutate(&mut r, much)) }
+            let pick = |r: &mut Rng| {
+                let a = r.below(FOLK as u32).min(r.below(FOLK as u32)).min(r.below(FOLK as u32));
+                rank[a as usize]
+            };
+            while v.len() < FOLK {
+                let (a, b) = (pick(&mut r), pick(&mut r));
+                let (g, mask) = if r.chance(0.7) { all[a].cross_from(&all[b], &mut r) } else { (all[a], 0) };
+                if let Some(log) = &mut record { log.link(v.len(), a, b, mask) }
+                v.push(g.mutate(&mut r, much))
+            }
             folk[i] = v;
         }
         rivals = next;
@@ -288,8 +321,8 @@ impl Reason {
     pub fn tell(&self) -> String {
         let r = self.ratio;
         let [more, less] = self.says;
-        let how = if r > 1.95 { format!("{more}到最早祖先的 {:.*} 倍", (r < 9.5) as usize, r) } else if r > 1.0 { format!("比最早的祖先{more}了 {:.0}%", (r - 1.0) * 100.0) } else { format!("比最早的祖先{less}了 {:.0}%", (1.0 - r) * 100.0) };
-        format!("它的{}{how}。换回祖先的，它{}。", self.part, self.loss.tell())
+        let how = if r > 1.95 { format!("{more}到首代代表的 {:.*} 倍", (r < 9.5) as usize, r) } else if r > 1.0 { format!("比首代代表{more}了 {:.0}%", (r - 1.0) * 100.0) } else { format!("比首代代表{less}了 {:.0}%", (1.0 - r) * 100.0) };
+        format!("它的{}{how}。换回首代的形态，它{}。", self.part, self.loss.tell())
     }
 }
 impl Loss {
@@ -318,6 +351,12 @@ impl Loss {
 pub struct Song { /** Hertz of the folds, and of the lowest resonance above them. */ pub pitch: f64, pub tube: f64, /** Octaves climbed at the middle and at the end. */ pub peak: f64, pub end: f64, pub parts: u8, /** Seconds of a part and between two. */ pub long: f64, pub gap: f64, pub rough: f64, pub breath: f64, pub waver: f64 }
 
 impl Fauna {
+    /// What this historical shape could do amongst the animals alive today.
+    pub fn return_shape(&self, kind: usize, shape: Genome) -> Option<(Form, Worth)> {
+        let k = self.kinds.get(kind)?;
+        let f = shape.form(k.role, self.legs(kind));
+        Some((f, weigh(&f, k.role, &self.world, &self.rivals())))
+    }
     fn legs(&self, kind: usize) -> usize { self.kinds[kind].form.pairs }
     /// Everybody as they are today: that is whom a body has to do with.
     fn rivals(&self) -> Rivals { let mut v: Rivals = [None; ROLES.len()]; for k in &self.kinds { v[k.role as usize] = Some((k.form, k.worth)) } v }

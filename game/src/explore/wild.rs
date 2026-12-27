@@ -95,13 +95,13 @@ impl Wild {
         if l.climate == Climate::Garden { for (i, (n, far)) in [(9, false), (6, true)].into_iter().enumerate() { r.land.wild.add(&r.gpu, key(l.seed, KINDS, i), &flora::turf(l, g, n, far)) } }
     }
     /// Asks for what is missing around the traveller, nearest first. Returns the next errand.
-    pub fn tend(&mut self, x: &Explorer, r: &mut Renderer, tier: usize, at: &Ground) -> Option<Task> {
+    pub fn tend(&mut self, x: &Explorer, r: &mut Renderer, tier: usize, at: &Ground, patches: bool) -> Option<Task> {
         let (Some(l), Some(f), Some(s), Some(p)) = (&x.here.land, &x.feet, &x.here.system, x.here.planet()) else { return None };
         if l.climate == Climate::Gas || x.lg > 5.2 { return None }
         if self.world != l.seed { let a = match x.here.path.body { Some(inf_universe::system::Where::Moon(i, _)) => s.planets[i as usize].a, _ => p.a }; self.begin(r, l, conditions(s, p, a, &x.here.rules).0) }
         let alive = l.climate == Climate::Garden;
         if alive { for (k, c) in self.cards.iter().enumerate() { if c.is_none() && self.asked.insert(Errand::Kind(k as u8)) { return Some(Task::Flora { at: at.clone(), kind: k as u8 }) } } }
-        if x.lg > 3.3 || x.lg < -1.5 { return None }
+        if !patches || x.lg > 3.3 || x.lg < -1.5 { return None }
         let q = &SCOPES[tier.min(3)];
         // Where one stands decides what is needed; it is looked at again after some steps.
         if self.looked.is_none_or(|w| (w.0 - f.dir).len() * l.radius > 9.0 || w.1 != tier) {
@@ -135,9 +135,9 @@ impl Wild {
         self.room = self.cards.iter().map(|c| c.as_ref().map_or(4.0, |c| c.wide as f32)).collect();
     }
     pub fn planted(&mut self, l: &Land, e: Errand, v: &[Sprout]) {
+        if l.seed != self.world { return }
         self.asked.remove(&e);
         let (Errand::Wood(t) | Errand::Under(t)) = e else { return };
-        if l.seed != self.world { return }
         let center = t.dir(0.5, 0.5) * l.radius;
         let q0 = Quat::between(V3::Y, center.norm());
         let stems: Vec<Stem> = v.iter().map(|s| {
@@ -153,9 +153,14 @@ impl Wild {
         self.data += 1;
         if matches!(e, Errand::Wood(_)) { self.wood.insert(t, Patch { center, reach, stems }); } else { self.under.insert(t, Patch { center, reach, stems }); }
     }
-    pub fn lost(&mut self, e: Errand) { self.asked.remove(&e); self.looked = None }
+    pub fn lost(&mut self, world: u64, e: Errand) {
+        if world == self.world { self.asked.remove(&e); self.looked = None }
+    }
     /// Heights of all kinds of plants, once they are known.
-    pub fn heights(&self) -> Option<Vec<f32>> { self.cards.iter().map(|c| c.as_ref().map(|c| c.high as f32)).collect() }
+    pub fn heights(&self, world: u64) -> Option<Vec<f32>> {
+        if world != self.world {return None}
+        self.cards.iter().map(|c| c.as_ref().map(|c| c.high as f32)).collect()
+    }
     /// Counts changes of what stands around.
     pub fn data(&self) -> u64 { self.data }
     /// What animals cannot walk through.
@@ -281,4 +286,21 @@ pub fn seen(q: V3, r: f64, a: &[V3; 3], tan: &[f64; 2]) -> bool {
     if z < -r { return false }
     let side = |v: f64, t: f64| v.abs() < z * t + r * (1.0 + t * t).sqrt();
     side(q.dot(a[0]), tan[0]) && side(q.dot(a[1]), tan[1])
+}
+
+#[test]
+fn only_the_current_garden_can_feed_its_herd() {
+    let mut w = Wild { world: 31, ..Wild::default() };
+    let pending = Errand::Kind(4);
+    w.asked.insert(pending);
+    w.lost(17, pending);
+    assert!(w.asked.contains(&pending));
+    assert_eq!(w.heights(31), None);
+    for (i, p) in w.cards.iter_mut().enumerate() {
+        *p = Some(Card { high: i as f64 + 0.5, ..Card::default() });
+    }
+    assert_eq!(w.heights(17), None);
+    assert_eq!(w.heights(31).unwrap()[4], 4.5);
+    w.lost(31, pending);
+    assert!(!w.asked.contains(&pending));
 }

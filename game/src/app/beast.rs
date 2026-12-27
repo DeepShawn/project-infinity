@@ -1,7 +1,7 @@
 //! The card of an animal: who it is, why it is as it is, and a line one can drag to see how it
-//! came to be. While the line is dragged, the whole herd around changes into its ancestors.
+//! came to be. The line shows a series of generation leaders. Pedigree tracks actual sources.
 
-use super::{Cx, explore::Explore, pen::*, touch::id};
+use super::{Cx, Go, kin::Kin, explore::Explore, pen::*, touch::id};
 use crate::explore::view::Canvas;
 use inf_audio::{Call, Kind};
 use inf_core::{V3, m};
@@ -14,7 +14,7 @@ impl Pet {
         let (h, f) = (c.beasts.herd.as_ref()?, c.beasts.fauna.as_ref()?);
         let b = h.beasts.get(i)?;
         let kind = b.kind as usize;
-        let tell = f.reasons(kind).first().map_or_else(|| "它和最早的祖先几乎没有两样。".into(), |r| r.tell());
+        let tell = f.reasons(kind).first().map_or_else(|| "它和首代代表几乎没有两样。".into(), |r| r.tell());
         Some(Pet { id: b.id, kind, age: 1.0, shown: 1.0, tell, since: 0.0, wait: 0.0, gone: 0.0 })
     }
 }
@@ -32,7 +32,7 @@ impl Explore {
         self.c.beasts.back(cx.r, p.kind, p.age);
     }
     /// Returns who one wants to become.
-    pub(super) fn card(&mut self, p: &mut Pen) -> Option<u32> {
+    pub(super) fn card(&mut self, p: &mut Pen, go: &mut Go) -> Option<u32> {
         let pet = self.pet.as_mut()?;
         let (Some(f), Some(h)) = (&self.c.beasts.fauna, &self.c.beasts.herd) else { self.pet = None; return None };
         pet.since += p.dt;
@@ -98,11 +98,18 @@ impl Explore {
         let i = (pet.age * n as f64) as usize;
         let v = fit.get(i).copied().unwrap_or(0.0);
         p.ui.disc(hx, up(v), if q.down { 6.0 } else { 4.6 } * u, of(IVORY, 1.0));
-        p.text(l, y + tall - 51.0 * u, 9.5 * u, "最早的祖先", Align::Left, of(IVORY, 0.5));
-        p.text(0.5 * (l + r), y + tall - 51.0 * u, 9.5 * u, "拖动它，整群都会变回去", Align::Center, of(BRASS, 0.75 * (1.0 - smooth((pet.since - 9.0) / 2.0))));
+        p.text(l, y + tall - 51.0 * u, 9.5 * u, "首代代表", Align::Left, of(IVORY, 0.5));
+        p.text(0.5 * (l + r), y + tall - 51.0 * u, 9.5 * u, "每一世的优胜者", Align::Center, of(BRASS, 0.75 * (1.0 - smooth((pet.since - 9.0) / 2.0))));
         p.text(r, y + tall - 51.0 * u, 9.5 * u, "今天", Align::Right, of(IVORY, 0.5));
         let shut = p.orb(id("beast-shut"), x + wide - 18.0 * u, y + 20.0 * u, 11.0 * u, Icon::Close, 0.0).clicked;
-        let be = p.pill(id("become"), 0.5 * (l + r) - 74.0 * u, y + tall - 40.0 * u, 148.0 * u, 29.0 * u, if old { "成为它的祖先" } else { "成为它" }, true);
+        let half = (r - l - 8.0 * u) * 0.5;
+        let foot = y + tall - 44.0 * u;
+        if p.pill(id("family"), l, foot, half, 36.0 * u, "追溯家谱", false)
+            && let Some(land) = &self.x.here.land
+            && let Some(kin) = Kin::open(land.seed, f, pet.kind, pet.id) {
+            *go = Go::Push(Box::new(kin));
+        }
+        let be = p.pill(id("become"), r - half, foot, half, 36.0 * u, if old { "成为旧形" } else { "成为它" }, true);
         p.ui.alpha = was;
         let who = (be && b.is_some_and(|i| h.beasts[i].mood != Mood::Dead)).then_some(pet.id);
         if shut { self.pet = None }
@@ -115,8 +122,8 @@ impl Explore {
         let a = self.x.land_axes();
         let at = b.seen.iter().filter_map(|(_, c, r)| { let z = -c.dot(a[2]); let q = [c.dot(a[0]) / z / self.tan[0], c.dot(a[1]) / z / self.tan[1]]; (z > 0.5 && q[0].abs() < 0.8 && q[1].abs() < 0.7).then_some((r / z, q)) }).max_by(|a, b| a.0.total_cmp(&b.0)).map_or("null".into(), |v| format!("[{:.4},{:.4}]", 0.5 + 0.5 * v.1[0], 0.5 - 0.5 * v.1[1]));
         let pet = self.pet.as_ref().and_then(|p| Some((p, b.fauna.as_ref()?))).map_or("null".into(), |(p, f)| format!("{{\"name\":\"{}\",\"age\":{:.3},\"mass\":{:.4}}}", f.kinds[p.kind].title(), p.shown, f.back(p.kind, p.shown).0.mass));
-        let me = b.ride.as_ref().map_or("null".into(), |r| format!("{{\"role\":{},\"mood\":\"{}\",\"speed\":{:.3},\"high\":{:.3},\"fresh\":{:.3},\"belly\":{:.3},\"dead\":{},\"after\":{},\"time\":{:.2},\"at\":[{:.2},{:.2}]}}", r.role as u8, r.last.mood.name(), r.last.speed, r.last.high, r.last.fresh, r.last.belly, r.dead(), b.after_me(&self.x).len(), b.herd.as_ref().map_or(0.0, |h| h.time), r.last.at[0], r.last.at[1]));
-        format!("\"beasts\":[{},{}],\"beast\":{at},\"pet\":{pet},\"me\":{me}", b.count()[0], b.seen.len())
+        let me = b.ride.as_ref().map_or("null".into(), |r| format!("{{\"role\":{},\"mass\":{:.7},\"leg\":{:.7},\"ancestral\":{},\"source\":{:?},\"mood\":\"{}\",\"speed\":{:.3},\"high\":{:.3},\"fresh\":{:.3},\"belly\":{:.3},\"dead\":{},\"after\":{},\"time\":{:.2},\"at\":[{:.2},{:.2}]}}", r.role as u8, r.habit.form.mass, r.habit.form.leg, b.ancestor().is_some(), b.ancestor().unwrap_or_default(), r.last.mood.name(), r.last.speed, r.last.high, r.last.fresh, r.last.belly, r.dead(), b.after_me(&self.x).len(), b.herd.as_ref().map_or(0.0, |h| h.time), r.last.at[0], r.last.at[1]));
+        format!("\"beasts\":[{},{}],\"beast\":{at},\"pet\":{pet},\"me\":{me},\"oldShape\":{}", b.count()[0], b.seen.len(), b.old.is_some())
     }
     /// How a cry reaches the ears: from its side, weaker and duller with every metre.
     pub(super) fn hear(&self, c: &Cry) -> Option<Call> {

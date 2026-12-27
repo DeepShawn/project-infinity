@@ -28,6 +28,24 @@ function request(worker: ServiceWorker, action: 'report' | 'repair' | 'activate'
   })
 }
 
+// controllerchange can be dispatched while the worker is still running
+// activate. A reload then races cache retirement and clients.claim().
+function activated(worker: ServiceWorker): Promise<boolean> {
+  return new Promise(resolve => {
+    const done = () => {
+      worker.removeEventListener('statechange', check)
+      clearTimeout(timer)
+      resolve(worker.state === 'activated')
+    }
+    const check = () => {
+      if (worker.state === 'activated' || worker.state === 'redundant') done()
+    }
+    const timer = setTimeout(done, 3800)
+    worker.addEventListener('statechange', check)
+    check()
+  })
+}
+
 async function take(worker: ServiceWorker): Promise<'busy' | 'damaged' | 'failed'> {
   const sw = navigator.serviceWorker
   const before = sw.controller
@@ -39,7 +57,7 @@ async function take(worker: ServiceWorker): Promise<'busy' | 'damaged' | 'failed
     if (next.busy) return 'busy'
     if (next.ready !== next.total) return 'damaged'
     if (sw.controller === before) await Promise.race([moved, new Promise(r => setTimeout(r, 3800))])
-    if (sw.controller !== worker) return 'failed'
+    if (!await activated(worker) || sw.controller !== worker) return 'failed'
     location.reload()
     return await new Promise<never>(() => {})
   } finally { sw.removeEventListener('controllerchange', changed) }

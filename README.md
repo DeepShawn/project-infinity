@@ -10,6 +10,8 @@
 
 ## 开始玩
 
+**[去玄舟丙寻找一身两祖](https://deepshawn.github.io/project-infinity/#w=4oieVwHcHPEtiQExAUFERFKCAQYAAAGAgAgBBlkBagEBAgAB94Iz8TUR6T-TdRxwokuWPwlk7y3b4OM_AAYBAdAICQAXAQnwP5N44XqnEUUJKAhYMS4UEOLjvwgQECscZ3m7Euk_AAAAQOF6lD8)**。可以在任意有动物的地方玩。等草木和兽群出现，点一只动物，选「追溯家谱」。从右边的今天往左拖，先看到两条线分开，再找第一次回到同一个编号的那一世。按「标记重逢」，再按「走进祖形」。[家谱的计算方法](docs/architecture/kin.md)。
+
 第一次玩，推荐点主页左上角的 **落星信差**。希安向你要一粒火种。进入「撞出月亮」等行星相撞，收下星火。每一层滤膜让能量减为十分之一。降落后按住投递，试着给城市留下一处旧址，同时保住八成房屋。切换历史，去看看哪栋房子消失了。
 
 拓好的城印有三层。用左拇指走路、右拇指环视，轻点底部圆盘可以把第四维转到手边。送到出口才能拿到回信章。图纸可以再编辑、试玩和寄给别人。任务占用独立的本机信件槽。
