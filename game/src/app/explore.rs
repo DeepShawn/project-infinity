@@ -69,6 +69,13 @@ impl Explore {
         e.delivery=Some(super::letter::Delivery::new(letter, e.x.feet.expect("a town square")));
         e
     }
+    pub(super) fn outing(x: Explorer, name:&str) -> Self {
+        let mut e=Self::of(x);
+        e.read=true;
+        e.survey=true;
+        e.say(&format!("正在前往{name}。\n触碰画面可中断航行。"));
+        e
+    }
     pub(super) fn coast(a: &Address) -> Self {
         let mut e = Self::of(Explorer::at(a));
         e.survey = true;
@@ -109,10 +116,15 @@ impl Explore {
         }
         self.kept = 0.0
     }
+    /// A temporary trip stays temporary across fresh skies and bookmarks.
+    fn onward(&self, mut next: Self) -> Self {
+        next.survey |= self.survey;
+        next
+    }
     /// What the player has done to the worlds so far, and what came with a link.
     fn recall(&mut self, cx: &mut Cx) {
         if std::mem::replace(&mut self.read, true) { return }
-        if let Some(s) = cx.host.load("annals").and_then(|b| Save::decode(&b, &[]).ok()) {
+        if !self.survey && let Some(s) = cx.host.load("annals").and_then(|b| Save::decode(&b, &[]).ok()) {
             let eras = |tag| s.get::<Vec<Era>>(tag).ok().flatten().unwrap_or_default().into_iter().filter(Era::sane).take(60).collect();
             self.c.folk.eras = eras(b"FOLK");
             self.c.folk.others = eras(b"FORK");
@@ -512,9 +524,9 @@ impl Explore {
         if let Some((a, era, other)) = open.and_then(|i| read(&marks[i].code)) {
             self.sheet = Sheet::None;
             // Within the same universe one flies there, anywhere else is a jump.
-            if era.is_none() && a.seed == self.x.home && a.rules == self.x.own && a.path.ring == self.x.ring() && a.path.knot.is_some() { let t = self.small(); self.x.travel(a.path.clone(), Some(a.lg), t); self.way = None } else { go = Go::Swap(Box::new(Explore::visit(&a, era, other))) }
+            if era.is_none() && a.seed == self.x.home && a.rules == self.x.own && a.path.ring == self.x.ring() && a.path.knot.is_some() { let t = self.small(); self.x.travel(a.path.clone(), Some(a.lg), t); self.way = None } else { go = Go::Swap(Box::new(self.onward(Explore::visit(&a, era, other)))) }
         }
-        match other { Some(true) => cx.host.ask("用一句话创造一个宇宙", "", false), Some(false) => go = Go::Swap(Box::new(Explore::born(hash::seed(time.to_bits(), self.x.home)))), None => {} }
+        match other { Some(true) => cx.host.ask("用一句话创造一个宇宙", "", false), Some(false) => go = Go::Swap(Box::new(self.onward(Explore::born(hash::seed(time.to_bits(), self.x.home))))), None => {} }
         if apply { let mut a = self.x.address(); a.rules = (self.rules != Rules::home()).then_some(self.rules); a.path.star = a.path.star.filter(|_| true); let (loops, crossed) = (self.x.loops, self.x.crossed); self.x = Explorer::at(&a); (self.x.loops, self.x.crossed) = (loops, crossed); self.c.forget(cx.r); self.cores = quest::cores(self.x.home, self.x.own); cx.play(Kind::Boom, 0.4, 1.0) }
         let _ = solved;
         go
@@ -610,8 +622,9 @@ impl Screen for Explore {
     fn checkpoint(&self) -> Option<&'static str> { if self.survey || self.delivery.is_some() {None} else {Some("explore")} }
     fn peek(&self) -> String {
         let p = &self.x.here.path;
+        let surface=self.x.here.land.as_ref().map_or(0,|l|l.seed);
         let water = self.x.here.tide(self.x.years).zip(self.x.feet).map(|(t,f)| t.height(f.dir)).unwrap_or_default();
-        format!("{{\"tide\":{water:.5},\"beacon\":{},\"ring\":{},\"lg\":{:.4},\"stage\":\"{}\",\"name\":\"{}\",\"flying\":{},\"solid\":{},\"feet\":{},\"loops\":{},\"crossed\":{},\"knot\":{},\"star\":{},\"body\":{},\"years\":{:.6},{},{}}}", self.c.beacon_lit, self.x.ring(), self.x.lg, self.stage.name(), self.about().0, self.x.goal.is_some(), self.c.solid, self.x.feet.is_some(), self.x.loops, self.x.crossed, p.knot.is_some(), p.star.is_some(), p.body.is_some(), self.x.years, self.about_beasts(), self.about_folk())
+        format!("{{\"surface\":\"{surface:016x}\",\"tide\":{water:.5},\"beacon\":{},\"ring\":{},\"lg\":{:.4},\"stage\":\"{}\",\"name\":\"{}\",\"flying\":{},\"solid\":{},\"feet\":{},\"loops\":{},\"crossed\":{},\"knot\":{},\"star\":{},\"body\":{},\"years\":{:.6},{},{}}}", self.c.beacon_lit, self.x.ring(), self.x.lg, self.stage.name(), self.about().0, self.x.goal.is_some(), self.c.solid, self.x.feet.is_some(), self.x.loops, self.x.crossed, p.knot.is_some(), p.star.is_some(), p.body.is_some(), self.x.years, self.about_beasts(), self.about_folk())
     }
     fn hide(&mut self, cx: &mut Cx) { self.keep(cx) }
     fn probe(&mut self, cx: &mut Cx, what: &str) -> bool {
@@ -635,7 +648,7 @@ impl Screen for Explore {
         }
     }
     fn done(&mut self, cx: &mut Cx, id: u64, d: &mut Done) -> bool { self.c.done(&mut self.x, cx.r, id, d) }
-    fn event(&mut self, cx: &mut Cx, e: &Event) { if let Event::Text(Some(s)) = e && !s.trim().is_empty() { let seed = poem::seed_from_text(s.trim()) as u64; self.keep(cx); let survey=self.survey; *self = Explore::born(seed); self.survey=survey } }
+    fn event(&mut self, cx: &mut Cx, e: &Event) { if let Event::Text(Some(s)) = e && !s.trim().is_empty() { let seed = poem::seed_from_text(s.trim()) as u64; self.keep(cx); *self = self.onward(Explore::born(seed)) } }
     fn frame(&mut self, cx: &mut Cx) -> Go {
         let ty = if cx.h > cx.w { 0.62 } else { 0.42 };
         self.tan = [ty * (cx.w / cx.h) as f64, ty];
@@ -843,6 +856,16 @@ mod tests {
     use super::*;
     use inf_life::folk::Sign;
 
+    #[test]
+    fn a_detour_keeps_its_save_boundary_across_jumps() {
+        let own = Explore::born(10);
+        let visit = Explore::outing(Explorer::new(12, None), "岸");
+        let elsewhere = visit.onward(Explore::born(11));
+        assert!(elsewhere.checkpoint().is_none());
+        let mark = || Explore::visit(&own.x.address(), None, None);
+        assert!(elsewhere.onward(mark()).checkpoint().is_none());
+        assert_eq!(own.onward(mark()).checkpoint(), Some("explore"));
+    }
     #[test] fn old_addresses_and_both_sides_of_a_fork() {
         let mut a = Explorer::new(7,None).address();
         a.path = cradle(7,&Rules::home());

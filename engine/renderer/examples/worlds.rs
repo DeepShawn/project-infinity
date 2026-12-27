@@ -27,7 +27,7 @@ fn main() {
     if view != "web" { r.deep.add_galaxy(&r.gpu, 1, &gal, 60_000) }
     let sys = (sd..).map(|s| System::new(s, &rules)).find(|s| !matches!(view, "planet" | "ground" | "orbit") || s.garden().is_some()).unwrap();
     match view {
-        "web" => { let wb = web::grow(sd, 64, 90_000); r.deep.add_web(&r.gpu, 1, &wb); let cam = camera(v3(0.6, 0.7, 3.4), V3::ZERO, V3::Y, tan); shoot(&mut r, &[Layer::Web(WebView { key: 1, cam, fade: 1.0, growth: 1.0, hue: 0.0, bright: 1.0, glass: true })], look) }
+        "web" => { let wb = web::grow(sd, 64, 90_000); r.deep.add_web(&r.gpu, 1, &wb); let cam = camera(v3(0.6, 0.7, 3.4), V3::ZERO, V3::Y, tan); shoot(&mut r, &[Layer::Web(WebView { key: 1, cam, fade: 1.0, growth: 1.0, hue: 0.0, bright: 1.0, dial: false, glass: true })], look) }
         "galaxy" => { let cam = camera(gal.tilt * 1.6 + gal.tilt.any_perp() * 2.0, V3::ZERO, gal.tilt, tan); shoot(&mut r, &[Layer::Galaxy(GalaxyView { key: 1, cam, fade: 1.0, time: 3.0, bright: 1.0, key_light: false, stars: 1.0 })], look) }
         "system" | "planet" | "hole" | "star" | "ground" | "orbit" => {
             let star = in_disc(&gal, gal.place(&gal.system(3).0, 3.0));

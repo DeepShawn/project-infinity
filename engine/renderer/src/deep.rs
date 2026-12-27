@@ -24,7 +24,7 @@ impl Camera {
 
 /// A universe seen as a ball of glass, in units of its radius.
 #[derive(Clone, Copy, Debug)]
-pub struct WebView { pub key: u64, pub cam: Camera, pub fade: f32, /** Growth factor: 0 at the beginning, 1 today. */ pub growth: f32, pub hue: f32, pub bright: f32, pub glass: bool }
+pub struct WebView { pub key: u64, pub cam: Camera, pub fade: f32, /** Growth factor: 0 at the beginning, 1 today. */ pub growth: f32, pub hue: f32, pub bright: f32, pub dial: bool, pub glass: bool }
 /// A galaxy in units of its radius.
 #[derive(Clone, Copy, Debug)]
 pub struct GalaxyView { pub key: u64, pub cam: Camera, pub fade: f32, pub time: f64, pub bright: f32, /** `bright` is the exposure of the band, not a share of the stars' light. */ pub key_light: bool, /** Extra light of single stars, for a camera among them. */ pub stars: f32 }
@@ -85,7 +85,7 @@ impl Deep {
         s.make_quads(g, b.n);
         // The same light spread over more parcels.
         let share = 90_000.0 / b.n as f32;
-        let u = U { c: v.cam.gpu(size, v.fade, 1e-3, 100.0), a: [v.growth, 0.0052 * share.powf(0.33), v.bright * share.powf(0.8), v.hue], b: [1.06, 0.0, 0.0, 0.0], d: [0.0; 4], e: [0.0; 4], f: [0.0; 4] };
+        let u = U { c: v.cam.gpu(size, v.fade, 1e-3, 100.0), a: [v.growth, 0.0052 * share.powf(0.33), v.bright * share.powf(0.8), v.hue], b: [1.06, v.dial as u8 as f32, 0.0, 0.0], d: [0.0; 4], e: [0.0; 4], f: [0.0; 4] };
         Some(Ready::Web(v.key, s.uniform(&u), v.glass))
     }
     pub fn prepare_galaxy(&mut self, g: &Gpu, s: &mut Shared, v: &GalaxyView, size: (u32, u32), samples: u32) -> Option<Ready> {

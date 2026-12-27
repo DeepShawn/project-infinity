@@ -26,7 +26,9 @@ jobs:
       matrix:
         include:
           - { name: Windows x64, on: windows-latest, file: infinity.exe, pack: windows-x64 }
-          - { name: macOS ARM64, on: macos-latest, file: infinity, pack: macos-arm64 }
+          # Use the same ARM64 runner image as the simulator job. On 4f0d7f2
+          # macos-latest was cancelled three times before checkout could start.
+          - { name: macOS ARM64, on: macos-26, file: infinity, pack: macos-arm64 }
           # Keep the Linux ABI at Ubuntu 24.04. A newer glibc on ubuntu-latest
           # can produce an executable that Debian 13 cannot start at all.
           - { name: Linux x64, on: ubuntu-24.04, file: infinity, pack: linux-x64 }

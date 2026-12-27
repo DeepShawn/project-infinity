@@ -119,9 +119,14 @@ pub fn arrive(l: &Land, sd: u64) -> V3 { inf_life::grove::meadow(l, l.spot(sd)) 
 /// The way to a living planet that is the same for everyone who asks: where journeys start, and
 /// where one comes out when one leaves a universe one never entered.
 pub fn cradle(seed: u64, rules: &Rules) -> Path {
+    cradle_in(seed, rules, 0)
+}
+/// Start with the richest spiral of the selected knot. A knot of zero
+/// retains the existing sequence, including the second-choice destination.
+pub fn cradle_in(seed: u64, rules: &Rules, cluster: u16) -> Path {
     // The chief galaxy of a cluster is mostly an old ball of stars; a spiral among its companions
     // has the gas, the arms and the band across the night sky.
-    let knot = (1..CLUSTER).map(|m| m << 16).find(|k| matches!(Galaxy::new(galaxy_seed(seed, *k), rules).form, Form::Spiral | Form::Barred)).unwrap_or(0);
+    let knot = (1..CLUSTER).map(|m| (m << 16) | cluster as u32).find(|k| matches!(Galaxy::new(galaxy_seed(seed, *k), rules).form, Form::Spiral | Form::Barred)).unwrap_or(cluster as u32);
     let g = Galaxy::new(galaxy_seed(seed, knot), rules);
     let mut r = inf_core::Rng::new(seed ^ 0xc4ad1e);
     let mut second = None;
@@ -138,7 +143,7 @@ pub fn cradle(seed: u64, rules: &Rules) -> Path {
             second.get_or_insert_with(|| Path { spot: Some(arrive(&q.land, 3)), ..to(b) });
         } else if second.is_none() && i > 200 && let Some(b) = s.planets.iter().position(|p| p.land.climate != Climate::Gas) { second = Some(Path { spot: Some(s.planets[b].land.spot(3)), ..to(b) }) }
     }
-    second.unwrap_or(Path { knot: Some(0), ..Path::default() })
+    second.unwrap_or(Path { knot: Some(cluster as u32), ..Path::default() })
 }
 
 /// A crystal on the ground, the way from the world of stones to that of atoms.

@@ -256,7 +256,7 @@ impl Canvas {
         let hue = |r: &Rules| (r.hue * r.tint * 0.55) as f32;
         if lg > LW - 4.2 && r.deep.has_web(place.seed) {
             let through = if x.shell.as_ref().is_some_and(|s| s.0.hole().is_some()) { down(LW + 0.55, LW + RIM) } else { 1.0 };
-            out.push(Layer::Web(WebView { key: place.seed, cam: cam(x.web_eye(), axes), fade: up(LW - 4.1, LW - 2.9) * through, growth: x.growth as f32, hue: hue(&place.rules), bright: m::pow(10.0, (lg - LW + 0.7).min(0.0) * 0.75) as f32, glass: lg > LW - 0.6 }));
+            out.push(Layer::Web(WebView { key: place.seed, cam: cam(x.web_eye(), axes), fade: up(LW - 4.1, LW - 2.9) * through, growth: x.growth as f32, hue: hue(&place.rules), bright: m::pow(10.0, (lg - LW + 0.7).min(0.0) * 0.75) as f32, dial: false, glass: lg > LW - 0.6 }));
         }
         if !s.isles.is_empty() { out.push(Layer::Isles(IsleView { cam: cam(V3::ZERO, axes), fade: down(LW - 1.6, LW - 0.9) * up(w - 1.6, w - 0.8), isles: &s.isles, bright: 0.62 })) }
         if let Some(g) = &place.galaxy && lg < w + 2.1 && lg > w - 2.8 && r.deep.has_galaxy(g.seed) {
@@ -307,7 +307,7 @@ impl Canvas {
             let (_, seed) = x.inner();
             let own = if r.deep.has_web(seed) { glass } else { 0.0 };
             if own < 1.0 { out.push(Layer::Beads(BeadView { cam: c, fade: fade * (1.0 - own), beads: &s.gate, fog: 0.02, back: false, tone, near: 0.02 })) }
-            if own > 0.0 { let (_, r) = universe(x.home, x.inner().0, x.own); out.push(Layer::Web(WebView { key: seed, cam: cam((eye - place.grain.core[place.grain.gate].0) * (FM / PROTON), axes), fade: own, growth: 1.0, hue: hue(&r), bright: 1.0, glass: true })) }
+            if own > 0.0 { let (_, r) = universe(x.home, x.inner().0, x.own); out.push(Layer::Web(WebView { key: seed, cam: cam((eye - place.grain.core[place.grain.gate].0) * (FM / PROTON), axes), fade: own, growth: 1.0, hue: hue(&r), bright: 1.0, dial: false, glass: true })) }
         }
         if place.hole().is_some_and(|h| x.d() < h * AU * 1.5) { let h = place.hole().unwrap() * AU; look.veil = [0.0, 0.0, 0.0, 1.0 - smoothstep(1.12, 1.45, x.d() / h) as f32] }
         (out, look)

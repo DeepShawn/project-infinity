@@ -73,6 +73,24 @@ try {
   result.font = {initial: await lettering()}
   result.device = await page.evaluate(() => JSON.parse(window.infinity.game.stats()))
   await picture('home')
+  // Read a real star cluster before the service worker repair / outage.
+  // The accessibility target chooses one of the points in the displayed projection.
+  {
+    const map = () => page.evaluate(() => JSON.parse(window.infinity.game.peek()))
+    await page.waitForFunction(() => window.infinity.game.spot('prism-find'))
+    const opening = await map()
+    assert.ok(opening.points.length > 1)
+    await tap('prism-find')
+    await page.waitForFunction(() => JSON.parse(window.infinity.game.peek()).ready === true)
+    const destination = await map()
+    assert.ok(destination.selected >= 0 && destination.planet.length > 0)
+    assert.match(destination.surface, /^[a-f0-9]{16}$/)
+    assert.notEqual(destination.surface, '0000000000000000')
+    await picture('destination')
+    await tap('prism-close')
+    await page.waitForFunction(() => JSON.parse(window.infinity.game.peek()).selected === -1)
+    result.chart = {opening, destination}
+  }
   // This browser context is private to the test. Remove one delivered
   // file from its copy, then use the same controls as a player to mend it.
   const local = async n => {
@@ -488,7 +506,8 @@ try {
   assert.equal(result.trials.find(t => t.id === 'tide')?.hash, '7d1ab1466ff3320f')
   assert.equal(result.trials.find(t => t.id === 'umbra')?.hash, '51b9e37e5d31f758')
   assert.equal(result.trials.find(t => t.id === 'kin')?.hash, 'b89e411a014838f7')
-  assert.ok(result.trials.length >= 36 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t => t.id === 'prism')?.hash, '0312e8c8fe24128a')
+  assert.ok(result.trials.length >= 37 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])

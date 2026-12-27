@@ -85,6 +85,7 @@ pub(super) struct Inbox {
     next: Option<Box<dyn Screen>>,
 }
 impl Inbox {
+    pub(super) fn visible(&self) -> bool { self.open || self.waiting || self.next.is_some() }
     pub fn event(&mut self, cx: &Cx, e: &Event) {
         self.next = match e {
             Event::File { data, .. } => file(data, cx.gov.tier),
