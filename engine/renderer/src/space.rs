@@ -5,6 +5,12 @@ use bytemuck::{Pod, Zeroable};
 use inf_core::{Quat, V3};
 use wgpu::*;
 
+mod batch;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) mod images;
+
+const _: () = assert!(size_of::<Inst>() == batch::STRIDE as usize);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind { Ground, Gas, Bare, Star }
 /// One ball. Positions and lengths are in the unit of the layer.
@@ -55,13 +61,16 @@ static LINE: [VertexAttribute; 3] = vertex_attr_array![0 => Float32x4, 1 => Floa
 static DUST: [VertexAttribute; 2] = vertex_attr_array![0 => Float32x3, 1 => Unorm8x4];
 
 struct Pipes { planet: RenderPipeline, star: RenderPipeline, ring: RenderPipeline, line: RenderPipeline, dust: RenderPipeline, sky: RenderPipeline, clear: RenderPipeline, lens: RenderPipeline, samples: u32 }
-pub struct Space { module: Option<ShaderModule>, pipes: Option<Pipes>, charts: Option<Charts>, sky: Option<SkyCube>, bind: Option<(u64, BindGroup)> }
+pub struct Space { module: Option<ShaderModule>, pipes: Option<Pipes>, charts: Option<Charts>, sky: Option<SkyCube>, bind: Option<(u64, BindGroup)>,
+    #[cfg(test)] reference: bool,
+    #[cfg(test)] draws: std::sync::atomic::AtomicUsize,
+}
 struct Charts { tex: Texture, layers: u32 }
 /// Side of the squares in which the sky is painted.
 const TILE: u32 = 128;
 struct SkyCube { size: u32, faces: Vec<TextureView>, depth: TextureView, key: u64, todo: usize }
 /// Where things went in this frame's buffers.
-pub struct Ready { off: u32, items: Vec<(bool, u32, bool)>, front: usize, lines: (u32, u32), dust: (u32, u32), sky: bool, lens: bool }
+pub struct Ready { off: u32, items: Vec<batch::Item>, front: usize, lines: (u32, u32), dust: (u32, u32), sky: bool, lens: bool }
 
 pub const CHART: usize = 384;
 pub const CHARTS: u32 = 24;
@@ -73,11 +82,14 @@ pub fn face_axes(i: usize) -> [V3; 3] {
 }
 
 impl Space {
-    pub fn new() -> Space { Space { module: None, pipes: None, charts: None, sky: None, bind: None } }
+    pub fn new() -> Space { Space { module: None, pipes: None, charts: None, sky: None, bind: None,
+        #[cfg(test)] reference: false,
+        #[cfg(test)] draws: Default::default(),
+    } }
     fn pipes(&mut self, g: &Gpu, s: &Shared, samples: u32) {
         if self.pipes.as_ref().is_some_and(|p| p.samples == samples) { return }
         let m = self.module.get_or_insert_with(|| g.modules("space", &[include_str!("../../../shaders/air.wgsl"), include_str!("../../../shaders/space.wgsl")]));
-        let (ball, line, dust) = ([vertex(&BALL, 96, true)], [vertex(&LINE, 48, true)], [vertex(&DUST, 16, true)]);
+        let (ball, line, dust) = ([vertex(&BALL, batch::STRIDE as usize, true)], [vertex(&LINE, 48, true)], [vertex(&DUST, 16, true)]);
         let le = CompareFunction::LessEqual;
         let on = |name, vs, fs, buffers, blend, depth, strip| Pipe { buffers, format: Some(g.caps.hdr), samples, blend, depth: Some(depth), strip, ..Pipe::new(name, m, vs, fs) }.build(g, s);
         self.pipes = Some(Pipes {
@@ -164,7 +176,7 @@ impl Space {
         order.sort_by(|a, b| b.0.total_cmp(&a.0));
         let edge = v.hole.map_or(-1.0, |h| (h.pos - eye).len());
         let front = order.iter().position(|o| o.0 < edge).unwrap_or(order.len());
-        let mut items = vec![];
+        let mut items = Vec::with_capacity(order.len());
         for (_, i) in &order {
             let b = &v.balls[*i];
             let r = b.radius;
@@ -195,11 +207,30 @@ impl Space {
         if !r.lens { self.rest(s, p, r, pp) }
     }
     fn balls(&self, s: &Shared, p: &mut RenderPass, r: &Ready, pp: &Pipes, range: std::ops::Range<usize>) {
-        for (star, off, ring) in &r.items[range] {
-            p.set_vertex_buffer(0, s.stream.at(*off));
-            p.set_pipeline(if *star { &pp.star } else { &pp.planet });
-            p.draw(0..4, 0..1);
-            if *ring { p.set_pipeline(&pp.ring); p.draw(0..4, 0..1) }
+        #[cfg(test)]
+        if self.reference {
+            for &(star, off, ring) in &r.items[range] {
+                p.set_vertex_buffer(0, s.stream.at(off));
+                p.set_pipeline(if star { &pp.star } else { &pp.planet });
+                p.draw(0..4, 0..1);
+                if ring { p.set_pipeline(&pp.ring); p.draw(0..4, 0..1) }
+                self.draws.fetch_add(1 + usize::from(ring), std::sync::atomic::Ordering::Relaxed);
+            }
+            return;
+        }
+        // Each instance carries its own spin, surface and lighting. A lens
+        // samples a copy of the distant half, so never group across this range.
+        for run in batch::runs(&r.items[range], true) {
+            p.set_vertex_buffer(0, s.stream.at(run.offset));
+            p.set_pipeline(if run.star { &pp.star } else { &pp.planet });
+            p.draw(0..4, 0..run.count);
+            if let Some(off) = run.ring {
+                if off != run.offset { p.set_vertex_buffer(0, s.stream.at(off)) }
+                p.set_pipeline(&pp.ring);
+                p.draw(0..4, 0..1);
+            }
+            #[cfg(test)]
+            self.draws.fetch_add(1 + usize::from(run.ring.is_some()), std::sync::atomic::Ordering::Relaxed);
         }
     }
     fn rest(&self, s: &Shared, p: &mut RenderPass, r: &Ready, pp: &Pipes) {

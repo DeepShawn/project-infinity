@@ -26,7 +26,7 @@ page.on('request', (r) => {
 await mkdir(out, { recursive: true })
 const picture = async (name) => {
   // A control is laid out before the transition has fully uncovered it.
-  if (name === 'past' || name === 'home' || name === 'filter' || name === 'offline') {
+  if (['past','home','filter','offline','offline-route','offline-guest','offline-crystal','offline-impression'].includes(name)) {
     const t = await page.evaluate(() => JSON.parse(window.infinity.game.stats()).time)
     const ready = name === 'home' ? Math.max(3.5, t + 1.2) : t + 0.75
     await page.waitForFunction(at => JSON.parse(window.infinity.game.stats()).time >= at, ready)

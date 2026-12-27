@@ -42,6 +42,7 @@ jobs:
               terrain_matches_all_draws -- --ignored --nocapture | tee "terrain-$api.log"
             grep -q 'test result: ok. 1 passed' "terrain-$api.log"
             test "$(grep -c 'changed pixels 0$' "terrain-$api.log")" = 3
+            test "$(grep -c '^space .* mismatches 0$' "terrain-$api.log")" = 3
           done
       - if: matrix.terrain && always()
         uses: actions/upload-artifact@v4

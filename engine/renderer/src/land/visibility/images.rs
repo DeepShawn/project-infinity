@@ -138,6 +138,7 @@ fn terrain_matches_all_draws() {
         assert_eq!(changed, 0);
     }
     check_tidal_coast(&mut r);
+    crate::space::images::compare_batches(&mut r);
 }
 
 /// At the same real coast, compare GPU flooding with a second copy where

@@ -38,3 +38,7 @@
 1. 在工作区根目录执行 `cargo test --locked -p inf-renderer land::visibility`。图形读回测试默认单独运行，本地执行方法同 `.github/workflows/ci.yml` 中的 Linux 步骤。
 2. 构建网页后，在 `platforms/web` 执行 `node serve.mjs 4173 /project-infinity/ 127.0.0.1`。另一个终端在同目录执行 `node frame-cost.mjs http://127.0.0.1:4173/project-infinity/ output 3,4 16 0 trace`。计数模式核对每个真实提交帧。
 3. 改用独立输出目录和 `3,4 32 0 timing` 测量时间。会话应当全程处于前台。这个脚本不随网页包分发。
+
+## 天体表面与行星环
+
+[实例化的验证记录](../research/scatter.md)。只合并远近序中相邻、相同管线、96 字节连续排列的天体。每个实例仍有各自的角度、纹理层、气体和发光参数。带环行星可以作为一组的末项，画环前把顶点视图移到它的偏移位置。黑洞在远景绘制后拷贝当前画面，近景另起一批。两端的顺序乃至等深度的输入顺序都不变。
