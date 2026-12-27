@@ -63,7 +63,8 @@ impl Host for Local {
         let _ = std::thread::Builder::new().name("photo".into()).spawn(move || match png(w, h, &rgba) { Ok(d) => os::photo(&name, d), Err(e) => log::warn!("无法保存照片：{e}") });
     }
     fn import(&mut self) { os::import() }
-    fn want_motion(&mut self) { os::motion() }
+    fn want_motion(&mut self, _interactive: bool) -> bool { os::motion(); false }
+    fn end_motion(&mut self) { os::end_motion() }
     fn fullscreen(&mut self) { self.wishes.borrow_mut().full ^= true }
     fn submit(&mut self, id: u64, t: Task) { self.pool.submit(id, t) }
     fn poll(&mut self) -> Option<(u64, Done)> { self.pool.poll() }

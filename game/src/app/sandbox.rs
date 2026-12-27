@@ -5,6 +5,7 @@
 //! touched again.
 
 mod ruled;
+mod compass;
 
 use super::{Cx, Go, Reply, Screen, pen::*, scribe::{Order, Scribe}, touch::*, work::Done};
 use crate::{explore::path::{length, span}, sandbox::{*, book::Shelf, realm, scenes::{self, Recipe, SCENES, WIDE}, view::{Painter, Plan}}};
@@ -30,7 +31,7 @@ pub struct Sandbox {
     desk: Option<Scribe>, stage: Stage, shelf: Option<Shelf>, pages: f32, /** A page was thrown away and the shelf has to be written down. */ lost_page: bool,
     /** The laws this scene began with. */ first: Laws, /** Whether the view still has to be fitted to the screen. */ fit: bool,
     tool: Option<usize>, size: [f64; TOOLS.len()], pick: Option<u32>, aim: bool, drag: Option<Drag>, plan: Plan,
-    sheet: Sheet, said: Vec<(String, f32)>, heard: bool, kept: f32, sing: f32, tray: f32, glide: f32, lean: bool, count: u32, notch: i32, buzz: u32, t: f32, taught: f32, loud: f32, spin: [f64; 2],
+    sheet: Sheet, said: Vec<(String, f32)>, heard: bool, kept: f32, sing: f32, tray: f32, glide: f32, lean: bool, compass: compass::Compass, count: u32, notch: i32, buzz: u32, t: f32, taught: f32, loud: f32, spin: [f64; 2],
 }
 const EARTH: f64 = 3.003e-6;
 const C: f64 = 63_241.077;
@@ -48,7 +49,7 @@ impl Sandbox {
         let far = eye.d();
         let size = std::array::from_fn(|i| m::ln(TOOLS[i].range(far, &w.unit).1));
         let first = Recipe { grains: 0, ..w.recipe }.build().laws;
-        Sandbox { clock: Clock::default(), hunt:false, transient:false, experiment:false, spark:None, guest: false, w, eye, first, fit: false, art: Painter::new(), tan: [0.3, 0.62], win: [0.0, 0.0, 1.0, 1.0], open: 0.0, placed: false, part: 0.86, desk: None, stage: Stage::default(), shelf: None, pages: 0.0, lost_page: false, tool: None, size, pick: None, aim: false, drag: None, plan: Plan::default(), sheet: Sheet::None, said: vec![], heard: false, kept: 0.0, sing: 0.0, tray: 0.0, glide: 0.0, lean: false, count: 0, notch: 1, buzz: 0, t: 0.0, taught: 0.0, loud: 0.0, spin: [0.0; 2] }
+        Sandbox { clock: Clock::default(), hunt:false, transient:false, experiment:false, spark:None, guest: false, w, eye, first, fit: false, art: Painter::new(), tan: [0.3, 0.62], win: [0.0, 0.0, 1.0, 1.0], open: 0.0, placed: false, part: 0.86, desk: None, stage: Stage::default(), shelf: None, pages: 0.0, lost_page: false, tool: None, size, pick: None, aim: false, drag: None, plan: Plan::default(), sheet: Sheet::None, said: vec![], heard: false, kept: 0.0, sing: 0.0, tray: 0.0, glide: 0.0, lean: false, compass: compass::Compass::default(), count: 0, notch: 1, buzz: 0, t: 0.0, taught: 0.0, loud: 0.0, spin: [0.0; 2] }
     }
     /// Do not overwrite the player's world or the last received parcel.
     pub(super) fn crossing(w: &World, tier: usize) -> Option<Self> {
@@ -198,12 +199,6 @@ impl Sandbox {
         let rest = if free.is_empty() { 3.2 } else { 16.0 };
         self.spin = self.spin.map(|v| if v.abs() < 1e-3 { 0.0 } else { v * m::exp(-rest * dt) });
         if self.desk.is_none() && t.struck(Key::Space) { self.w.lever = if self.w.lever == 0.0 { DETENT } else { 0.0 } }
-        if self.lean && let Some(v) = cx.touch.tilt {
-            // The way the device hangs in the hand is the way down in the picture.
-            let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-3);
-            let down = (axes[0] * (v[0] / l) as f64 + axes[1] * (v[1] / l) as f64) * 1.0;
-            self.w.lean(down);
-        }
     }
     /// A finger has touched the picture and wants to know what is there.
     fn touched(&mut self, at: [f64; 2], grab: f64) {
@@ -534,7 +529,7 @@ impl Sandbox {
                 let closed = matches!(q.shape, Shape::Torus(_));
                 if let Some(k) = p.choice(id("shape"), l + 84.0 * u, base + 0.45 * step - 14.0 * u, (if flat { wide } else { r - l }) - 84.0 * u, 28.0 * u, &["无边", "首尾相接"], closed as usize) { q.shape = if k == 1 { Shape::Torus(self.eye.d() * 1.6) } else { Shape::Open } }
                 let (tx, ty) = if flat { (l + wide + 32.0 * u, base) } else { (l, base + step) };
-                if p.pill(id("lean"), tx, ty + 0.45 * step - 15.0 * u, 0.48 * wide, 30.0 * u, "倾斜即重力", self.lean) { self.lean = !self.lean; if self.lean { motion = true } else { q.pull = V4::ZERO } }
+                if p.pill(id("lean"), tx, ty + 0.45 * step - 15.0 * u, 0.48 * wide, 30.0 * u, "重力罗盘", self.lean) { self.lean = !self.lean; if self.lean { motion = true } else { q.pull = V4::ZERO } }
                 if p.pill(id("home"), tx + 0.52 * wide, ty + 0.45 * step - 15.0 * u, 0.48 * wide, 30.0 * u, "回到最初的法则", false) { q = self.first.clone(); self.lean = false }
                 // The shape of the pull over distance.
                 if !flat && ty + 1.05 * step + 40.0 * u < y + bh {
@@ -590,7 +585,7 @@ impl Sandbox {
         }
         if export { let b = self.w.save(&self.eye); let n = if self.experiment { "infinity-trial.infinity".to_owned() } else if self.transient { "infinity-orbits.infinity".to_owned() } else { format!("掌中无限-{}.infinity", SCENES[self.w.recipe.scene as usize].name) }; if cx.host.export(&n, &b) { self.say("这个宇宙和它所有的时间线都在文件里了。") } self.sheet = Sheet::None }
         if import { cx.host.import() }
-        if motion { cx.host.want_motion(); self.say("把手机斜过来，万物就朝那边落。没有感应器时，用「向下的引力」。") }
+        if motion { self.start_compass(cx) }
         if let Some(s) = next { self.swap(s) }
         Go::Stay
     }
@@ -676,7 +671,11 @@ impl Screen for Sandbox {
     fn checkpoint(&self) -> Option<&'static str> { (!self.hunt && !self.transient).then_some(self.slot()) }
     fn peek(&self) -> String {
         let c = self.w.now();
-        format!("{{\"scene\":\"{}\",\"tick\":{},\"end\":{},\"years\":{:.6},\"bodies\":{},\"dust\":{},\"lines\":{},\"active\":{},\"twin\":{},\"lever\":{:.3},\"pick\":{},\"tool\":{},\"gate\":{},\"dim\":{},\"lg\":{:.3},\"hash\":\"{:016x}\",\"desk\":{},\"law\":{},\"over\":{},\"proof\":{}}}", SCENES[self.w.recipe.scene as usize].id, self.w.tick(), self.w.many.cur().end(), c.years, c.bodies.len(), c.dust.len(), self.w.many.lines.len(), self.w.many.active, self.w.twin.map_or(-1, |t| t as i64), self.w.lever, self.pick.map_or(-1, |t| t as i64), self.tool.map_or(-1, |t| t as i64), self.w.gate.is_some(), c.laws.dim, self.eye.lg, inf_spacetime::World::hash(c), self.desk.as_ref().map_or("null".into(), |d| d.peek()), self.w.mind().map_or("null".into(), |m| format!("{{\"name\":{},\"seconds\":{:.2},\"broken\":{}}}", inf_core::codec::quoted(realm::title(&m.law.program.source).0), m.time, m.machine.broken.is_some())), self.w.mind().and_then(|m| m.show.over.as_ref()).map_or("null", |o| if o.0 { "true" } else { "false" }), self.w.seal.and_then(|s| s.holds).map_or("null".into(), |b| b.to_string()))
+        let signal = if self.lean { self.compass.signal.code() } else { "off" };
+        let [gx,gy] = self.compass.shown;
+        let power = c.laws.pull.len();
+        let active = self.lean;
+        format!("{{\"compass\":{active},\"signal\":\"{signal}\",\"pad\":[{gx:.3},{gy:.3}],\"pull\":{power:.4},\"scene\":\"{}\",\"tick\":{},\"end\":{},\"years\":{:.6},\"bodies\":{},\"dust\":{},\"lines\":{},\"active\":{},\"twin\":{},\"lever\":{:.3},\"pick\":{},\"tool\":{},\"gate\":{},\"dim\":{},\"lg\":{:.3},\"hash\":\"{:016x}\",\"desk\":{},\"law\":{},\"over\":{},\"proof\":{}}}", SCENES[self.w.recipe.scene as usize].id, self.w.tick(), self.w.many.cur().end(), c.years, c.bodies.len(), c.dust.len(), self.w.many.lines.len(), self.w.many.active, self.w.twin.map_or(-1, |t| t as i64), self.w.lever, self.pick.map_or(-1, |t| t as i64), self.tool.map_or(-1, |t| t as i64), self.w.gate.is_some(), c.laws.dim, self.eye.lg, inf_spacetime::World::hash(c), self.desk.as_ref().map_or("null".into(), |d| d.peek()), self.w.mind().map_or("null".into(), |m| format!("{{\"name\":{},\"seconds\":{:.2},\"broken\":{}}}", inf_core::codec::quoted(realm::title(&m.law.program.source).0), m.time, m.machine.broken.is_some())), self.w.mind().and_then(|m| m.show.over.as_ref()).map_or("null", |o| if o.0 { "true" } else { "false" }), self.w.seal.and_then(|s| s.holds).map_or("null".into(), |b| b.to_string()))
     }
     fn writing(&self) -> bool { self.desk.is_some() }
     fn hide(&mut self, cx: &mut Cx) { if self.desk.is_some() { self.shelve(cx) } self.keep(cx) }
@@ -830,6 +829,7 @@ impl Screen for Sandbox {
         }
         let room = if writing { [0.0, 0.0, 0.0, -400.0] } else { let p = cx.pen(); self.room(&p) };
         self.lean_pad(cx, room);
+        if free { self.draw_compass(cx, room); }
         match order {
             Order::None => {}
             Order::Close => { self.shelve(cx); self.desk = None }

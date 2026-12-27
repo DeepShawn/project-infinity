@@ -29,6 +29,7 @@ pub enum Event {
     Tilt([f32; 3]),
     /// How fast the device turns about its right, up and outward axes, radians per second.
     Spin([f32; 3]),
+    MotionPermission(bool),
     /// A character from a keyboard, for those who write programs.
     Char(char),
     /// The answer to a question put with [`super::Host::ask`].
@@ -69,7 +70,7 @@ pub struct Touch {
     awaiting_layout: bool,
     pub wheel: [f32; 2], pub pinch: f32, pub mouse: Option<[f32; 2]>,
     pub keys: HashSet<Key>, pub struck: Vec<Key>, pub typed: Vec<char>, pub back: bool,
-    pub tilt: Option<[f32; 3]>, pub spin: Option<[f32; 3]>,
+    pub motion: super::motion::Motion,
     /// Slowly moving values of widgets.
     ease: HashMap<u64, (f32, f32)>,
     /// Seconds since anything was touched.
@@ -82,6 +83,7 @@ impl Touch {
     /// hit areas and touches together. A tap before the new layout is
     /// committed must not become a click or a free gesture in the world.
     pub fn viewport_changed(&mut self) {
+        self.motion.clear();
         self.last.clear();
         self.areas.clear();
         self.list.clear();
@@ -110,8 +112,9 @@ impl Touch {
             Event::Wheel { by, pinch, .. } => { if pinch { self.pinch -= by[1] * 0.01 } else { self.wheel[0] += by[0]; self.wheel[1] += by[1] } self.idle = 0.0 }
             Event::Key { key, down } => { self.idle = 0.0; if down { self.typed.extend(key.sign()); if self.keys.insert(key) { self.struck.push(key) } } else { self.keys.remove(&key); } }
             Event::Char(c) => { self.idle = 0.0; self.typed.push(c) }
-            Event::Tilt(g) => self.tilt = Some(g),
-            Event::Spin(w) => { let s = self.spin.get_or_insert([0.0; 3]); *s = w }
+            Event::Tilt(g) => self.motion.sample(self.now, super::motion::TILT, g),
+            Event::Spin(w) => self.motion.sample(self.now, super::motion::SPIN, w),
+            Event::MotionPermission(ok) => self.motion.permission(self.now, ok),
             Event::Back => self.back = true,
             Event::Hide => { for p in &mut self.list { p.up = true; p.lost = true } self.keys.clear() }
             Event::Text(_) | Event::File { .. } | Event::Show => {}

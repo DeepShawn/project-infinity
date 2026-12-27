@@ -63,6 +63,7 @@ pub fn paste() -> Option<String> { None }
 pub fn share(title: &str, text: &str) -> bool { call("share", title, text, &[]) }
 pub fn ask(title: &str, text: &str, long: bool) -> bool { call(if long { "ask long" } else { "ask" }, title, text, &[]) }
 pub fn motion() { call("motion", "", "", &[]); }
+pub fn end_motion() { call("end_motion", "", "", &[]); }
 pub fn photo(name: &str, data: Vec<u8>) { call("photo", name, "", &data); }
 pub fn export(name: &str, data: Vec<u8>) -> bool { call("export", name, "", &data) }
 pub fn import() { call("import", "", "", &[]); }

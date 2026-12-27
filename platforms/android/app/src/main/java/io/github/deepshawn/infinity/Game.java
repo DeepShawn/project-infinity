@@ -165,6 +165,7 @@ public final class Game extends NativeActivity implements SensorEventListener {
                     case "ask": ask(a, b, false); break;
                     case "ask long": ask(a, b, true); break;
                     case "motion": feels = true; listen(); break;
+                    case "end_motion": feels = false; listen(); break;
                     case "photo": photo(a, data); break;
                     case "export": leaving = data; startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, a), EXPORT); break;
                     case "import": startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), IMPORT); break;

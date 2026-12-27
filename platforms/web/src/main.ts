@@ -98,6 +98,7 @@ function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, grap
   const dead = (e: unknown) => {
     if (!alive) return
     alive = false
+    page.endMotion()
     console.error('∞', e)
     trouble('宇宙出了一点差错。可以从最近一次存档重新开始。\n', ['重新展开', () => location.reload()])
   }
@@ -150,6 +151,7 @@ function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, grap
   const lost = () => {
     if (!alive) return
     alive = false
+    page.endMotion()
     graphics.lost()
     // A loss in the foreground is not preceded by visibilitychange. Checkpoint before
     // reloading, and keep this tab's destination separate from other tabs' saves.

@@ -25,7 +25,7 @@ pub struct Play {
     source: Option<Source>, visitor: bool, station: bool,
     stick: Option<(i64, [f32; 2])>, look: [f64; 2], turn: f64, acts: VecDeque<(Act, [i16; 2])>, cmds: Vec<Cmd>,
     sheet: Sheet, meter: meter::Meter, chimes: chimes::Console, fork: bool, back_for: f32, drag: bool,
-    tilt: [f32; 2], sensor: bool, zero: Option<[f32; 2]>, twist: bool,
+    tilt: [f32; 2], sensor: bool, basis: u32, zero: Option<[f32; 2]>, twist: bool,
     age: f32, over: Option<f32>, said: Option<(usize, f32)>, hint_at: f32, guide: Option<Guide>, asked: Option<u64>,
     flash: f32, shake: f32, laws: Laws, moved: bool, first: bool, still: f32,
 }
@@ -64,7 +64,7 @@ impl Play {
             Origin::Maze { seed, run } => Some(Source::Maze { seed: *seed, run: *run }),
             _ => None,
         };
-        Play { s, source, visitor: false, station: false, scene: Default::default(), clock: FixedClock::new(60.0), origin, stick: None, look: [0.0; 2], turn: 0.0, acts: VecDeque::new(), cmds: vec![], sheet: Sheet::None, meter: meter::Meter::default(), chimes: chimes::Console::default(), fork: false, back_for: 0.0, drag: false, tilt: [0.0; 2], sensor: false, zero: None, twist: false, age: 0.0, over: None, said: None, hint_at: 0.0, guide: None, asked: None, flash: 0.0, shake: 0.0, laws, moved: false, first: true, still: 0.0 }
+        Play { s, source, visitor: false, station: false, scene: Default::default(), clock: FixedClock::new(60.0), origin, stick: None, look: [0.0; 2], turn: 0.0, acts: VecDeque::new(), cmds: vec![], sheet: Sheet::None, meter: meter::Meter::default(), chimes: chimes::Console::default(), fork: false, back_for: 0.0, drag: false, tilt: [0.0; 2], sensor: false, basis: 0, zero: None, twist: false, age: 0.0, over: None, said: None, hint_at: 0.0, guide: None, asked: None, flash: 0.0, shake: 0.0, laws, moved: false, first: true, still: 0.0 }
     }
     pub(super) fn station(i: usize) -> Play {
         let mut p = Self::stage(i);
@@ -310,11 +310,11 @@ impl Play {
         let kw = [k(Key::D, Key::A, t) + k(Key::Right, Key::Left, t), k(Key::W, Key::S, t) + k(Key::Up, Key::Down, t)];
         if kw != [0.0; 2] { let l = kw[0].hypot(kw[1]).max(1.0); walk = [kw[0] / l, kw[1] / l] }
         if walk != [0.0; 2] { self.moved = true }
-        if four { self.turn += (k(Key::E, Key::Q, t) * p.dt * 1.7 - t.wheel[1] * 0.0022) as f64; if self.twist && let Some(sp) = t.spin { self.turn += (sp[2] * p.dt) as f64 } }
-        if cx.profile.gyro && !calm && let Some(sp) = cx.touch.spin { self.look[0] -= (sp[1] * cx.dt) as f64; self.look[1] += (sp[0] * cx.dt) as f64 }
+        if four { self.turn += (k(Key::E, Key::Q, t) * p.dt * 1.7 - t.wheel[1] * 0.0022) as f64; if self.twist && let Some(sp) = t.motion.spin { self.turn += (sp[2] * p.dt) as f64 } }
+        if cx.profile.gyro && !calm && let Some(sp) = cx.touch.motion.spin { self.look[0] -= (sp[1] * cx.dt) as f64; self.look[1] += (sp[0] * cx.dt) as f64 }
         if cx.touch.struck(Key::F) && held { self.acts.push_back((Act::Throw, [0; 2])) }
         if cx.touch.struck(Key::X) && sheets > 1 { self.acts.push_back((Act::Hop, [0; 2])) }
-        if self.sensor && let Some(g) = cx.touch.tilt {
+        if self.sensor && let Some(g) = cx.touch.motion.tilt {
             // The way the phone is held at first counts as level.
             let zero = *self.zero.get_or_insert([g[0], g[1]]);
             let s = 1.9;
@@ -452,6 +452,10 @@ impl Play {
         if p.orb(id("lawx"), x + pw - 20.0 * u, y + 21.0 * u, 13.0 * u, Icon::Close, 0.0).clicked { self.sheet = Sheet::None }
     }
 
+    fn channels(&self) -> u8 {
+        use super::motion::{SPIN,TILT};
+        (u8::from(self.sensor) * TILT) | (u8::from(self.twist) * SPIN)
+    }
     fn menu(&mut self, cx: &mut Cx) -> Go {
         let mut go = Go::Stay;
         let name = self.s.level().name.clone();
@@ -498,7 +502,8 @@ impl Play {
         if tilts { let on = self.sensor || self.twist; if item(&mut p, "m3", if on { "不再用手机的转动" } else { "用手机的转动操控" }) {
             self.sheet = Sheet::None;
             if on { self.sensor = false; self.twist = false; self.tilt = [0.0; 2] }
-            else { self.sensor = self.allowed(power::TILT); self.twist = self.allowed(power::TURN); self.zero = None; cx.host.want_motion() }
+            else { self.sensor = self.allowed(power::TILT); self.twist = self.allowed(power::TURN); self.zero = None;
+                cx.touch.motion.request(self.channels()) }
             return Go::Stay;
         } }
         if relay {
@@ -658,6 +663,21 @@ impl Screen for Play {
         format!("{{\"level\":{},\"guide\":{},\"guideTick\":{},\"tick\":{},\"x\":{:.4},\"y\":{:.4},\"z\":{:.4},\"w\":{:.4},\"hidden\":{:.4},\"held\":{},\"lives\":{},\"done\":{},\"outside\":{},\"guest\":{},\"paused\":{},\"meter\":{},\"chime\":{},\"hash\":\"{:016x}\"}}", inf_core::codec::quoted(&c.level.name), self.guide.is_some(), self.guide.as_ref().map_or(0, |g| g.s.now().tick), c.tick, p.x, p.y, p.z, p.w, w, held, c.lives.len(), c.done, self.s.outside.is_some(), self.visitor, matches!(self.sheet, Sheet::Menu | Sheet::Meter | Sheet::Chimes), if self.sheet == Sheet::Meter { self.meter.peek(&self.s) } else { "null".into() }, self.chimes.peek(&self.s,self.sheet==Sheet::Chimes), inf_spacetime::World::hash(c))
     }
     fn frame(&mut self, cx: &mut Cx) -> Go {
+        use super::motion::SPIN;
+        let local = self.channels();
+        if local != 0 && cx.touch.motion.watch(local).failed() {
+            self.sensor = false;
+            self.twist = false;
+            self.tilt = [0.;2];
+        }
+        if self.basis != cx.touch.motion.basis || cx.touch.motion.tilt.is_none() {
+            self.basis = cx.touch.motion.basis;
+            self.zero = None;
+            if self.sensor { self.tilt = [0.;2]; }
+        }
+        if cx.profile.gyro && !cx.profile.calm && cx.host.caps().motion {
+            cx.touch.motion.watch(SPIN);
+        }
         let tan = lens(cx.w, cx.h);
         self.age += cx.dt;
         if self.first {

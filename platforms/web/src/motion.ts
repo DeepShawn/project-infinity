@@ -2,7 +2,10 @@
 type Asking = { requestPermission?: () => Promise<string> }
 type Three = [number, number, number]
 
-export const able = (): boolean => 'DeviceMotionEvent' in window && navigator.maxTouchPoints > 0
+// A coarse touch pointer can be present even when the browser reports zero
+// simultaneous contacts. Only a delivered sample establishes live input.
+export const able = (): boolean =>
+  typeof DeviceMotionEvent !== 'undefined' && (navigator.maxTouchPoints > 0 || matchMedia('(pointer: coarse)').matches)
 
 /** iOS reports the pull of gravity, everyone else what it feels like to resist it. */
 const APPLE = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
@@ -15,21 +18,52 @@ export function onScreen(x: number, y: number, z: number, angle: number): Three 
   return [x * c - y * s, y * c + x * s, z]
 }
 
-let listening = false
-export async function listen(tilt: (v: Three) => void, spin: (v: Three) => void): Promise<boolean> {
-  if (listening) return true
-  const ask = (DeviceMotionEvent as unknown as Asking).requestPermission
-  if (ask) try { if ((await ask.call(DeviceMotionEvent)) !== 'granted') return false } catch { return false }
-  listening = true
-  addEventListener('devicemotion', (e) => {
-    const angle = screen.orientation?.angle ?? (window as { orientation?: number }).orientation ?? 0
-    const g = e.accelerationIncludingGravity
-    const k = (APPLE ? 1 : -1) / 9.81
-    if (g && g.x !== null && g.y !== null && g.z !== null) tilt(onScreen(g.x * k, g.y * k, g.z * k, angle))
-    const r = e.rotationRate
-    const d = Math.PI / 180
-    // beta turns about the device's right, gamma about its up, alpha about its outward axis.
-    if (r && r.alpha !== null && r.beta !== null && r.gamma !== null) spin(APPLE ? onScreen(r.alpha * d, r.beta * d, r.gamma * d, angle) : onScreen(r.beta * d, r.gamma * d, r.alpha * d, angle))
-  })
-  return true
+/** One lease per active view. A pending permission reply from a closed
+ * view must not reattach a listener or affect a later attempt. */
+export class MotionPort {
+  private generation = 0
+  private granted = false
+  private detach?: () => void
+
+  stop(): void {
+    ++this.generation
+    this.detach?.()
+    delete this.detach
+  }
+  async listen(interactive: boolean, answer: (ok: boolean) => void, tilt: (v: Three) => void, spin: (v: Three) => void): Promise<void> {
+    this.stop()
+    const epoch = this.generation
+    const current = () => epoch === this.generation
+    let ok = able()
+    if (ok) try {
+      const ask = (DeviceMotionEvent as unknown as Asking).requestPermission
+      if (ask && !this.granted) {
+        ok = interactive && (await ask.call(DeviceMotionEvent)) === 'granted'
+      }
+    } catch { ok = false }
+    // Even in browsers without a prompt the Wasm stack must unwind first.
+    await Promise.resolve()
+    if (!current()) return
+    if (!ok) { answer(false); return }
+    this.granted = true
+    const receive = (e: DeviceMotionEvent) => {
+      if (!current() || document.hidden) return
+      const angle = screen.orientation?.angle ?? (window as { orientation?: number }).orientation ?? 0
+      const g = e.accelerationIncludingGravity
+      const k = (APPLE ? 1 : -1) / 9.81
+      if (g && g.x !== null && g.y !== null && g.z !== null && [g.x,g.y,g.z].every(Number.isFinite)) {
+        tilt(onScreen(g.x * k, g.y * k, g.z * k, angle))
+      }
+      const r = e.rotationRate
+      const d = Math.PI / 180
+      if (r && r.alpha !== null && r.beta !== null && r.gamma !== null && [r.alpha,r.beta,r.gamma].every(Number.isFinite)) {
+        spin(APPLE
+          ? onScreen(r.alpha * d, r.beta * d, r.gamma * d, angle)
+          : onScreen(r.beta * d, r.gamma * d, r.alpha * d, angle))
+      }
+    }
+    this.detach = () => removeEventListener('devicemotion', receive)
+    addEventListener('devicemotion', receive)
+    answer(true)
+  }
 }

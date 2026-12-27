@@ -13,11 +13,13 @@ import tomllib
 from zipfile import ZipFile
 
 if __package__:
+    from .trials import device, golden
     from .ios_check import confirm_ios
     from .window_check import confirm
     from .tide_check import complete as confirm_tide
     from .sky_check import complete as confirm_sky
 else:
+    from trials import device, golden
     from ios_check import confirm_ios
     from window_check import confirm
     from tide_check import complete as confirm_tide
@@ -84,10 +86,10 @@ def web(folder, out):
         require((folder / "web" / name).is_file(), "缺少 " + name)
     require(any((folder / "web/assets").glob("*.wasm")), "缺少主程序")
     reports = sorted(folder.glob("browser-*/report.json"))
-    # 6 WebGL + 2 WebGPU + 1 expedition, then the WebKit run. Keep
+    # 8 WebGL + 2 WebGPU + 1 expedition, then 2 WebKit runs. Keep
     # this independent of the matrix so a dropped job cannot pass unnoticed.
     tasks = {p.parent.name for p in reports}
-    required = {f"browser-chromium-{i}" for i in range(9)} | {"browser-webkit-9"}
+    required = {f"browser-chromium-{i}" for i in range(11)} | {"browser-webkit-11", "browser-webkit-12"}
     require(tasks == required, f"浏览器分片不匹配 {sorted(tasks ^ required)}")
     entries = {"chromium": Counter(), "webkit": Counter()}
     rows = ["| 浏览器任务 | 首次通过 | 重试后通过 | 跳过 | 失败 |", "|---|---:|---:|---:|---:|"]
@@ -381,6 +383,8 @@ def android_packages(paths):
 
 
 def native(folder, out):
+    reference = golden()
+    release, revision = version(), os.environ["GITHUB_SHA"]
     paths = [p for p in folder.rglob("*") if p.is_file()]
     rows = ["| 目标 | 原生自检 |", "|---|---|"]
     for target in ["windows-x64", "macos-arm64", "linux-x64", "android", "ios"]:
@@ -388,7 +392,7 @@ def native(folder, out):
         reports = list(proof.rglob("report.md"))
         require(len(reports) == 1, "需要完整自检报告 " + target)
         report = reports[0]
-        require(report.read_text().strip().endswith("全部通过。"), "自检未通过 " + target)
+        count = device(report.read_text(), target, release, revision, reference)
         require(any(proof.rglob("*.png")), "无读回画面 " + target)
         if target == "ios":
             check = confirm_ios(proof)
@@ -407,7 +411,7 @@ def native(folder, out):
             binary = folder / ("infinity-" + target) / ("infinity.exe" if target == "windows-x64" else "infinity")
             require(binary.is_file() and binary.stat().st_size, "缺少可执行文件 " + target)
         label = target + (" 模拟器" if target in ("android", "ios") else "")
-        rows.append(f"| {label} | [通过]({target}.md) |")
+        rows.append(f"| {label} | [{count} 项实验与本次提交一致]({target}.md) |")
         shutil.copyfile(report, out / (target + ".md"))
     require((folder / "infinity-windows-x64-debug/infinity.exe").is_file(), "缺少 Windows Debug")
     compat = folder / "proof-android-26"

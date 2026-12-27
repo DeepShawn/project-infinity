@@ -7,6 +7,7 @@ pub mod annals;
 pub mod ask;
 pub mod atlas;
 mod beacon;
+pub mod motion;
 mod observatory;
 mod kin;
 mod imprint;
@@ -81,7 +82,9 @@ pub trait Host {
     /// Lets the player choose a file, which comes as [`Event::File`].
     fn import(&mut self) {}
     /// Asks for permission to feel how the device is held.
-    fn want_motion(&mut self) {}
+    /// Returns true when the platform will answer asynchronously.
+    fn want_motion(&mut self, _interactive: bool) -> bool { false }
+    fn end_motion(&mut self) {}
     fn fullscreen(&mut self) {}
     /// Leaves for the laboratory (see [`Caps::lab`]).
     fn lab(&mut self) {}
@@ -207,7 +210,7 @@ impl App {
         if let Event::Up { id, x, y } = e { self.touch.event(&Event::Move { id, x, y }); if self.touch.unseen(id) { self.run(0.0, false); self.touch.now = at } }
         self.touch.event(&e);
         match e {
-            Event::Hide => { self.hidden = true; self.preserve(); self.host.sound(vec![Cmd::Level(0.0, 0.0)]) }
+            Event::Hide => { self.hidden = true; self.listen_motion(); self.preserve(); self.host.sound(vec![Cmd::Level(0.0, 0.0)]) }
             Event::Show => {
                 self.hidden = false;
                 self.debt = 0.0;
@@ -375,10 +378,23 @@ impl App {
         self.out = old;
         t
     }
+    fn listen_motion(&mut self) {
+        let now = self.touch.now;
+        match self.touch.motion.decide(now, self.hidden) {
+            motion::Action::Start(prompt) => {
+                if !self.host.want_motion(prompt) {
+                    self.touch.motion.permission(now, true);
+                }
+            }
+            motion::Action::Stop => self.host.end_motion(),
+            motion::Action::None => {}
+        }
+    }
     fn run(&mut self, dt: f32, draw: bool) {
         if !self.started { self.started = true; self.volume() }
         self.time += dt as f64;
         self.touch.now = self.host.clock();
+        self.touch.motion.expire(self.touch.now);
         self.touch.begin(dt);
         if self.next.is_none() && self.ask.is_none() && let Some(preview) = self.incoming.take() {
             self.next = Some(if matches!(self.screen(), "journey" | "relay") { Go::Swap(preview) } else { Go::Push(preview) });
@@ -442,6 +458,7 @@ impl App {
             if let Some(t) = a.answer() { self.ask = None; self.answers.push(Event::Text(t)) }
         }
         if !busy && !matches!(go, Go::Stay) { self.next = Some(go) }
+        self.listen_motion();
         self.touch.end();
         let cmds = std::mem::take(&mut self.sound);
         if !cmds.is_empty() { self.host.sound(cmds) }

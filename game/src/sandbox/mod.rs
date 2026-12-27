@@ -358,8 +358,9 @@ impl World {
     pub fn lean(&mut self, down: V3) {
         let q = (down * 12.0).arr().map(|v| v.round() / 12.0);
         let v = v3(q[0], q[1], q[2]);
-        if v == self.tilt || self.past() { return }
-        self.tilt = v;
+        // Compare against the authoritative law in set_laws. After a
+        // reset or a rewind a cached direction can describe a prior branch.
+        if self.past() { return }
         // Strong enough to cross the picture in about two seconds.
         let k = self.recipe.scene().far / (self.rate * self.rate) * 0.35;
         let l = Laws { pull: (v * k).ext(0.0), ..self.now().laws.clone() };
@@ -577,6 +578,40 @@ mod tests {
     fn world(id: &str) -> World { World::new(Recipe::new(scenes::find(id).unwrap(), 3, 400), 0) }
     fn go(w: &mut World, n: usize) { for _ in 0..n { w.live(1.0 / 60.0) } }
 
+    #[test]
+    fn the_gravity_compass_replays_quantised_laws_without_sensor_packets() {
+        let mut a = world("eight");
+        let mut b = world("eight");
+        let eye = Eye::new(&a.recipe, a.now());
+        let mut base = a.now().laws.clone();
+        base.pull = V4::ZERO;
+        for (i, d) in [V3::X, -V3::Z, V3::Y, V3::ZERO, V3::Y].into_iter().enumerate() {
+            // The pad and a slightly noisy reading lie in the same bin.
+            a.lean(d);
+            b.lean(d + V3::Z * 0.004);
+            let size = a.save(&eye).len();
+            for _ in 0..20 { a.lean(d); }
+            assert_eq!(a.save(&eye).len(), size);
+            go(&mut a, 12);
+            go(&mut b, 12);
+            assert_eq!(a.now().hash(), b.now().hash(), "pulse {i}");
+        }
+        let top = a.tick();
+        let end = a.now().hash();
+        let (mut loaded, _) = World::load(&a.save(&eye), 0).unwrap();
+        loaded.look_at(14);
+        let old = loaded.now().hash();
+        loaded.lean(-V3::X);
+        assert_eq!(loaded.now().hash(), old);
+        assert_eq!(loaded.many.lines.len(), 1);
+        loaded.look_at(top);
+        assert_eq!(loaded.now().hash(), end);
+        let last = a.now().laws.pull;
+        a.set_laws(base);
+        assert_eq!(a.now().laws.pull, V4::ZERO);
+        a.lean(V3::Y);
+        assert_eq!(a.now().laws.pull, last, "reapply after resetting laws");
+    }
     #[test] fn time_runs_back_to_the_very_beginning() {
         let mut w = world("feast");
         let first = w.now().hash();

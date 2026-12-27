@@ -22,7 +22,7 @@ pub struct Stage {
     /// Won or lost: whether one has heard of it, and whether the card has been put away.
     told: bool, shut: bool,
     /// How the device was held when it was first felt, and what the thumb says instead.
-    rest: Option<[f32; 3]>, pad: [f32; 2],
+    rest: Option<[f32; 3]>, pad: [f32; 2], sensing: bool, basis: u32,
 }
 fn digest(b: &[u8]) -> u64 { hash::StateHasher::new().bytes(b).finish() }
 /// How far away the eye has to be to see a field as wide as two and as high as three. Names lie
@@ -162,7 +162,15 @@ impl Sandbox {
     /// How the device leans, for a program that asks. Without a sensor a bead under the thumb says it.
     pub fn lean_pad(&mut self, cx: &mut Cx, [l, _, _, b]: [f32; 4]) {
         if !self.w.mind().is_some_and(|m| m.law.leans && m.show.over.is_none()) { self.stage.rest = None; return }
-        let felt = cx.touch.tilt;
+        use crate::app::motion::TILT;
+        if self.stage.sensing && cx.touch.motion.watch(TILT).failed() {
+            self.stage.sensing = false;
+        }
+        if self.stage.basis != cx.touch.motion.basis {
+            self.stage.rest = None;
+            self.stage.basis = cx.touch.motion.basis;
+        }
+        let felt = cx.touch.motion.tilt.filter(|_| self.stage.sensing);
         let mut want = false;
         {
             let mut p = cx.pen();
@@ -191,9 +199,17 @@ impl Sandbox {
             p.ui.line2(x, y, x + a * 0.74 * r, y + c * 0.74 * r, 1.6, of(BRASS, 0.1), of(BRASS, 0.9));
             p.ui.glow(x + a * 0.74 * r, y + c * 0.74 * r, 14.0 * u, of(BRASS, 0.35));
             p.ui.disc(x + a * 0.74 * r, y + c * 0.74 * r, 7.0 * u, of(IVORY, 0.97));
-            if felt.is_none() && cx.host.caps().motion { let mut p = cx.pen(); want = p.pill(id("feel"), x - 34.0 * u, y - r - 34.0 * u, 68.0 * u, 26.0 * u, "用倾斜", false) }
+            if cx.host.caps().motion {
+                let mut p = cx.pen();
+                want = p.pill(id("feel"), x - 34.0 * u, y - r - 34.0 * u, 68.0 * u, 26.0 * u,
+                    if self.stage.sensing { "用手指" } else { "用倾斜" }, self.stage.sensing)
+            }
         }
-        if want { cx.host.want_motion() }
+        if want {
+            self.stage.sensing = !self.stage.sensing;
+            self.stage.rest = None;
+            if self.stage.sensing { cx.touch.motion.request(TILT) }
+        }
         // The screen lies in the plane of the world, seen from above.
         let [a, c] = self.stage.pad;
         self.w.held(inf_core::v3(a as f64, -(1.0 - (a * a + c * c).min(1.0) as f64).sqrt(), c as f64));

@@ -45,7 +45,7 @@ export async function probe(): Promise<Finding[]> {
     yes('共享内存多线程', typeof SharedArrayBuffer !== 'undefined' && crossOriginIsolated, '可用'),
     yes('后台线程', typeof Worker !== 'undefined'),
     yes('音频工作线程', typeof AudioWorkletNode !== 'undefined'),
-    yes('动作感应', typeof DeviceMotionEvent !== 'undefined' && matchMedia('(pointer: coarse)').matches, asks ? '可用，需要允许' : '可用'),
+    yes('动作感应', typeof DeviceMotionEvent !== 'undefined' && (navigator.maxTouchPoints > 0 || matchMedia('(pointer: coarse)').matches), asks ? '可用，需要允许' : '可用'),
     yes('振动', typeof nav.vibrate === 'function' && matchMedia('(pointer: coarse)').matches),
     yes('离线游玩', !!nav.serviceWorker?.controller, '已保存在本机'),
     { name: '存储空间', value: room?.quota ? `用了 ${((room.usage ?? 0) / 1e6).toFixed(1)} MB，最多 ${(room.quota / 1e9).toFixed(1)} GB` : '浏览器不说' },

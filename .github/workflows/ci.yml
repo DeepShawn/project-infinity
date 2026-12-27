@@ -101,18 +101,21 @@ jobs:
         include:
           # Split software GPU rendering independently of WebGL. The evidence
           # collector compares every test ID with the unfiltered catalog.
-          - { browser: chromium, suite: WebGL, part: 1/6, filter: '--project=phone-webgl --project=small-phone --project=sideways --project=tablet --project=desktop --grep-invert @expedition' }
-          - { browser: chromium, suite: WebGL, part: 2/6, filter: '--project=phone-webgl --project=small-phone --project=sideways --project=tablet --project=desktop --grep-invert @expedition' }
-          - { browser: chromium, suite: WebGL, part: 3/6, filter: '--project=phone-webgl --project=small-phone --project=sideways --project=tablet --project=desktop --grep-invert @expedition' }
-          - { browser: chromium, suite: WebGL, part: 4/6, filter: '--project=phone-webgl --project=small-phone --project=sideways --project=tablet --project=desktop --grep-invert @expedition' }
-          - { browser: chromium, suite: WebGL, part: 5/6, filter: '--project=phone-webgl --project=small-phone --project=sideways --project=tablet --project=desktop --grep-invert @expedition' }
-          - { browser: chromium, suite: WebGL, part: 6/6, filter: '--project=phone-webgl --project=small-phone --project=sideways --project=tablet --project=desktop --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL, part: 1/8, filter: '--project=phone-webgl --project=small-phone --project=sideways --project=tablet --project=desktop --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL, part: 2/8, filter: '--project=phone-webgl --project=small-phone --project=sideways --project=tablet --project=desktop --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL, part: 3/8, filter: '--project=phone-webgl --project=small-phone --project=sideways --project=tablet --project=desktop --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL, part: 4/8, filter: '--project=phone-webgl --project=small-phone --project=sideways --project=tablet --project=desktop --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL, part: 5/8, filter: '--project=phone-webgl --project=small-phone --project=sideways --project=tablet --project=desktop --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL, part: 6/8, filter: '--project=phone-webgl --project=small-phone --project=sideways --project=tablet --project=desktop --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL, part: 7/8, filter: '--project=phone-webgl --project=small-phone --project=sideways --project=tablet --project=desktop --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL, part: 8/8, filter: '--project=phone-webgl --project=small-phone --project=sideways --project=tablet --project=desktop --grep-invert @expedition' }
           - { browser: chromium, suite: WebGPU, part: 1/2, filter: '--project=phone-webgpu' }
           - { browser: chromium, suite: WebGPU, part: 2/2, filter: '--project=phone-webgpu' }
           # Group the sustained WebGL flights separately. The animal test also
           # runs on WebGPU in the GPU shards, exactly once per backend.
           - { browser: chromium, suite: Expedition, part: 1/1, filter: '--project=phone-webgl --grep @expedition' }
-          - { browser: webkit, suite: WebKit, part: 1/1, filter: '' }
+          - { browser: webkit, suite: WebKit, part: 1/2, filter: '' }
+          - { browser: webkit, suite: WebKit, part: 2/2, filter: '' }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
@@ -272,6 +275,7 @@ jobs:
         working-directory: platforms/web
       - run: node platforms/web/live.mjs "$SITE" "$GITHUB_SHA" live
         env: { SITE: "${{ needs.pages.outputs.address }}" }
+      - run: python3 tools/trials.py live/live.json "$GITHUB_SHA"
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: live-evidence, path: live, if-no-files-found: error }

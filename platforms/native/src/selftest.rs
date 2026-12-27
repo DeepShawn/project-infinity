@@ -82,7 +82,7 @@ pub fn run(dir: &Path) -> bool {
         let mark = |b: bool| if b { "✓" } else { "✗" };
         log::info!("{} {} {}（{ms:.0} 毫秒）", mark(r.ok), mark(equal), t.name);
         if !r.ok || !equal { log::warn!("{}：{:016x} {:?}", t.id, r.hash, r.facts) }
-        let _ = writeln!(md, "| {} | {} | {} | {ms:.1} | `{:016x}` |", mark(r.ok), mark(equal), t.name, r.hash);
+        let _ = writeln!(md, "| {} | {} | {} `{}` | {ms:.1} | `{:016x}` |", mark(r.ok), mark(equal), t.name, t.id, r.hash);
     }
     let n = lab::TRIALS.len();
     let mut good = held == n && same == n;

@@ -51,6 +51,7 @@ pub fn share(_title: &str, text: &str) -> bool { copy(text) }
 /// Computers have keyboards, so the game itself puts the question.
 pub fn ask(_title: &str, _text: &str, _long: bool) -> bool { false }
 pub fn motion() {}
+pub fn end_motion() {}
 pub fn photo(name: &str, data: Vec<u8>) {
     let dir = var("XDG_PICTURES_DIR").unwrap_or_else(|| home().join("Pictures"));
     keep(&dir.join("掌中无限"), name, &data);

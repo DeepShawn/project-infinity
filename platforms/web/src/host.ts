@@ -1,6 +1,6 @@
 /** The services of the page, as the engine expects them (see `Page` in rust/src/lib.rs). */
 import { work, type Game } from './wasm/infinity.js'
-import { listen } from './motion'
+import { MotionPort } from './motion'
 import type { Sound } from './sound'
 import type { Store } from './store'
 import { Installer, type Edition } from './install'
@@ -143,7 +143,12 @@ export class Page {
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 30_000)
   }
-  wantMotion(): void { void listen((v) => this.game?.tilt(...v), (v) => this.game?.spin(...v)) }
+  private readonly motion = new MotionPort()
+  wantMotion(interactive: boolean): void {
+    void this.motion.listen(interactive, ok => this.game?.motion_permission(ok),
+      v => this.game?.tilt(...v), v => this.game?.spin(...v))
+  }
+  endMotion(): void { this.motion.stop() }
   lab(): void { location.assign('./lab.html') }
   fullscreen(): void {
     const e = document.documentElement

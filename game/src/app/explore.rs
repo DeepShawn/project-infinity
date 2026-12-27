@@ -193,7 +193,7 @@ impl Explore {
         if low { if side != 0.0 || ahead != 0.0 { s.walk = [side, ahead] } } else if ground { s.pan[0] -= side * dt; s.pan[1] += ahead * dt; push += 0.0 } else { push += ahead; s.turn[0] += side * dt * 0.9 }
         s.push = (self.pull as f64 + push.clamp(-1.0, 1.0) * 0.75).clamp(-1.0, 1.0);
         if riding { s.zoom += push.clamp(-1.0, 1.0) * 0.8 * dt; s.push = 0.0; if s.walk != [0.0; 2] && (side != 0.0 || ahead != 0.0) { let l = side.hypot(ahead); s.walk = s.walk.map(|v| v / l * 0.5) } }
-        if cx.profile.gyro && let Some(v) = cx.touch.spin { let v = v.map(|v| v as f64 * dt); if low { s.look[0] += v[1]; s.look[1] += v[0] } else if !ground { s.turn[0] += v[1]; s.turn[1] += v[0]; s.twist -= v[2] } }
+        if cx.profile.gyro && let Some(v) = cx.touch.motion.spin { let v = v.map(|v| v as f64 * dt); if low { s.look[0] += v[1]; s.look[1] += v[0] } else if !ground { s.turn[0] += v[1]; s.turn[1] += v[0]; s.twist -= v[2] } }
         if s.push != 0.0 || s.zoom != 0.0 || s.walk != [0.0; 2] { self.way = None }
         s
     }
@@ -654,6 +654,7 @@ impl Screen for Explore {
     fn done(&mut self, cx: &mut Cx, id: u64, d: &mut Done) -> bool { self.c.done(&mut self.x, cx.r, id, d) }
     fn event(&mut self, cx: &mut Cx, e: &Event) { if let Event::Text(Some(s)) = e && !s.trim().is_empty() { let seed = poem::seed_from_text(s.trim()) as u64; self.keep(cx); *self = self.onward(Explore::born(seed)) } }
     fn frame(&mut self, cx: &mut Cx) -> Go {
+        if cx.profile.gyro && cx.host.caps().motion { cx.touch.motion.watch(super::motion::SPIN); }
         let ty = if cx.h > cx.w { 0.62 } else { 0.42 };
         self.tan = [ty * (cx.w / cx.h) as f64, ty];
         let (dt, tan) = (cx.dt as f64, self.tan);

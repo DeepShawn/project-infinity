@@ -64,6 +64,7 @@ static void say(NSString *what, NSString *text) { infinity_said(what.UTF8String,
 
 static Files *files;
 static CMMotionManager *motion;
+static BOOL wantsMotion;
 
 static void ask(NSString *title, NSString *words, BOOL many) {
     if (many) {
@@ -124,7 +125,8 @@ bool inf_call(const char *what, const char *a, const char *b, const uint8_t *dat
         else if ([w isEqual:@"share"]) hand(@[ x, [NSURL URLWithString:y] ?: y ]);
         else if ([w isEqual:@"ask"]) ask(x, y, NO);
         else if ([w isEqual:@"ask long"]) ask(x, y, YES);
-        else if ([w isEqual:@"motion"]) feel();
+        else if ([w isEqual:@"motion"]) { wantsMotion = YES; feel(); }
+        else if ([w isEqual:@"end_motion"]) { wantsMotion = NO; [motion stopDeviceMotionUpdates]; }
         else if ([w isEqual:@"export"]) { NSURL *u = aside(x, d); if (u) hand(@[ u ]); }
         else if ([w isEqual:@"import"]) {
             if (!files) files = [Files new];
@@ -155,7 +157,7 @@ void inf_prepare(void) {
     NSNotificationCenter *c = NSNotificationCenter.defaultCenter;
     // Sensors cost power, so they rest while the game does.
     [c addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:nil usingBlock:^(NSNotification *_) { if (motion.deviceMotionActive) [motion stopDeviceMotionUpdates]; }];
-    [c addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:nil usingBlock:^(NSNotification *_) { if (motion) feel(); powerLimits(); }];
+    [c addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:nil usingBlock:^(NSNotification *_) { if (wantsMotion) feel(); powerLimits(); }];
     [c addObserverForName:NSProcessInfoThermalStateDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *_) { powerLimits(); }];
     [c addObserverForName:NSProcessInfoPowerStateDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *_) { powerLimits(); }];
     powerLimits();

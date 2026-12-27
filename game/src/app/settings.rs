@@ -7,6 +7,8 @@ use inf_renderer::{Align, Look};
 pub struct Settings {
     confirm: bool,
     cleared: f32,
+    signal: super::motion::State,
+    trying: bool,
 }
 
 impl Settings {
@@ -92,7 +94,8 @@ impl Screen for Settings {
 
     fn peek(&self) -> String {
         format!(
-            r#"{{"confirm":{},"cleared":{}}}"#,
+            r#"{{"motion":"{}","confirm":{},"cleared":{}}}"#,
+            self.signal.code(),
             self.confirm,
             self.cleared > 0.0
         )
@@ -100,7 +103,18 @@ impl Screen for Settings {
 
     fn frame(&mut self, cx: &mut Cx) -> Go {
         self.cleared = (self.cleared - cx.dt).max(0.0);
+        use super::motion::{SPIN, State};
         let mut q = cx.profile.clone();
+        if (q.gyro || self.trying) && cx.host.caps().motion {
+            self.signal = cx.touch.motion.signal(SPIN);
+            if self.signal.failed() {
+                q.gyro = false;
+                self.trying = false;
+            } else if self.signal == State::Live {
+                q.gyro = true;
+                self.trying = false;
+            }
+        }
         let old_tier = cx.gov.tier;
         let choice = cx.gov.choice();
         let reason = if cx.gov.constrained() {
@@ -295,20 +309,34 @@ impl Screen for Settings {
                     if k == "gyr" && !motion {
                         continue;
                     }
-                    label(&mut p, l.right, y, if short { brief } else { name });
+                    let mut name = if short { brief } else { name };
+                    let gyro = k == "gyr";
+                    if gyro {
+                        name = match self.signal {
+                            State::Silent => "无信号 · 可拖动",
+                            State::Denied => "未授权 · 可拖动",
+                            State::Waiting => "等待读数",
+                            State::Asking => "等待授权",
+                            _ => name,
+                        };
+                    }
+                    label(&mut p, l.right, y, name);
                     if p.pill(
                         id(k),
                         l.edge - sw,
                         y - 15. * u,
                         sw,
                         30. * u,
-                        if *v { "开" } else { "关" },
-                        *v,
+                        if gyro && (self.trying || (*v && self.signal != State::Live)) { "取消" }
+                        else if *v { "开" } else if gyro && self.signal.failed() { "重试" } else { "关" },
+                        *v && (!gyro || self.signal == State::Live),
                     ) {
-                        *v = !*v;
-                        if k == "gyr" && *v {
-                            wants = true
-                        }
+                        if gyro {
+                            wants = !*v && !self.trying;
+                            self.trying = wants;
+                            self.signal = if wants { State::Asking } else { State::Off };
+                            *v = false;
+                        } else { *v = !*v; }
                     }
                     y += l.row;
                 }
@@ -371,7 +399,9 @@ impl Screen for Settings {
             }
         }
         if wants {
-            cx.host.want_motion()
+            cx.touch.motion.request(SPIN)
+        } else if (self.trying || q.gyro) && motion && matches!(go, Go::Stay) {
+            cx.touch.motion.watch(SPIN);
         }
         if leave {
             cx.host.lab()
