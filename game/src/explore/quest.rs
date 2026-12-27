@@ -53,9 +53,18 @@ mod tests {
         let mut rooms: Vec<usize> = LAWS.iter().flat_map(|l| l.rooms.iter().copied()).collect();
         rooms.sort();
         assert_eq!(rooms, (0..crate::levels::LAW_ROOMS).collect::<Vec<_>>());
-        for stage in &crate::levels::STAGES[crate::levels::LAW_ROOMS..] {
+        let field = &crate::levels::STAGES[crate::levels::LAW_ROOMS..];
+        assert_eq!(field.iter().map(|s| s.id).collect::<Vec<_>>(), ["horizon", "spindle", "chime", "tower"]);
+        for stage in field {
             let l = crate::levels::build(stage);
-            assert!(!crate::survey::stations(&l).unwrap().is_empty());
+            let optical = !crate::survey::stations(&l).unwrap().is_empty();
+            let score = crate::chime::Score::parse(&l).unwrap();
+            match stage.id {
+                "horizon" | "spindle" => assert!(optical && !score.active()),
+                "chime" => assert!(!optical && score.periods == [3, 4] && l.plates.is_empty()),
+                "tower" => assert!(!optical && score.periods == [4, 6, 8] && l.plates.len() == 2),
+                _ => panic!("unclassified field room {}", stage.id),
+            }
         }
     }
 }

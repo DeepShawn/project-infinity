@@ -13,7 +13,7 @@ const fields=['back','guide','east','mid','west','street','sky-time','sky-minus'
 async function enter(g:Game) {
   await g.tap('rooms')
   await g.reaches('atlas')
-  await g.fits(['back','loom','beacon','umbra','enter','maze',...Array.from({length:18},(_,i)=>'room:'+i)])
+  await g.fits(['back','loom','beacon','umbra','enter','maze',...Array.from({length:20},(_,i)=>'room:'+i)])
   await g.tap('umbra')
   await g.reaches('umbra')
   await check(g).toMatchObject({ready:true,error:false})

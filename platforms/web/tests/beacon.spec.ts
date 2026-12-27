@@ -40,7 +40,7 @@ test('从镜滩到灯塔的实测海图、图例与跟随镜头 @layout @gpu',as
   const g=await new Game(page,info).open()
   await g.tap('rooms')
   await g.reaches('atlas')
-  await g.fits(['back','loom','beacon','enter','maze',...Array.from({length:18},(_,i)=>'room:'+i)])
+  await g.fits(['back','loom','beacon','enter','maze',...Array.from({length:20},(_,i)=>'room:'+i)])
   await g.capture('atlas')
   await g.tap('beacon')
   await g.reaches('beacon')

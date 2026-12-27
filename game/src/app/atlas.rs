@@ -6,7 +6,7 @@ use inf_audio::Cmd;
 use inf_renderer::{Align, Look};
 
 pub struct Atlas { at: usize, room: Option<Play>, want: usize, dark: f32, enter: f32 }
-const NUM: [&str; STAGES.len()] = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二", "十三", "十四", "十五", "十六", "十七", "十八"];
+const NUM: [&str; STAGES.len()] = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二", "十三", "十四", "十五", "十六", "十七", "十八", "十九", "二十"];
 impl Atlas {
     pub fn new(p: &super::Profile) -> Atlas { let at = STAGES.iter().position(|s| p.has(s.id).is_none()).unwrap_or(0); Atlas { at, room: None, want: at, dark: 1.0, enter: 0.0 } }
 }
@@ -24,10 +24,7 @@ impl Screen for Atlas {
         let mazes = cx.profile.mazes;
         let dark = self.dark;
         let mut go = Go::Stay;
-        let mut open_loom = false;
-        let mut open_coast = false;
-        let mut open_sky = false;
-        let mut open_cast = false;
+        let (open_loom, open_coast, open_sky, open_cast);
         {
             let mut p = cx.pen();
             let (w, h, u) = (p.w, p.h, p.u);
@@ -37,11 +34,11 @@ impl Screen for Atlas {
             // Split-screen and square windows need a short heading above the
             // chart. Keep the first row below Back even while rotating.
             let short = ah < 528. * u && aw < 556. * u;
-            let (cw, ch) = if short { (aw - 24. * u, ah - 130. * u) }
-                else if tall { ((aw - 36.0 * u).min(430.0 * u), 330.0 * u) }
-                else { (0.53 * aw, ah - 78.0 * u) };
+            let (cw, ch) = if short { (aw - 24. * u, ah - 163. * u) }
+                else if tall { ((aw - 36.0 * u).min(430.0 * u), (330.0 * u).min(ah - 222. * u)) }
+                else { (0.53 * aw, ah - 119.0 * u) };
             let (x0, y0) = if short { (sl + 12. * u, st + 64. * u) }
-                else if tall { (sl + 0.5 * (aw - cw), h - sb - ch - 74.0 * u) }
+                else if tall { (sl + 0.5 * (aw - cw), h - sb - ch - 105.0 * u) }
                 else { (w - sr - cw - 16.0 * u, st + 16.0 * u) };
             if short { p.ui.rect(0., 0., w, h, 0., of(INK, 0.81)) }
             else if tall {
@@ -88,25 +85,30 @@ impl Screen for Atlas {
                 p.text(x, y + r + 15.0 * u, label, name, Align::Center, of(if field { BRASS } else { IVORY }, if field {0.84 + 0.16*k} else {0.79 + 0.21 * k}));
                 if q.clicked { if on { go = Go::Push(Box::new(Play::stage(i))); p.play(inf_audio::Kind::Choose, 1.0, 1.0) } else { self.want = i; p.play(inf_audio::Kind::Tick, 1.0, 0.8 + 0.05 * i as f32) } }
             }
-            if let Some(n) = rows.checked_mul(cols).and_then(|k| k.checked_sub(STAGES.len())).filter(|&n| n >= 2) {
-                let center = if rows % 2 == 1 { x0 + cw - step_x * n as f32 * 0.5 } else { x0 + step_x * n as f32 * 0.5 };
-                let bottom = y0 + ch - step_y * 0.5;
-                let width = (step_x * n as f32 * 0.5 - 5.0 * u).min(100.0 * u);
-                let height = (step_y - 6.0 * u).min(41.0 * u);
-                let short = width < 67.0*u;
-                open_loom = p.pill(id("loom"), center - width - 2.5*u, bottom - height * 0.5, width, height, if short {"折光"} else {"折光工坊"}, true);
-                open_coast = p.pill(id("beacon"), center + 2.5*u, bottom - height * 0.5, width, height, if short {"潮汐"} else {"潮汐信标"}, true);
+            // The four field studies have permanent places, even when
+            // all twenty cells of the atlas contain a chamber.
+            let (origin, span) = if tall || short { (sl + 12.*u, aw - 24.*u) } else { (x0, cw) };
+            let wide = span.min(450. * u);
+            let x = origin + 0.5 * (span - wide);
+            let gap = 6.*u;
+            let third = (wide - 2.*gap)/3.;
+            let height = (40.*u).max(32.);
+            let y = h - sb - 10.*u - 2.*height - gap;
+            let x2 = x + third + gap;
+            let x3 = x2 + third + gap;
+            let y2 = y + height + gap;
+            open_loom = p.pill(id("loom"), x, y, third, height, "折光工坊", false);
+            open_coast = p.pill(id("beacon"), x2, y, third, height, "潮汐信标", false);
+            open_sky = p.pill(id("umbra"), x3, y, third, height, "三城同刻", false);
+            open_cast = p.pill(id("imprint"), x, y2, third, height, "四维拓印", false);
+            let label = if mazes > 0 && third >= 136.*u { format!("无尽迷宫 · {mazes}") } else { "无尽迷宫".into() };
+            if p.pill(id("maze"), x2, y2, third, height, &label, false) {
+                let seed = (p.time * 1000.0) as u64 ^ 0x4d;
+                go = Go::Push(Box::new(Play::maze(seed, 0)))
             }
-            let by = if tall || short { h - sb - 34.0 * u } else { h - sb - 26.0 * u };
-            let (origin, span) = if tall || short { (sl, aw) } else { (x0, cw) };
-            let (b0, b1) = (origin + 0.105 * span, origin + 0.855 * span);
-            let narrow = span < 564.*u;
-            let sub = (span * 0.042).min(16.*u);
-            if p.word(id("umbra"), origin + 0.328*span, by, sub, 0.10, "三城同刻", of(BRASS, 1.)) { open_sky = true; }
-            if p.word(id("imprint"), origin + 0.582*span, by, sub, 0.10, "四维拓印", of(BRASS, 1.)) { open_cast = true; }
-            if p.word(id("enter"), b0, by, (span*0.052).min(18.*u), 0.24, "进入", of(IVORY, 1.0)) || p.touch.struck(Key::Enter) { go = Go::Push(Box::new(Play::stage(self.want))) }
-            let label = if mazes > 0 && !narrow { format!("无尽迷宫 · {mazes}") } else { "无尽迷宫".into() };
-            if p.word(id("maze"), b1, by, sub, 0.1, &label, of(IVORY, 0.85)) { let seed = (p.time * 1000.0) as u64 ^ 0x4d; go = Go::Push(Box::new(Play::maze(seed, 0))) }
+            if p.pill(id("enter"), x3, y2, third, height, "进入", true) || p.touch.struck(Key::Enter) {
+                go = Go::Push(Box::new(Play::stage(self.want)))
+            }
             if p.orb(id("back"), sl + 30.0 * u, st + 30.0 * u, 18.0 * u, Icon::Back, 0.0).clicked || p.touch.struck(Key::Escape) || p.touch.back { go = Go::Pop(Reply::Left) }
         }
         if open_cast && matches!(&go, Go::Stay) {

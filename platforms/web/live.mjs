@@ -567,6 +567,47 @@ try {
     await picture('offline-recut')
     result.facets = {first, author, reader, restored, code:imprint.toString('base64url')}
   }
+  {
+    // Open the chamber from the installed copy. Compare the timing of
+    // the first strike, the repeated signal and the physical latch.
+    await page.goto('about:blank')
+    const room = await page.goto(url.href, { waitUntil: 'domcontentloaded' })
+    assert.equal(room?.fromServiceWorker(), true)
+    await enter('home')
+    await tap('rooms')
+    await enter('atlas')
+    await tap('room:18')
+    await tap('enter')
+    await enter('chamber')
+    await tap('chime')
+    const untilBeat = (beat) => page.waitForFunction(b => {
+      const c = JSON.parse(window.infinity.game.peek()).chime
+      return c?.visible && c.beat === b && c.pending === 0
+    }, beat)
+    await untilBeat(0)
+    const start = await read()
+    assert.equal(start.chime.started,false)
+    assert.deepEqual(start.chime.periods,[3,4])
+    await tap('beat-key:0')
+    await untilBeat(1)
+    await tap('beat-key:1')
+    await untilBeat(2)
+    const tuned = await read()
+    assert.deepEqual(tuned.chime.keys,[0,1])
+    assert.equal(tuned.chime.meeting,9)
+    assert.equal(tuned.chime.open,false)
+    await picture('offline-chime')
+    await tap('beat-window')
+    await untilBeat(10)
+    const opened = await read()
+    assert.equal(opened.tick-start.tick,180)
+    assert.equal(opened.chime.open,true)
+    assert.equal(opened.done,false)
+    await tap('beat-return')
+    await watch('paused',false)
+    await picture('offline-bell')
+    result.chime = {start,tuned,opened}
+  }
   await context.setOffline(false)
   const lab = await page.goto(new URL('lab.html', url).href)
   assert.equal(lab?.status(), 200)
@@ -578,11 +619,12 @@ try {
   assert.equal(result.trials.find(t => t.id === 'prism')?.hash, '0312e8c8fe24128a')
   assert.equal(result.trials.find(t => t.id === 'facets')?.hash, '6c58e4ad5bd668f9')
   assert.equal(result.trials.find(t => t.id === 'horizon')?.hash, '7a85d2829e31f4a7')
-  assert.ok(result.trials.length >= 39 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t => t.id === 'chime')?.hash, 'd5921754ca6c2eda')
+  assert.ok(result.trials.length >= 40 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])
-  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯、三城同刻、指星与拓印通过')
+  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯、三城同刻、指星、拓印与合唱时钟通过')
   result.complete = true
 } catch (e) {
   result.errors.push(String(e))

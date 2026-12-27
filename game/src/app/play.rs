@@ -14,8 +14,9 @@ use std::collections::VecDeque;
 pub enum Origin { Stage(usize), /** Guards a law of the universe. */ Law { law: usize, stage: usize }, Maze { seed: u64, run: u32 }, /** Found in the world, or sent by someone. */ Other(String), /** Being built. */ Draft, /** Returning a city imprint. */ Courier, Weft { card: levels::loom::Card, guest: bool } }
 impl Origin { /** The built-in chamber this is, if it is one. */ pub fn stage(&self) -> Option<usize> { match self { Origin::Stage(i) | Origin::Law { stage: i, .. } => Some(*i), _ => None } } }
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Sheet { None, Menu, Laws, Meter }
+enum Sheet { None, Menu, Laws, Meter, Chimes }
 mod meter;
+mod chimes;
 /// A future self that shows the way.
 struct Guide { s: Session, deeds: VecDeque<Deed>, acc: f32, start: Level, all: Vec<Deed> }
 
@@ -23,7 +24,7 @@ pub struct Play {
     pub s: Session, scene: view::Scene, clock: FixedClock, pub origin: Origin,
     source: Option<Source>, visitor: bool,
     stick: Option<(i64, [f32; 2])>, look: [f64; 2], turn: f64, acts: VecDeque<(Act, [i16; 2])>, cmds: Vec<Cmd>,
-    sheet: Sheet, meter: meter::Meter, fork: bool, back_for: f32, drag: bool,
+    sheet: Sheet, meter: meter::Meter, chimes: chimes::Console, fork: bool, back_for: f32, drag: bool,
     tilt: [f32; 2], sensor: bool, zero: Option<[f32; 2]>, twist: bool,
     age: f32, over: Option<f32>, said: Option<(usize, f32)>, hint_at: f32, guide: Option<Guide>, asked: Option<u64>,
     flash: f32, shake: f32, laws: Laws, moved: bool, first: bool, still: f32,
@@ -63,7 +64,7 @@ impl Play {
             Origin::Maze { seed, run } => Some(Source::Maze { seed: *seed, run: *run }),
             _ => None,
         };
-        Play { s, source, visitor: false, scene: Default::default(), clock: FixedClock::new(60.0), origin, stick: None, look: [0.0; 2], turn: 0.0, acts: VecDeque::new(), cmds: vec![], sheet: Sheet::None, meter: meter::Meter::default(), fork: false, back_for: 0.0, drag: false, tilt: [0.0; 2], sensor: false, zero: None, twist: false, age: 0.0, over: None, said: None, hint_at: 0.0, guide: None, asked: None, flash: 0.0, shake: 0.0, laws, moved: false, first: true, still: 0.0 }
+        Play { s, source, visitor: false, scene: Default::default(), clock: FixedClock::new(60.0), origin, stick: None, look: [0.0; 2], turn: 0.0, acts: VecDeque::new(), cmds: vec![], sheet: Sheet::None, meter: meter::Meter::default(), chimes: chimes::Console::default(), fork: false, back_for: 0.0, drag: false, tilt: [0.0; 2], sensor: false, zero: None, twist: false, age: 0.0, over: None, said: None, hint_at: 0.0, guide: None, asked: None, flash: 0.0, shake: 0.0, laws, moved: false, first: true, still: 0.0 }
     }
     pub fn stage(i: usize) -> Play { Play::new(levels::build(&levels::STAGES[i]), Origin::Stage(i)) }
     pub fn maze(seed: u64, run: u32) -> Play {
@@ -649,7 +650,7 @@ impl Screen for Play {
     fn peek(&self) -> String {
         let c = self.s.now();
         let (p, w, held) = self.s.me().map_or((V4::ZERO, 0.0, false), |a| (a.feet, a.frame.c[3].w, a.held.is_some()));
-        format!("{{\"level\":{},\"guide\":{},\"guideTick\":{},\"tick\":{},\"x\":{:.4},\"y\":{:.4},\"z\":{:.4},\"w\":{:.4},\"hidden\":{:.4},\"held\":{},\"lives\":{},\"done\":{},\"outside\":{},\"guest\":{},\"paused\":{},\"meter\":{},\"hash\":\"{:016x}\"}}", inf_core::codec::quoted(&c.level.name), self.guide.is_some(), self.guide.as_ref().map_or(0, |g| g.s.now().tick), c.tick, p.x, p.y, p.z, p.w, w, held, c.lives.len(), c.done, self.s.outside.is_some(), self.visitor, matches!(self.sheet, Sheet::Menu | Sheet::Meter), if self.sheet == Sheet::Meter { self.meter.peek(&self.s) } else { "null".into() }, inf_spacetime::World::hash(c))
+        format!("{{\"level\":{},\"guide\":{},\"guideTick\":{},\"tick\":{},\"x\":{:.4},\"y\":{:.4},\"z\":{:.4},\"w\":{:.4},\"hidden\":{:.4},\"held\":{},\"lives\":{},\"done\":{},\"outside\":{},\"guest\":{},\"paused\":{},\"meter\":{},\"chime\":{},\"hash\":\"{:016x}\"}}", inf_core::codec::quoted(&c.level.name), self.guide.is_some(), self.guide.as_ref().map_or(0, |g| g.s.now().tick), c.tick, p.x, p.y, p.z, p.w, w, held, c.lives.len(), c.done, self.s.outside.is_some(), self.visitor, matches!(self.sheet, Sheet::Menu | Sheet::Meter | Sheet::Chimes), if self.sheet == Sheet::Meter { self.meter.peek(&self.s) } else { "null".into() }, self.chimes.peek(&self.s,self.sheet==Sheet::Chimes), inf_spacetime::World::hash(c))
     }
     fn frame(&mut self, cx: &mut Cx) -> Go {
         let tan = lens(cx.w, cx.h);
@@ -668,7 +669,12 @@ impl Screen for Play {
         let over = self.over.is_some();
         let e = view::eye(&self.s, self.clock.alpha());
         let meter_open = self.sheet == Sheet::Meter;
-        if meter_open {
+        let clock_open = self.sheet == Sheet::Chimes;
+        if clock_open {
+            if self.chimes.frame(cx, &mut self.s, &mut self.cmds) {
+                self.sheet = Sheet::None;
+            }
+        } else if meter_open {
             if self.meter.frame(cx, &self.s, tan, &mut self.cmds) {
                 self.sheet = Sheet::None;
             }
@@ -685,9 +691,18 @@ impl Screen for Play {
             let mut p = cx.pen();
             let [sl, st, _, _] = p.safe;
             let u = p.u;
-            if !meter_open && !over && !outside && self.sheet == Sheet::None {
+            if !meter_open && !clock_open && !over && !outside && self.sheet == Sheet::None {
                 let n = self.s.now().built.stations.len();
                 let x = p.w - p.safe[2] - 86. * u;
+                let has_chime = self.s.now().built.chime.active();
+                if has_chime && p.pill(id("chime"), x-82.*u, st+13.*u, 73.*u, 34.*u, "时钟", true) {
+                    self.chimes.open();
+                    self.sheet = Sheet::Chimes;
+                    self.stick = None;
+                    self.look = [0.;2];
+                    self.turn = 0.;
+                    self.acts.clear();
+                }
                 if p.pill(id("ruler"), x, st+13.*u, 73.*u, 34.*u, "量尺", n > 0) {
                     self.meter.open(&self.s);
                     self.sheet = Sheet::Meter;
@@ -697,7 +712,7 @@ impl Screen for Play {
                     self.acts.clear();
                 }
             }
-            if !meter_open && !over && !matches!(self.sheet,Sheet::Menu|Sheet::Meter) && (p.orb(id("pause"), sl + 30.0 * u, st + 30.0 * u, 18.0 * u, Icon::Pause, 0.0).clicked || (!outside && (p.touch.struck(Key::Escape) || p.touch.back))) { self.sheet = Sheet::Menu; p.touch.struck.clear(); p.touch.back = false }
+            if !meter_open && !clock_open && !over && !matches!(self.sheet,Sheet::Menu|Sheet::Meter|Sheet::Chimes) && (p.orb(id("pause"), sl + 30.0 * u, st + 30.0 * u, 18.0 * u, Icon::Pause, 0.0).clicked || (!outside && (p.touch.struck(Key::Escape) || p.touch.back))) { self.sheet = Sheet::Menu; p.touch.struck.clear(); p.touch.back = false }
         }
         if self.sheet == Sheet::Menu { go = self.menu(cx) }
         if !matches!(go, Go::Stay) { return go }
@@ -707,9 +722,10 @@ impl Screen for Play {
         // Observation is read-only. A splice or a stamp commits exactly
         // one ordinary recorded input; no wall time accumulates while reading.
         let measuring = meter_open || self.sheet == Sheet::Meter;
-        let paused = over || self.sheet == Sheet::Menu || self.s.outside.is_some() || cx.dt == 0.0 || measuring;
-        if !paused || (measuring && !over && !self.cmds.is_empty()) {
-            let steps = if measuring {1} else {self.clock.advance(cx.dt as f64)};
+        let timing = clock_open || self.sheet == Sheet::Chimes;
+        let paused = over || timing || self.sheet == Sheet::Menu || self.s.outside.is_some() || cx.dt == 0.0 || measuring;
+        if !paused || (measuring && !over && !self.cmds.is_empty()) || (timing && !over && self.chimes.busy() && cx.dt > 0.) {
+            let steps = if timing { self.chimes.take_ticks() } else if measuring {1} else {self.clock.advance(cx.dt as f64)};
             for _ in 0..steps {
                 let q = |v: &mut f64, lim: f64| { let k = (v.clamp(-lim, lim) / ANGLE).round(); *v -= k * ANGLE; if v.abs() > 0.5 { *v = 0.0 } k as i16 };
                 let look = [q(&mut self.look[0], 0.35), q(&mut self.look[1], 0.35)];
@@ -724,7 +740,7 @@ impl Screen for Play {
                 if self.s.now().done { break }
             }
             if self.s.now().done && self.over.is_none() {
-                if self.sheet == Sheet::Meter { self.sheet = Sheet::None }
+                if matches!(self.sheet,Sheet::Meter|Sheet::Chimes) { self.sheet = Sheet::None }
                 self.over = Some(0.0);
                 let (t, l) = (self.s.now().tick, self.s.now().lives.len() as u8);
                 match &self.origin { Origin::Stage(i) | Origin::Law { stage: i, .. } => { cx.profile.solve(levels::STAGES[*i].id, t, l); } Origin::Maze { run, .. } => cx.profile.mazes = cx.profile.mazes.max(run + 1), _ => {} }

@@ -85,6 +85,9 @@ impl Level {
                 return Some("传送门不合法");
             }
         }
+        if crate::chime::Score::parse(self).is_none() {
+            return Some("合唱时钟定义无效");
+        }
         if crate::survey::stations(self).is_none() {
             return Some("量尺测站定义无效");
         }

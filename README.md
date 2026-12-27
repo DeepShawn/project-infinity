@@ -10,6 +10,8 @@
 
 ## 开始玩
 
+**合唱时钟**　从房间星图进入第十九间，点右上角「时钟」。敲下去的回声会绕圈回来，试着让两个刻度都亮在金色星标上。第二十间多了两块踏板。先在原地合奏，等星门过去后点「倒回首拍」，把敲钟的任务留给过去的自己。
+
 **四维拓印**　从房间入口打开「四维拓印」。拖晶体换视角，拨 XW 改变它在第四维里的朝向。第一题中间一刀看似已经吻合，试着看另外两刀。你还可以刻下三道截面寄给别人，题卡只需 97 字节。[出题与解题](docs/architecture/facets.md)
 
 [接收三道截面，重建一枚正十六胞体](https://deepshawn.github.io/project-infinity/#w=4oieQwH-5UL5VlYBQ0FTVFABAdWbgKGlfrCKj5GQkLCMf4Vya4OBoWppioR7uLjHx8XFrq6ioqGhra2yspWVkZGUlIuLkZGX2YV2dYh_sY-FjoaAsHNvUm15f12iilt0fg) · [截面的数学](docs/research/facets.md)

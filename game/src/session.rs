@@ -146,6 +146,9 @@ impl Session {
         for index in 0..n {
             let (start, actor, cargo) = (u64::dec(&mut r)?, Actor::dec(&mut r)?, Option::<(Rigid, Tag)>::dec(&mut r)?);
             let (branch, took, over, end, runs) = (Option::<Branch>::dec(&mut r)?.map(Arc::new), r.bool()?, r.bool()?, r.uint()?, r.len(4)?);
+            if branch.as_ref().is_some_and(|b| !first.built.chime.sane(&b.sheet, first.level.lasers.len())) {
+                return Err(bad("分支时钟"))
+            }
             const LIMIT: u64 = 60 * 60 * 60 * 12;
             if end < start || end > LIMIT || over != (index + 1 < n) || (index == 0 && start != 0)
                 || actor.life as usize > index || runs as u64 > end - start {

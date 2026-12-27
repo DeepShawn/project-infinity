@@ -39,6 +39,7 @@ pub const TRIALS: &[Trial] = &[
     Trial { id: "ferry", group: TIME, name: "渡星 · 镜像航路", about: "同一拍穿越到另一条历史，分别向正负 W 转动相同角度。量一量三维位置完全重合的两颗冰星究竟相隔多远。", run: ferry::trial },
     Trial { id: "postlight", group: TIME, name: "光邮 · 同刻三影", about: "将收信站沿 W 移动半个天文单位。先追踪每封信的传播，再从同一收信时刻往回看，找出一颗冰星的三个过去。", run: postlight::trial },
     Trial { id: "relay", group: TIME, name: "一室双钟", about: "踏进平行空间，退到它诞生之前。逐拍重演同一段操作，在第 49 拍反向走，核对两条路线的终点。", run: relay::trial },
+    Trial { id: "chime", group: TIME, name: "双生钟楼", about: "同样三次敲击，第一次独自合奏，第二次把钟交给过去的自己。对照每一拍的回声、踏板和门锁。", run: chime::trial },
     Trial { id: "bots", group: TIME, name: "机器人解谜", about: "不带答案地解开四间房：折叠空间、四维钥匙、与过去的自己合作、向未来借东西。", run: bots },
     Trial { id: "systems", group: WORLDS, name: "从种子到恒星系", about: "两百个恒星系，只从种子长出来。同一个种子，永远是同一片天空。", run: systems },
     Trial { id: "land", group: WORLDS, name: "从行星到脚下", about: "同一片地面，从一千公里到一米逐层长出细节。相邻的地块之间不能有缝。", run: land },
@@ -554,6 +555,7 @@ pub(super) fn township() -> (Land, Gifts) {
     (l, Gifts { herds: 0.75, danger: 0.2, moons: 1, escape: 9.0, air: 1.0 })
 }
 
+mod chime;
 mod courier;
 mod relay;
 mod ferry;

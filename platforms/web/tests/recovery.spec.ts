@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { Game } from './game'
 
 type Live = { infinity: { frames: number; store: { settled(): Promise<boolean>; set(key: string, value?: Uint8Array): void; get(key: string): Uint8Array | undefined } } }
@@ -30,11 +30,8 @@ test('前台失去 WebGL 设备后，重建沙盒并接着演算', async ({ page
   g.clean()
 })
 
-test('数据库被另一个标签页占用时，迟来的旧存档不会覆盖新增、修改和删除', async ({ page, context, browserName }, info) => {
-  test.skip(browserName !== 'chromium', '使用 Chromium 中两个页面的并发 IndexedDB 事务')
-  test.slow()
-  const hold = await context.newPage()
-  // Keep a real write transaction open, so that the game can open but cannot read the cursor yet.
+async function lockDatabase(hold: Page) {
+  // Keep a real write transaction open. The cursor must wait for its commit.
   await hold.goto('./manifest.webmanifest')
   await hold.evaluate(() => new Promise<void>((resolve, reject) => {
     const open = indexedDB.open('project-infinity', 1)
@@ -57,17 +54,46 @@ test('数据库被另一个标签页占用时，迟来的旧存档不会覆盖�
       resolve()
     }
   }))
+}
+
+async function release(hold: Page) {
+  await hold.evaluate(() => { (window as unknown as { held: boolean }).held = false })
+}
+
+test('数据库被另一个标签页占用时，迟来的旧存档不会覆盖新增、修改和删除', async ({ page, context, browserName }, info) => {
+  test.skip(browserName !== 'chromium', '使用 Chromium 中两个页面的并发 IndexedDB 事务')
+  test.slow()
+  // Save a real profile that differs from both the startup and the default
+  // governor. The engine must get it even when this cursor takes > 1.8s.
+  const g = await new Game(page, info).open()
+  await g.tap('set')
+  await g.tap('tier:1')
+  const choice = async () => (await g.stats() as { choice?: number }).choice
+  await expect.poll(choice).toBe(1)
+  await expect.poll(() => page.evaluate(async () => {
+    const app = (window as unknown as Live & { infinity: { game: { hide(): void } } }).infinity
+    app.game.hide()
+    return await app.store.settled() && !!app.store.get('profile')
+  })).toBe(true)
+  // Finish the old page's pagehide checkpoint before locking the DB.
+  await page.goto('about:blank')
+  const hold = await context.newPage()
   try {
-    const g = await new Game(page, info).open()
+    await lockDatabase(hold)
+    await page.goto('./?gpu=webgl')
+    await expect(page.getByRole('button', { name: '临时游玩' })).toBeVisible()
     const early = await page.evaluate(() => {
-      const s = (window as unknown as Live).infinity.store
+      const s = (window as unknown as { infinityLoading: Live['infinity']['store'] }).infinityLoading
       s.set('edit', Uint8Array.of(4))
       s.set('forget')
       s.set('new', Uint8Array.of(5))
       return s.get('keep')?.[0]
     })
     expect(early).toBeUndefined()
-    await hold.evaluate(() => { (window as unknown as { held: boolean }).held = false })
+    expect(await page.evaluate(() => 'infinity' in window)).toBe(false)
+    await release(hold)
+    await g.ready()
+    expect(await choice()).toBe(1)
     const read = () => page.evaluate(async () => {
       const s = (window as unknown as Live).infinity.store
       return [await s.settled(), ...['edit', 'forget', 'keep', 'new'].map((k) => s.get(k)?.[0] ?? null)]
@@ -75,6 +101,37 @@ test('数据库被另一个标签页占用时，迟来的旧存档不会覆盖�
     await expect.poll(read).toEqual([true, 4, null, 3, 5])
     await g.open()
     expect(await read()).toEqual([true, 4, null, 3, 5])
+    g.clean()
+  } finally { await hold.close() }
+})
+
+test('临时游玩期间解锁数据库，原有进度仍在且临时改动没有落盘', async ({ page, context, browserName }, info) => {
+  test.skip(browserName !== 'chromium', '使用 Chromium 中两个页面的并发 IndexedDB 事务')
+  test.slow()
+  const hold = await context.newPage()
+  const g = new Game(page, info)
+  const slots = () => page.evaluate(() => {
+    const s = (window as unknown as Live).infinity.store
+    return [s.get('keep')?.[0] ?? null, s.get('new')?.[0] ?? null]
+  })
+  try {
+    await lockDatabase(hold)
+    await page.goto('./?gpu=webgl&tier=0')
+    await page.getByRole('button', { name: '临时游玩' }).tap()
+    await g.ready()
+    await g.tap('set')
+    await g.reaches('settings')
+    await page.evaluate(() => {
+      const s = (window as unknown as Live).infinity.store
+      s.set('keep', Uint8Array.of(22))
+      s.set('new', Uint8Array.of(42))
+    })
+    await release(hold)
+    await g.tap('back')
+    await g.reaches('home')
+    expect(await slots()).toEqual([22, 42])
+    await g.open()
+    expect(await slots()).toEqual([3, null])
     g.clean()
   } finally { await hold.close() }
 })

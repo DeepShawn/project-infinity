@@ -28,12 +28,41 @@ function safe(): [number, number, number, number] {
   return [s.paddingLeft, s.paddingTop, s.paddingRight, s.paddingBottom].map((v) => parseFloat(v) || 0) as [number, number, number, number]
 }
 
+/** A late cursor must finish before Wasm reads the profile. With the
+ * database locked, a player may explicitly opt into an isolated session. */
+async function playerStore(store: Store): Promise<Store> {
+  if (!store.waiting && !store.unavailable) return store
+  // Keep the live game handle absent until its very first profile is ready.
+  const boot = window as Window & { infinityLoading?: Store }
+  boot.infinityLoading = store
+  const decision = new Promise<Store>(resolve => {
+    let visiting = false
+    const visit = () => { visiting = true; store.abandon(); resolve(Store.blank()) }
+    const failed = () => trouble('无法读取本机存档。本轮进度只在此页保留。\n',
+      ['临时游玩', visit], ['重新读取', () => location.reload()])
+    if (store.unavailable) failed()
+    else {
+      trouble('正在读取本机存档…\n也可临时游玩，离开后本轮进度会消失。\n', ['临时游玩', visit])
+      void store.loaded().then(() => {
+        if (visiting) return
+        if (store.unavailable) failed()
+        else resolve(store)
+      })
+    }
+  })
+  const chosen = await decision
+  delete boot.infinityLoading
+  note.replaceChildren()
+  return chosen
+}
+
 async function start(): Promise<void> {
   await coldStart()
   const voice = new Sound()
-  const [module, font, store] = await Promise.all([engineModule(progress), fetch(fontUrl).then((r) => r.arrayBuffer()), query.has('lab') ? Store.blank() : Store.open()])
+  const [module, font, initial] = await Promise.all([engineModule(progress), fetch(fontUrl).then((r) => r.arrayBuffer()), query.has('lab') ? Store.blank() : Store.open()])
   const { memory } = await init({ module_or_path: module })
   progress(0.95)
+  const store = await playerStore(initial)
   const phone = matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0
   const caps = new Float32Array([+matchMedia('(any-pointer: fine)').matches, +phone, +motion.able(), navigator.hardwareConcurrency || 2, (navigator as { deviceMemory?: number }).deviceMemory ?? 0])
   let view = el<HTMLCanvasElement>('view')
@@ -141,7 +170,7 @@ function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, grap
   view.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost() })
 
   try {
-    const screen = sessionStorage.getItem('resume')
+    const screen = !store.temporary && sessionStorage.getItem('resume')
     if (screen) {
       sessionStorage.removeItem('resume')
       safely(() => game.resume(screen === '1' ? 'chamber' : screen))

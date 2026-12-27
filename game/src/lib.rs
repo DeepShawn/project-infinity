@@ -6,6 +6,7 @@
 pub mod app;
 pub mod bot;
 pub mod chamber;
+pub mod chime;
 pub mod courier;
 pub mod draft;
 pub mod explore;

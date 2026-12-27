@@ -34,10 +34,10 @@ pub struct Input { /** Right, forward. */ pub walk: [i8; 2], /** Right, up. */ p
 codec_struct!(Input { walk, look, turn, tilt, act, tap, cmds });
 /// Changes that do not come from a body in the room.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Cmd { /** Rewrites a law: which one, and its value. */ Law(u8, f64), Sew(u16, u16), Unsew(u16), Survey(u8) }
+pub enum Cmd { /** Rewrites a law: which one, and its value. */ Law(u8, f64), Sew(u16, u16), Unsew(u16), Survey(u8), Strike(u8) }
 impl Codec for Cmd {
-    fn enc(&self, w: &mut Writer) { match self { Cmd::Law(k, v) => { w.u8(0); w.u8(*k); w.f64(*v) } Cmd::Sew(a, b) => { w.u8(1); a.enc(w); b.enc(w) } Cmd::Unsew(a) => { w.u8(2); a.enc(w) } Cmd::Survey(i) => { w.u8(3); w.u8(*i) } } }
-    fn dec(r: &mut Reader) -> Result<Self, DecodeError> { Ok(match r.u8()? { 0 => Cmd::Law(r.u8()?, r.finite()?), 1 => Cmd::Sew(Codec::dec(r)?, Codec::dec(r)?), 2 => Cmd::Unsew(Codec::dec(r)?), 3 => Cmd::Survey(r.u8()?), _ => return Err(DecodeError::BadValue("指令")) }) }
+    fn enc(&self, w: &mut Writer) { match self { Cmd::Law(k, v) => { w.u8(0); w.u8(*k); w.f64(*v) } Cmd::Sew(a, b) => { w.u8(1); a.enc(w); b.enc(w) } Cmd::Unsew(a) => { w.u8(2); a.enc(w) } Cmd::Survey(i) => { w.u8(3); w.u8(*i) } Cmd::Strike(i) => { w.u8(4); w.u8(*i) } } }
+    fn dec(r: &mut Reader) -> Result<Self, DecodeError> { Ok(match r.u8()? { 0 => Cmd::Law(r.u8()?, r.finite()?), 1 => Cmd::Sew(Codec::dec(r)?, Codec::dec(r)?), 2 => Cmd::Unsew(Codec::dec(r)?), 3 => Cmd::Survey(r.u8()?), 4 => Cmd::Strike(r.u8()?), _ => return Err(DecodeError::BadValue("指令")) }) }
 }
 
 /// Something that happened this tick, for sound, light and messages.
@@ -159,7 +159,9 @@ impl Chamber {
             bodies.push(Rigid { rot: t.rot.map_or(Rot4::ID, |r| Rot4::from_mat(&r)), friction: t.friction, bounce: t.bounce, ..Rigid::new(i as u16, t.space, t.pos, shape, t.mass) });
             tags.push(Tag { thing: i as u16, debt: None });
         }
-        let sheets = vec![sheet_new(l)];
+        let mut sheet = sheet_new(l);
+        if built.chime.active() { sheet.trails.push([0; 8]); }
+        let sheets = vec![sheet];
         let mut c = Chamber {
             lives: Arc::new(vec![Life { start: 0, actor: actor.clone(), cargo: None, branch: None, track: None, took: false }]),
             tick: 0, clock: 0.0, laws: l.laws, lean: V4::ZERO, done: false, sheets, next: bodies.len() as u16, bodies, tags, actors: vec![actor],
@@ -352,6 +354,15 @@ impl Chamber {
             match c {
                 Cmd::Law(k, v) if p & power::LAWS != 0 => { set_law(&mut self.laws, *k, *v); self.rebuild(); for (b, t) in self.bodies.iter_mut().zip(&self.tags) { b.wake(); if t.thing != SHARD { b.bounce = self.level.things[t.thing as usize].bounce.max(self.laws.bounce) } } }
                 Cmd::Sew(x, y) if p & power::FOLD != 0 => { let n = self.level.portals.len(); if (*x as usize) < n && (*y as usize) < n && x != y && self.level.portals[*x as usize].free && self.level.portals[*y as usize].free { let s = self.sheet_of(self.actors[i].space); self.sew(s, *x, *y) } }
+                Cmd::Strike(index) if self.built.chime.accepts(*index) => {
+                    let sheet = self.sheet_of(self.actors[i].space);
+                    if *index == crate::chime::REST {
+                        self.built.chime.strike(&mut self.sheets[sheet], *index);
+                    } else {
+                        let k = *index as usize;
+                        self.lever(sheet, k, self.level.levers[k].center);
+                    }
+                }
                 Cmd::Survey(index) if p & power::SURVEY != 0 => {
                     if let Some(station) = self.built.stations.get(*index as usize).copied() {
                         let s = self.sheet_of(self.actors[i].space);
@@ -546,6 +557,10 @@ impl Chamber {
         let l = self.level.levers[k];
         let sp = l.space + (sheet * self.places()) as u16;
         let sh = &mut self.sheets[sheet];
+        if self.built.chime.active() {
+            let ok = self.built.chime.strike(sh,k as u8);
+            return self.emit(if ok { What2::Lever } else { What2::Deny }, sp, p, 1.0)
+        }
         let on = sh.levers >> k & 1 == 1;
         if (l.once && on) || l.lock.is_some_and(|s| sh.signals >> s & 1 == 1) { return self.emit(What2::Deny, sp, p, 1.0) }
         sh.levers ^= 1 << k;
@@ -759,6 +774,16 @@ impl Chamber {
                 if on != was { self.emit(if on { What2::Press } else { What2::Release }, p.space + off, p.center, 1.0) }
                 if on || self.sheets[k].kept >> i & 1 == 1 { sig |= 1 << p.signal }
             }
+            if self.built.chime.active() {
+                let before = self.sheets[k].levers;
+                let ring = self.built.chime.update(&mut self.sheets[k], dt > 0.0);
+                sig |= ring;
+                for (i, l) in level.levers.iter().enumerate() {
+                    if ring & !before & (1 << i) != 0 {
+                        self.emit(What2::Press, l.space + off, l.center, 1.0);
+                    }
+                }
+            }
             for (i, l) in level.levers.iter().enumerate() { if self.sheets[k].levers >> i & 1 == 1 { sig |= 1 << l.signal } }
             for station in &self.built.stations {
                 if self.sheets[k].levers & station.bit != 0 { sig |= 1 << station.signal }
@@ -911,7 +936,7 @@ impl World for Chamber {
             level: self.level.clone(), built: self.built.clone(), lives: self.lives.clone(), ar: self.ar.clone(), events: vec![],
         };
         let (n, l) = (c.places() * c.sheets.len(), &c.level);
-        let fits = c.sheets.iter().all(|s| s.doors.len() == l.doors.len() && s.links.len() == l.portals.len() && s.trails.len() == l.lasers.len() && s.links.iter().flatten().all(|k| (*k as usize) < l.portals.len()));
+        let fits = c.sheets.iter().all(|s| s.doors.len() == l.doors.len() && s.links.len() == l.portals.len() && c.built.chime.sane(s, l.lasers.len()) && s.links.iter().flatten().all(|k| (*k as usize) < l.portals.len()));
         if c.sheets.is_empty() || !fits || c.tags.len() != c.bodies.len() || c.bodies.iter().any(|b| b.space as usize >= n) || c.actors.iter().any(|a| a.space as usize >= n || a.life as usize >= c.lives.len()) || c.tags.iter().any(|t| t.thing != SHARD && t.thing as usize >= l.things.len()) { return Err(DecodeError::BadValue("房间状态")) }
         // Moments that share their mechanisms with the present share the solids too.
         if c.sheets != self.sheets || c.laws != self.laws || c.lean != self.lean { c.rebuild() }

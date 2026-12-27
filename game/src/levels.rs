@@ -7,6 +7,7 @@ use inf_dimension::maze::{Cell, Maze};
 
 type Try = Result<(), String>;
 mod optics;
+mod chorus;
 pub mod loom;
 /// Rooms tied to the original seven laws. New field studies are optional.
 pub const LAW_ROOMS: usize = 16;
@@ -30,6 +31,8 @@ pub const STAGES: &[Stage] = &[
     Stage { id: "one", name: "归一", about: "一切", make: one, solve: one_bot },
     Stage { id: "horizon", name: "量到无穷", about: "闭路测量", make: optics::horizon, solve: optics::survey },
     Stage { id: "spindle", name: "换尺", about: "空间接线", make: optics::spindle, solve: optics::sew },
+    Stage { id: "chime", name: "合唱时钟", about: "回声的周期", make: chorus::duet, solve: chorus::two },
+    Stage { id: "tower", name: "双生钟楼", about: "与过去合奏", make: chorus::tower, solve: chorus::three },
 ];
 pub fn stage(id: &str) -> Option<&'static Stage> { STAGES.iter().find(|s| s.id == id) }
 pub fn build(s: &Stage) -> Level { let mut l = (s.make)(); l.name = s.name.into(); l }

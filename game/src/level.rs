@@ -111,6 +111,8 @@ pub mod power {
     pub const GRAB: u32 = 512;
     /// Bounded optical instruments defined in the level script.
     pub const SURVEY: u32 = 1024;
+    /// Record one beat for each cyclic switch.
+    pub const CHIME: u32 = 2048;
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -132,7 +134,7 @@ mod validation;
 
 /// Everything solid in one timeline, with holes cut behind gates so that one can step through.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Built { pub stations: Vec<crate::survey::Station>, pub solids: Vec<Solid>, /** Index of the first plug, door, pane, lever, sensor. */ pub plug: usize, pub door: usize, pub pane: usize, pub lever: usize, pub sensor: usize, /** The pieces to draw, with their material. */ pub shown: Vec<Block> }
+pub struct Built { pub chime: crate::chime::Score, pub stations: Vec<crate::survey::Station>, pub solids: Vec<Solid>, /** Index of the first plug, door, pane, lever, sensor. */ pub plug: usize, pub door: usize, pub pane: usize, pub lever: usize, pub sensor: usize, /** The pieces to draw, with their material. */ pub shown: Vec<Block> }
 
 /// How deep the hole behind a gate is, in half-heights.
 const TUNNEL: f64 = 0.9;
@@ -178,7 +180,7 @@ impl Built {
         for b in &l.levers { solids.push(Solid::new(b.space, b.center, b.half)) }
         let sensor = solids.len();
         for b in &l.sensors { solids.push(Solid::new(b.space, b.center, b.half)) }
-        Built { stations: crate::survey::stations(l).unwrap_or_default(), solids, plug, door, pane, lever, sensor, shown }
+        Built { chime: crate::chime::Score::parse(l).unwrap_or_default(), stations: crate::survey::stations(l).unwrap_or_default(), solids, plug, door, pane, lever, sensor, shown }
     }
 }
 

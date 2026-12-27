@@ -17,7 +17,8 @@ async function open(page: Page, query = ''): Promise<string[]> {
 test('每个实验都成立，并且与原生逐位相同', async ({ page }, info) => {
   const errors = await open(page)
   const out = await page.evaluate(() => (window as Lab).lab!.outcomes)
-  expect(out.length).toBeGreaterThanOrEqual(39)
+  expect(out.length).toBeGreaterThanOrEqual(40)
+  expect(out.find((o) => o?.id === 'chime')).toMatchObject({ok:true,same:true,hash:'d5921754ca6c2eda'})
   expect(out.find((o) => o?.id === 'courier')).toMatchObject({ ok: true, same: true })
   expect(out.find((o) => o?.id === 'prism')).toMatchObject({ok:true,same:true,hash:'0312e8c8fe24128a'})
   expect(out.find((o) => o?.id === 'horizon')).toMatchObject({ok:true,same:true,hash:'7a85d2829e31f4a7'})
@@ -82,7 +83,7 @@ test('测速与放映：真正的游戏在实验室里运行', async ({ page }) 
   expect(report.sessions.roll.state).toBe('complete')
   expect(report.sessions.roll.elapsed).toBeGreaterThan(0)
   expect(report.paces).toEqual(paces)
-  expect(report.trials.length).toBeGreaterThanOrEqual(39)
+  expect(report.trials.length).toBeGreaterThanOrEqual(40)
   await expect(page.locator('#words')).toContainText('行星的地面：省电')
   // Cancelling while the next engine is still loading leaves no active frame.
   await page.click('[data-minutes="30"]')

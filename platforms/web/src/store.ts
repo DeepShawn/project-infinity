@@ -19,6 +19,16 @@ export class Store {
     await Promise.race([s.opening, patience(1800)])
     return s
   }
+  /** The deadline for showing a choice is never a deadline for loading a
+   * character. App::new reads the profile exactly once. */
+  get waiting(): boolean { return !!this.opening && !this.db && !this.failed }
+  get unavailable(): boolean { return this.failed }
+  get temporary(): boolean { return !this.opening }
+  async loaded(): Promise<void> { await this.opening }
+  abandon(): void {
+    // No write from a temporary visit may reach a delayed database.
+    this.opening?.then(() => { this.db?.close(); this.db = undefined })
+  }
   /** The laboratory uses an isolated, in-memory world. */
   static blank(): Store { return new Store() }
 
