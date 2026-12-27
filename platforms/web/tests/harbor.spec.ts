@@ -161,9 +161,13 @@ test('调节 W 轴出题、导出和接收航图，镜像速度不能通关',asy
     await expect.poll(async()=>page.evaluate(()=>navigator.clipboard.readText())).toContain('#w=')
     const link=await page.evaluate(()=>navigator.clipboard.readText())
     expect(new URL(link).origin).toEqual(new URL(page.url()).origin)
-    await g.open('',new URL(link).hash)
+    const hash = new URL(link).hash
+    expect(hash).toBe('#w=' + payload.toString('base64url'))
+    await g.open('',hash)
     await g.reaches('harbor')
-    expect(await ready(g)).toMatchObject({mode:'letter',target:actual.hash,passed:0})
+    // Only the fragment changes. The departing mission and the incoming
+    // chart share a screen name and can both be at tick 270 during the fade.
+    await expect.poll(() => g.peek()).toMatchObject({mode:'letter',time:270,target:actual.hash,passed:0})
   }else{
     await g.tap('ferry-use:0')
     await expect.poll(async ()=>(await g.peek()).mode).toBe('letter')
