@@ -72,6 +72,13 @@ impl Book {
     pub fn completed(&self) -> usize {
         self.solutions.iter().filter(|p| **p != ABSENT).count()
     }
+    pub fn boundary(&self) -> Option<Point> {
+        Point::new(self.solutions[0] as usize)
+    }
+    pub fn goto_boundary(&mut self) {
+        self.lesson = 0;
+        self.author = false;
+    }
     pub fn claim(&self) -> Claim {
         self.draft.claim
     }

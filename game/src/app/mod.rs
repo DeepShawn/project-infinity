@@ -11,6 +11,7 @@ mod observatory;
 mod kin;
 mod imprint;
 mod axiom;
+mod braid;
 pub mod beast;
 pub mod ride;
 pub mod explore;
@@ -284,6 +285,8 @@ impl App {
             }
             "sandbox" => Box::new(sandbox::Sandbox::open(self.host.load("sandbox"), self.profile.seed, self.gov.tier)),
             "atlas" => Box::new(atlas::Atlas::new(&self.profile)),
+            "braid" => Box::<braid::Voyage>::default(),
+            crate::braid::exposure::SLOT => Box::new(braid::Voyage::resume()),
             "beacon" => {let Some(t)=beacon::Beacon::open(self.host.as_ref()) else {return}; Box::new(t)},
             "umbra" => Box::new(observatory::Desk::open(self.host.as_ref())),
             "axiom" => Box::new(axiom::Desk::open(self.host.as_ref())),

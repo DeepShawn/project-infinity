@@ -167,15 +167,43 @@ impl Screen for Home {
                 Align::Center,
                 of(IVORY, a),
             );
-            p.spaced(
-                x,
-                y + 26.0 * u,
-                11.0 * u,
-                if away { 0.33 } else { 0.55 },
-                if away { "旅程副本" } else { "PROJECT ∞" },
-                Align::Center,
-                of(BRASS, 0.85 * a),
+            let route_width = (176. * u).min(if tall { w * 0.73 } else { (w - sl - sr) * 0.29 });
+            let top = y - 4. * u;
+            let route = p.press(
+                id("braid"),
+                x - route_width * 0.5,
+                top,
+                route_width,
+                44. * u,
             );
+            let route_y = y + 22. * u;
+            let size = u.min(route_width / 150.);
+            let caption = if away {
+                "旅程副本  ·  星路"
+            } else {
+                "PROJECT ∞  ·  星路"
+            };
+            let c = mix(BRASS, IVORY, if route.down { 1. } else { 0.21 });
+            let length = p.width(caption, 12. * size);
+            p.text(
+                x - 6. * size,
+                route_y + 4.2 * size,
+                12. * size,
+                caption,
+                Align::Center,
+                of(c, 0.96 * a),
+            );
+            p.icon(
+                Icon::Next,
+                x + length * 0.5 + 4. * size,
+                route_y,
+                4.4 * size,
+                of(c, a),
+            );
+            if route.clicked {
+                p.play(inf_audio::Kind::Bell, 0.54, 0.72);
+                go = Go::Push(Box::<super::braid::Voyage>::default());
+            }
             let item = |p: &mut Pen, i: usize, n: usize, k: &str, s: &str| {
                 let i_shift = i as f32 - 0.5 * (n as f32 - 1.);
                 let icon = [Icon::Planet, Icon::Cube, Icon::Gate, Icon::Paint][i];

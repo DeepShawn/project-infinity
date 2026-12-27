@@ -598,7 +598,13 @@ impl Desk {
                     y + 189. * u,
                     w,
                     43. * u,
-                    if guest { "离开来信" } else { "下一题" },
+                    if guest {
+                        "离开来信"
+                    } else if self.station && self.album.stage() == 0 {
+                        "回到星路"
+                    } else {
+                        "下一题"
+                    },
                     true,
                 ) {
                     a = Act::Next

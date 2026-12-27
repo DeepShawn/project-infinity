@@ -54,6 +54,7 @@ struct Incoming {
 codec_struct!(Incoming { note, at });
 
 pub(super) struct Desk {
+    station: bool,
     book: Book,
     board: Board,
     dirty: bool,
@@ -70,6 +71,7 @@ pub(super) struct Desk {
 impl Desk {
     fn setup(book: Book, board: Board) -> Self {
         Self {
+            station: false,
             book,
             dirty: matches!(board.mode, Mode::Guest(_)),
             editing: board.claim(),
@@ -91,6 +93,18 @@ impl Desk {
             .unwrap_or_default();
         let board = book.desk();
         Self::setup(book, board)
+    }
+    pub(super) fn boundary(h: &dyn Host) -> Self {
+        let mut book = h
+            .load(SLOT)
+            .and_then(|v| Book::read(&v))
+            .unwrap_or_default();
+        book.goto_boundary();
+        let board = book.desk();
+        Self {
+            station: true,
+            ..Self::setup(book, board)
+        }
     }
     pub(super) fn guest(note: Note) -> Option<Self> {
         let board = Board::new(Mode::Guest(note), note.claim)?;
@@ -176,6 +190,9 @@ impl Desk {
             Act::Scrub(k) => self.cursor = Some(k.min(self.board.flight.tick())),
             Act::Hint => self.hint = !self.hint,
             Act::Switch => self.change_board(false),
+            Act::Next if self.station && self.board.mode == Mode::Lesson(0) => {
+                return Go::Pop(Reply::Solved);
+            }
             Act::Next => self.change_board(true),
             Act::Verify => {
                 if self.board.live() == Some(false) {

@@ -19,7 +19,7 @@ mod view;
 pub(super) use view::Passage;
 
 // These names are private to the engine. No untrusted file chooses a storage key.
-const FILES: [(&str, &[u8; 4]); 17] = [
+const FILES: [(&str, &[u8; 4]); 18] = [
     ("profile", b"PROF"),
     ("explore", b"EXPL"),
     ("annals", b"ANNA"),
@@ -37,6 +37,7 @@ const FILES: [(&str, &[u8; 4]); 17] = [
     (crate::umbra::SLOT, b"PLAT"),
     (crate::facets::workshop::SLOT, b"ROCK"),
     (crate::axiom::book::SLOT, b"TEST"),
+    (crate::braid::exposure::SLOT, b"SEAM"),
 ];
 const PASS: &[u8; 4] = b"PASS";
 const V1: u16 = 1;
@@ -47,6 +48,7 @@ const WITH_COAST: u16 = 5;
 const WITH_PLATE: u16 = 6;
 const WITH_CASTS: u16 = 7;
 const WITH_CLAIMS: u16 = 8;
+const WITH_CUT: u16 = 9;
 const LIMIT: usize = 24 << 20;
 const INDEX: &str = "transfer_index";
 const BASE: &str = "transfer_base";
@@ -83,6 +85,7 @@ struct Summary {
     plate: bool,
     casts: Option<usize>,
     claims: Option<usize>,
+    pins: Option<usize>,
     scripts: usize,
     courier: usize,
     world: Option<(u64, usize)>,
@@ -251,6 +254,9 @@ impl Pack {
         if s.raw(b"TEST").is_some() {
             s.put(PASS, &WITH_CLAIMS);
         }
+        if s.raw(b"SEAM").is_some() {
+            s.put(PASS, &WITH_CUT);
+        }
         let mut pack = Self::inspect(s)?;
         pack.info.omitted = omitted;
         Some(pack)
@@ -266,7 +272,9 @@ impl Pack {
     fn inspect(mut s: Save) -> Option<Self> {
         if s.kind != Kind::Profile
             || s.get::<u16>(PASS).ok()??
-                != if s.raw(b"TEST").is_some() {
+                != if s.raw(b"SEAM").is_some() {
+                    WITH_CUT
+                } else if s.raw(b"TEST").is_some() {
                     WITH_CLAIMS
                 } else if s.raw(b"ROCK").is_some() {
                     WITH_CASTS
@@ -338,6 +346,9 @@ impl Pack {
                     info.cities = eras.len()
                 }
             }
+        }
+        if let Some(d) = s.raw(b"SEAM") {
+            info.pins = Some(crate::braid::exposure::Exposure::read(d)?.pins());
         }
         if let Some(d) = s.raw(b"TEST") {
             info.claims = Some(crate::axiom::book::Book::read(d)?.completed());

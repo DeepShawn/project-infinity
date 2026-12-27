@@ -86,6 +86,9 @@ impl Album {
     pub fn count(&self) -> usize {
         self.accepted.iter().flatten().count()
     }
+    pub fn first_pose(&self) -> Option<Pose> {
+        self.accepted[0]
+    }
     pub fn accepted(&self, i: usize) -> bool {
         self.accepted.get(i).is_some_and(Option::is_some)
     }

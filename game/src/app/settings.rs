@@ -173,8 +173,8 @@ impl Screen for Settings {
                     of(IVORY, 1.0),
                 );
                 for (i, line) in [
-                    "探索、关卡、编年和信差进度将被清除。",
-                    "保留沙盒、律文和设备设置。",
+                    "将清除探索、编年、关卡、星路和信差。",
+                    "保留沙盒、律文、题册和设备设置。",
                     "这一步无法撤销。",
                 ]
                 .iter()
@@ -378,7 +378,7 @@ impl Screen for Settings {
         }
         if wipe {
             clear_journey(&mut q);
-            for k in ["visit", "explore", "annals", crate::courier::KEY] {
+            for k in ["visit", "explore", "annals", crate::courier::KEY, crate::braid::exposure::SLOT] {
                 cx.host.save(k, None)
             }
             self.cleared = 3.0;

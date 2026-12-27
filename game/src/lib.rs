@@ -6,6 +6,7 @@
 pub mod app;
 pub mod axiom;
 pub mod bot;
+pub mod braid;
 pub mod chamber;
 pub mod chime;
 pub mod courier;

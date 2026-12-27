@@ -511,3 +511,37 @@ fn proof_notebooks_travel_only_when_their_witnesses_replay() {
     assert!(host.load(SLOT).is_none());
     assert_eq!(host.load(INCOMING), Some(vec![1, 2]));
 }
+
+#[test]
+fn a_pinned_plane_in_transit_has_to_touch_the_actual_stars() {
+    use crate::{
+        axiom::Point,
+        braid::{Record, exposure::{Exposure, SLOT}},
+    };
+    let mut host = Quiet::default();
+    let mut player = Profile::default();
+    let tracks = Record::make(Point::new(21).unwrap(), [2, 0, 0]).unwrap();
+    let mut exposure = Exposure::start(&tracks);
+    for _ in 0..2 {
+        while !exposure.pin(&tracks) {
+            let direction = exposure.nudge(&tracks);
+            assert_ne!(direction, 0);
+            assert!(exposure.move_to(exposure.mark() + direction));
+        }
+    }
+    host.save(SLOT, Some(&exposure.to_bytes()));
+    let pack = Pack::collect(&host, &player).unwrap();
+    assert_eq!(pack.base.get::<u16>(PASS), Ok(Some(WITH_CUT)));
+    assert_eq!(pack.info.pins, Some(2));
+    let mut old = pack.base.clone();
+    old.put(PASS, &WITH_CLAIMS);
+    assert!(Pack::inspect(old).is_none());
+    let mut forged = pack.base.clone();
+    forged.put(b"SEAM", &[1u8, 2, 3]);
+    assert!(Pack::inspect(forged).is_none());
+    host.save(SLOT, None);
+    assert!(switch(&mut host, &mut player, Some(pack)));
+    assert_eq!(Exposure::read(&host.load(SLOT).unwrap()), Some(exposure));
+    assert!(switch(&mut host, &mut player, None));
+    assert!(host.load(SLOT).is_none());
+}

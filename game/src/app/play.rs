@@ -22,7 +22,7 @@ struct Guide { s: Session, deeds: VecDeque<Deed>, acc: f32, start: Level, all: V
 
 pub struct Play {
     pub s: Session, scene: view::Scene, clock: FixedClock, pub origin: Origin,
-    source: Option<Source>, visitor: bool,
+    source: Option<Source>, visitor: bool, station: bool,
     stick: Option<(i64, [f32; 2])>, look: [f64; 2], turn: f64, acts: VecDeque<(Act, [i16; 2])>, cmds: Vec<Cmd>,
     sheet: Sheet, meter: meter::Meter, chimes: chimes::Console, fork: bool, back_for: f32, drag: bool,
     tilt: [f32; 2], sensor: bool, zero: Option<[f32; 2]>, twist: bool,
@@ -64,7 +64,12 @@ impl Play {
             Origin::Maze { seed, run } => Some(Source::Maze { seed: *seed, run: *run }),
             _ => None,
         };
-        Play { s, source, visitor: false, scene: Default::default(), clock: FixedClock::new(60.0), origin, stick: None, look: [0.0; 2], turn: 0.0, acts: VecDeque::new(), cmds: vec![], sheet: Sheet::None, meter: meter::Meter::default(), chimes: chimes::Console::default(), fork: false, back_for: 0.0, drag: false, tilt: [0.0; 2], sensor: false, zero: None, twist: false, age: 0.0, over: None, said: None, hint_at: 0.0, guide: None, asked: None, flash: 0.0, shake: 0.0, laws, moved: false, first: true, still: 0.0 }
+        Play { s, source, visitor: false, station: false, scene: Default::default(), clock: FixedClock::new(60.0), origin, stick: None, look: [0.0; 2], turn: 0.0, acts: VecDeque::new(), cmds: vec![], sheet: Sheet::None, meter: meter::Meter::default(), chimes: chimes::Console::default(), fork: false, back_for: 0.0, drag: false, tilt: [0.0; 2], sensor: false, zero: None, twist: false, age: 0.0, over: None, said: None, hint_at: 0.0, guide: None, asked: None, flash: 0.0, shake: 0.0, laws, moved: false, first: true, still: 0.0 }
+    }
+    pub(super) fn station(i: usize) -> Play {
+        let mut p = Self::stage(i);
+        p.station = true;
+        p
     }
     pub fn stage(i: usize) -> Play { Play::new(levels::build(&levels::STAGES[i]), Origin::Stage(i)) }
     pub fn maze(seed: u64, run: u32) -> Play {
@@ -533,7 +538,7 @@ impl Play {
         let turn = p.time as f32 * 0.6;
         if !short { p.sphere(x, y - 68.0 * u, 51.0 * u, 0.95, turn) }
         let (title, sub, next) = match &origin {
-            Origin::Stage(i) => (levels::STAGES[*i].name.to_string(), format!("你领会了「{}」", levels::STAGES[*i].about), if i + 1 < levels::STAGES.len() { "下一间" } else { "回到宇宙" }),
+            Origin::Stage(i) => (levels::STAGES[*i].name.to_string(), format!("你领会了「{}」", levels::STAGES[*i].about), if self.station { "回到星路" } else if i + 1 < levels::STAGES.len() { "下一间" } else { "回到宇宙" }),
             Origin::Law { law, .. } => { let l = &crate::explore::quest::LAWS[*law]; let left = l.rooms.iter().filter(|r| cx_solved.iter().all(|s| s != levels::STAGES[**r].id)).count(); if left > 0 { (level.name.clone(), format!("{}之核还有 {left} 道门", l.name), "下一道门") } else { (format!("你领会了{}", l.name), format!("从此你可以{}", l.gift), "回到宇宙") } }
             Origin::Maze { run, .. } => ("迷宫".into(), format!("已连破 {} 座四维迷宫", run + 1), "下一座"),
             Origin::Other(s) => (level.name.clone(), s.clone(), "离开"),
@@ -551,7 +556,7 @@ impl Play {
             let action = y + if short { 129.0 } else { 144.0 } * u;
             if p.word(id("next"), x, action, 20.0 * u, 0.3, next, of(IVORY, 1.0)) || p.touch.struck(Key::Enter) {
                 go = match &origin {
-                    Origin::Stage(i) if i + 1 < levels::STAGES.len() => Go::Swap(Box::new(Play::stage(i + 1))),
+                    Origin::Stage(i) if !self.station && i + 1 < levels::STAGES.len() => Go::Swap(Box::new(Play::stage(i + 1))),
                     Origin::Law { law, .. } if let Some(i) = crate::explore::quest::LAWS[*law].rooms.iter().copied().find(|r| cx_solved.iter().all(|s| s != levels::STAGES[*r].id)) => Go::Swap(Box::new(Play::new(levels::build(&levels::STAGES[i]), Origin::Law { law: *law, stage: i }))),
                     Origin::Maze { seed, run } => Go::Swap(Box::new(Play::maze(inf_core::hash::seed(*seed, *run as u64 + 1), run + 1))),
                     _ => Go::Pop(solved()),

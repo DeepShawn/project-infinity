@@ -657,6 +657,24 @@ try {
     await picture('offline-disproof')
     result.axiom = {centre,original,reader}
   }
+  {
+    await page.goto('about:blank')
+    const home = await page.goto(url.href,{waitUntil:'domcontentloaded'})
+    assert.equal(home?.fromServiceWorker(),true)
+    await enter('home')
+    await tap('braid')
+    await enter('braid')
+    await watch('loaded',true)
+    const route = await read()
+    assert.equal(route.point,21)
+    assert.deepEqual(route.marks,[true,true,false])
+    assert.equal(route.inside,false)
+    await picture('offline-route')
+    await tap('seam-go')
+    await enter('chamber')
+    assert.equal((await read()).level,'合唱时钟')
+    result.route=route
+  }
   await context.setOffline(false)
   const lab = await page.goto(new URL('lab.html', url).href)
   assert.equal(lab?.status(), 200)
@@ -670,7 +688,8 @@ try {
   assert.equal(result.trials.find(t => t.id === 'horizon')?.hash, '7a85d2829e31f4a7')
   assert.equal(result.trials.find(t => t.id === 'chime')?.hash, 'd5921754ca6c2eda')
   assert.equal(result.trials.find(t => t.id === 'axiom')?.hash,'145b92a6c9a404f9')
-  assert.ok(result.trials.length >= 41 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t=>t.id==='braid')?.hash,'8bf193f2ad8b3e2a')
+  assert.ok(result.trials.length >= 42 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])

@@ -61,6 +61,7 @@ codec_struct!(Reading {
 });
 
 pub(super) struct Desk {
+    station: bool,
     mode: Mode,
     album: Album,
     board: Board,
@@ -76,6 +77,7 @@ pub(super) struct Desk {
 impl Desk {
     fn setup(mode: Mode, album: Album, board: Board) -> Self {
         Self {
+            station: false,
             mode,
             album,
             board,
@@ -96,6 +98,17 @@ impl Desk {
             .unwrap_or_default();
         let board = album.resume();
         Self::setup(Mode::Exercise, album, board)
+    }
+    pub(super) fn mirror(h: &dyn Host) -> Self {
+        let mut album = h
+            .load(SLOT)
+            .and_then(|v| Album::read(&v))
+            .unwrap_or_default();
+        let board = album.exercise(0).expect("first imprint");
+        Self {
+            station: true,
+            ..Self::setup(Mode::Exercise, album, board)
+        }
     }
     pub(super) fn guest(s: &Save) -> Option<Self> {
         let (body, mould) = Card::read(s)?;
@@ -189,6 +202,11 @@ impl Desk {
                     self.notice = Default::default();
                     self.dirty = true;
                 }
+            }
+            Act::Next
+                if self.station && self.panel == Panel::Success && self.album.stage() == 0 =>
+            {
+                return Go::Pop(Reply::Solved);
             }
             Act::Next => {
                 let board = match self.mode {

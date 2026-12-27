@@ -242,7 +242,11 @@ impl Desk {
                         baseline,
                         half,
                         button,
-                        "下一题",
+                        if self.station && self.board.mode == Mode::Lesson(0) {
+                            "回到星路"
+                        } else {
+                            "下一题"
+                        },
                         true,
                     )
                 {

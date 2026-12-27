@@ -20,6 +20,7 @@ pub const TRIALS: &[Trial] = &[
     Trial { id: "slice", group: SHAPES, name: "超立方体的切片", about: "用三维空间去切边长为 2 的超立方体。所有切片的体积加起来，必须正好是 16。", run: slice },
     Trial { id: "cells", group: SHAPES, name: "六种正多胞体", about: "四维里只有六种完美的形状。数它们的顶点和棱，再用切片量出超体积，与公式比较。", run: cells },
     Trial { id: "facets", group: SHAPES, name: "四维拓印", about: "同一块超立方体转向两侧，中层完全一样。用另外两刀分辨方向，再从四封印模来信逐格求解。", run: facets::trial },
+    Trial { id: "braid", group: SHAPES, name: "星路 · 同一刻", about: "用十种三体开局留下三束不同时的信号，转动切面让它们同时出现。逐个求出一张底片与三条星轨的全部交点。", run: braid::trial },
     Trial { id: "maze", group: SHAPES, name: "四维迷宫", about: "三维里走不通、四维里走得通：四十座迷宫，每一座都验证两遍。", run: maze },
     Trial { id: "kepler", group: PULL, name: "开普勒轨道", about: "一颗很扁的行星绕三百圈。能量不能漏，位置要与四百年前的公式对得上。", run: kepler },
     Trial { id: "axiom", group: PULL, name: "世界校样", about: "七档引力与七档初速，从同一条八字轨道推演 49 年样本。实测哪些能推翻猜想，再用一封回信独立复算。", run: axiom::trial },
@@ -557,6 +558,7 @@ pub(super) fn township() -> (Land, Gifts) {
 }
 
 mod axiom;
+mod braid;
 mod chime;
 mod courier;
 mod relay;
