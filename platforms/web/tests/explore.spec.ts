@@ -79,6 +79,17 @@ test('拍照得到一张真正的 PNG', async ({ page, browserName }, info) => {
   await g.tap('explore')
   await g.reaches('explore')
   const eye = await g.spot('photo')
+  // The world can run at a lower resolution than the output canvas.
+  // Make that distinction mandatory, including on a fast machine.
+  const canvas = await page.evaluate(() => {
+    const view = document.querySelector<HTMLCanvasElement>('#view')!
+    const game = (window as unknown as { infinity: { game: { memory_warning(): void } } }).infinity.game
+    game.memory_warning()
+    return { width: view.width, height: view.height }
+  })
+  await expect.poll(async () => (await g.stats()).width).toBeLessThan(canvas.width)
+  const scene = await g.stats()
+  expect(scene.height).toBeLessThan(canvas.height)
   const file = page.waitForEvent('download')
   await g.tap('photo')
   const f = await file
@@ -92,11 +103,13 @@ test('拍照得到一张真正的 PNG', async ({ page, browserName }, info) => {
     c.drawImage(i, 0, 0)
     const k = i.width / innerWidth
     const light = (x: number, y: number, w: number, h: number) => { const d = c.getImageData(x * k, y * k, w * k, h * k).data; let n = 0; for (let j = 0; j < d.length; j += 4) n = Math.max(n, d[j]! + d[j + 1]! + d[j + 2]!); return n }
-    return { button: light(x as number, y as number, w as number, h as number), caption: light(0, innerHeight - 60, innerWidth, 60), width: i.width }
+    return { button: light(x as number, y as number, w as number, h as number), caption: light(0, innerHeight - 60, innerWidth, 60), width: i.width, height: i.height }
   }, [png, eye.x, eye.y, eye.w, eye.h] as const)
   expect(seen.button).toBeLessThan(120)
   expect(seen.caption).toBeGreaterThan(400)
-  expect(seen.width).toBe((await g.stats()).width)
+  await info.attach('photo.json', { body: JSON.stringify({ scene, canvas, seen }), contentType: 'application/json' })
+  expect(seen).toMatchObject(canvas)
+  expect(await page.locator('#view').evaluate((v: HTMLCanvasElement) => ({ width: v.width, height: v.height }))).toEqual(canvas)
   g.clean()
 })
 
