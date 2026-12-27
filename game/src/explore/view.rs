@@ -154,20 +154,27 @@ impl Canvas {
         if let (Some(l), Some(s), Some(b)) = (&x.here.land, &x.here.system, x.here.path.body) && l.climate != Climate::Gas && x.lg < m::log10(l.radius * 3.0) && x.lg > -1.6 {
             let (eye, axes) = if x.feet.is_some() { (x.land_eye(), x.land_axes()) } else { let k = x.spin().conj(); (k.rot((x.system_eye() - s.place(b, x.years, &x.here.rules)) * AU), x.axes().map(|a| k.rot(a))) };
             let under = x.feet.map_or(0.0, |f| f.ground);
-            let c = ground::choose(l, eye, under, axes[2] * -1.0, q.fine, &|t| r.land.has(l.seed, t));
-            self.solid = c.want.iter().all(|w| w.0 < 100.0);
+            let room = ground::IN_FLIGHT.saturating_sub(self.wanted.len());
+            let has = |t| r.land.has(l.seed, t);
+            let c = if room == 0 {
+                ground::plan(l, eye, under, axes[2] * -1.0, q.fine, &has, false)
+            } else {
+                ground::choose(l, eye, under, axes[2] * -1.0, q.fine, &has)
+            };
+            self.solid = c.solid();
             self.tiles = c.draw;
-            let flying = self.wanted.len();
-            let room = 16usize.saturating_sub(flying);
             let ids: Vec<TileId> = c.want.iter().map(|w| w.1).filter(|t| !self.wanted.contains(t)).take(room).collect();
             let at = Ground { system: s.seed, rules: x.here.rules, planet: match b { Where::Moon(i, _) | Where::Planet(i) | Where::Star(i) => i as u16 }, moon: match b { Where::Moon(_, k) => k as u16, _ => u16::MAX }, sites: l.sites.iter().map(|s| (s.dir, s.radius, s.height)).collect() };
             for t in ids.chunks(3) { self.wanted.extend(t); let id = submit(Task::Tiles { at: at.clone(), ids: t.iter().map(|t| (t.face, t.level, t.x, t.y)).collect() }); self.asked.insert(id, Ask::Tiles(t.to_vec())); }
             r.land.trim(q.tiles.max(self.tiles.len() * 2));
             // Evolve one plant species even while the terrain queue is
             // full. Animals need the heights of these species, never an
-            // entire hillside of decorative meshes. Keep groves behind soil.
-            let patches = self.wanted.len() < 6;
-            for _ in 0..if patches { 2 } else { 1 } {
+            // entire hillside of decorative meshes. When the soil can
+            // support a landing, let the nearest patch through even if
+            // the horizon is still catching up, with at most two pending.
+            let spare = self.wanted.len() < 6;
+            let patches = spare || self.solid && self.wild.pending() < 2;
+            for _ in 0..if spare { 2 } else { 1 } {
                 let Some(t) = self.wild.tend(x, r, tier, &at, patches) else { break };
                 let e = wild::Wild::errand(&t).unwrap();
                 let id = submit(t);
@@ -177,6 +184,10 @@ impl Canvas {
         }
     }
 
+    /// Residency and work actually in flight, never a simulated progress fraction.
+    pub fn streaming(&self) -> [usize; 5] {
+        [self.tiles.len(), self.shown.len(), self.wanted.len(), self.wild.pending(), self.wild.patches()]
+    }
     /// Lets what lives around the traveller live for so many seconds; less than none takes it back.
     pub fn live(&mut self, x: &Explorer, dt: f64) {
         self.beasts.live(x, &self.wild, dt);

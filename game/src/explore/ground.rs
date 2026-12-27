@@ -61,46 +61,77 @@ impl Feet {
 /// Which tiles to draw, and which to ask for, most urgent first.
 #[derive(Default)]
 pub struct Choice { pub draw: Vec<TileId>, pub want: Vec<(f64, TileId)> }
+impl Choice {
+    pub fn solid(&self) -> bool { self.want.iter().all(|w| w.0 < URGENT) }
+}
+/// Tiles whose absence keeps the ground layer from taking over from orbit.
+const URGENT: f64 = 100.0;
+pub(crate) const IN_FLIGHT: usize = 16;
 /// Edge of the smallest tiles, metres.
 pub const FINEST: f64 = 14.0;
 /// `fine` is how large, in radians, a tile may look before it is split; `under` is the height of the
 /// ground below the eye, for one may stand on a mountain and still look at one's feet.
 pub fn choose(land: &Land, eye: V3, under: f64, look: V3, fine: f64, has: &dyn Fn(TileId) -> bool) -> Choice {
+    plan(land, eye, under, look, fine, has, true)
+}
+
+/// A batch can include children of a tile that is itself in flight. Only
+/// consider scales that already breach the near detail budget. Never draw
+/// these descendants until the original sibling coverage test admits them.
+pub(crate) fn plan(land: &Land, eye: V3, under: f64, look: V3, fine: f64, has: &dyn Fn(TileId) -> bool, ahead: bool) -> Choice {
     let mut c = Choice::default();
     let r = land.radius;
     let l = eye.len();
     let up = eye / l;
     let alt = (l - r).max(2.0);
     let (low, near) = (eye - up * under, (l - r - under).max(1.5));
+    let ahead = ahead && near < 4096.0;
     let deepest = inf_life::grove::level(r, FINEST);
     // Beyond the horizon only what rises above it can be seen.
-    let rim = r / (r + alt) * r / (r + 1.4 * land.relief);
+    let rim = m::acos(r / (r + alt)) + m::acos(r / (r + 1.4 * land.relief));
     let hidden = |t: TileId| {
         let d = t.dir(0.5, 0.5);
         let half = t.span() * 0.8;
         if t.level == 0 { return false }
-        let reach = m::acos(r / (r + alt)) + m::acos(r / (r + 1.4 * land.relief)) + half;
+        let reach = rim + half;
         if d.dot(up) < m::cos(reach.min(m::PI)) { return true }
         let v = d * r - low;
         let s = half * r * 1.6;
         v.dot(look) < -s && v.len() > s
     };
-    let _ = rim;
-    let mut todo: Vec<TileId> = (0..6).map(TileId::root).collect();
-    while let Some(t) = todo.pop() {
+    let mut todo: Vec<_> = (0..6).map(|i| (TileId::root(i), true)).collect();
+    while let Some((t, visible)) = todo.pop() {
         if hidden(t) { continue }
         let size = t.span() * r;
         let d = ((t.dir(0.5, 0.5) * r - low).len() - size * 0.75).max(near * 0.7);
         let big = size / d;
+        if !visible && big < URGENT { continue }
         if big > fine && t.level < deepest {
             let kids = t.kids();
-            let missing: Vec<_> = kids.iter().filter(|k| !hidden(**k) && !has(**k)).collect();
-            if missing.is_empty() { todo.extend(kids); continue }
-            for k in missing { c.want.push((big, *k)) }
+            let mut complete = true;
+            for k in kids {
+                if !hidden(k) && !has(k) {
+                    complete = false;
+                    c.want.push((big, k));
+                }
+            }
+            if complete {
+                todo.extend(kids.map(|k| (k, visible)));
+                continue
+            }
+            // The speculative path is request-only. No new root or
+            // sibling is submitted for drawing until all are resident.
+            if ahead && big >= URGENT {
+                todo.extend(kids.map(|k| (k, false)));
+            }
         }
-        if has(t) { c.draw.push(t) } else { c.want.push((big * 4.0 + 100.0 * (t.level == 0) as u8 as f64, t)) }
+        if !visible { continue }
+        if has(t) { c.draw.push(t) } else { c.want.push((big * 4.0 + URGENT * (t.level == 0) as u8 as f64, t)) }
     }
-    c.want.sort_by(|a, b| b.0.total_cmp(&a.0));
+    c.want.sort_by(|a, b| {
+        (ahead && a.1.level != 0).cmp(&(ahead && b.1.level != 0))
+            .then_with(|| b.0.total_cmp(&a.0))
+    });
     let mut seen = HashSet::new();
     c.want.retain(|w| seen.insert(w.1));
     c
@@ -119,6 +150,9 @@ pub fn in_view(land: &Land, t: TileId, eye: V3, under: f64, axes: &[V3; 3], tan:
 
 /// The frame of a building site: east, up, and towards the viewer when facing north.
 pub fn frame(dir: V3) -> [V3; 3] { let e = V3::Y.cross(dir); let e = if e.len2() < 1e-9 { V3::X } else { e.norm() }; [e, dir, e.cross(dir)] }
+
+#[cfg(test)]
+mod lift;
 
 #[cfg(test)]
 mod tests {

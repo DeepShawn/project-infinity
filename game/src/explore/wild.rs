@@ -186,6 +186,9 @@ impl Wild {
         }
         v
     }
+    pub(super) fn pending(&self) -> usize { self.asked.len() }
+    pub(super) fn patches(&self) -> usize { self.under.len() + self.wood.len() }
+
     /// Whether everything near the traveller has been planted.
     pub fn ready(&self) -> bool { self.looked.is_some() && self.want.is_empty() && self.asked.is_empty() }
 

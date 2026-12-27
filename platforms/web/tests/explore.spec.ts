@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { Game } from './game'
 
@@ -341,5 +341,51 @@ test('一身两祖：沿两个参数的来源找第一次重逢，带回真实�
   await expect.poll(async()=> (await visit()).me).toBeNull()
   await expect.poll(async()=> (await visit()).oldShape).toBe(false)
   console.log('kin',found.age,found.slots,'mass',rider.mass,'leg',rider.leg)
+  g.clean()
+})
+
+test('地平线 · 直接落地，步行转身时土壤与草木共用工作线程 @expedition @gpu',async({page,browserName},info)=>{
+  test.slow()
+  type Row={frame:number;ms:number;solid:boolean;streaming:[number,number,number,number,number];stance:number[]}
+  const g=await new Game(page,info).open('', '#w='+MEADOW)
+  await g.reaches('explore')
+  const samples:Row[]=[]
+  const read=()=>page.evaluate(()=>{
+    const {infinity:i}=window as unknown as {infinity:{frames:number;game:{peek():string}}}
+    const {solid,streaming,stance}=JSON.parse(i.game.peek())
+    return {frame:i.frames,ms:performance.now(),solid,streaming,stance} as Row
+  })
+  const ready=async()=>{
+    const r=await read()
+    samples.push(r)
+    const [tiles,drawn,,,groves]=r.streaming
+    return r.solid && tiles>0 && drawn>0 && groves>0
+  }
+  const wait=()=>expect.poll(ready,{timeout:130_000,intervals:[45,85,150]}).toBe(true)
+  await wait()
+  await g.capture('landed')
+  const from=await read()
+  const {width:w,height:h}=page.viewportSize()!
+  if(browserName==='chromium'){
+    await g.drag([w*0.22,h*0.74],[w*0.22,h*0.61],2300)
+    await wait()
+    const moved=await read()
+    const d=(a:Row,b:Row,start:number)=>Math.hypot(...a.stance.slice(start,start+3).map((q,i)=>q-b.stance[start+i]!))
+    expect(d(moved,from,0)).toBeGreaterThan(0.3)
+    await g.drag([w*0.72,h*0.61],[w*0.42,h*0.62],200)
+    await wait()
+    const turned=await read()
+    expect(d(turned,moved,3)).toBeGreaterThan(0.05)
+    await g.capture('turned')
+  }
+  const peak=Math.max(...samples.map(s=>s.streaming[2]))
+  for(const r of samples){
+    expect(r.streaming.every(x=>Number.isInteger(x) && x>=0)).toBe(true)
+    expect(r.streaming[1]).toBeLessThanOrEqual(r.streaming[0])
+    expect(r.streaming[3]).toBeLessThanOrEqual(11)
+  }
+  expect(peak).toBeLessThanOrEqual(16)
+  console.log('horizon observation',from.frame,'peak in flight',peak,from.streaming)
+  await writeFile(info.outputPath('horizon.json'),JSON.stringify({from,peak,samples},null,2)+'\n')
   g.clean()
 })
