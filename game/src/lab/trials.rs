@@ -22,6 +22,7 @@ pub const TRIALS: &[Trial] = &[
     Trial { id: "facets", group: SHAPES, name: "四维拓印", about: "同一块超立方体转向两侧，中层完全一样。用另外两刀分辨方向，再从四封印模来信逐格求解。", run: facets::trial },
     Trial { id: "maze", group: SHAPES, name: "四维迷宫", about: "三维里走不通、四维里走得通：四十座迷宫，每一座都验证两遍。", run: maze },
     Trial { id: "kepler", group: PULL, name: "开普勒轨道", about: "一颗很扁的行星绕三百圈。能量不能漏，位置要与四百年前的公式对得上。", run: kepler },
+    Trial { id: "axiom", group: PULL, name: "世界校样", about: "七档引力与七档初速，从同一条八字轨道推演 49 年样本。实测哪些能推翻猜想，再用一封回信独立复算。", run: axiom::trial },
     Trial { id: "eight", group: PULL, name: "三体「8」字", about: "三颗同样重的星追着彼此走一个 8 字。走完一圈，要回到出发的地方。", run: eight },
     Trial { id: "mercury", group: PULL, name: "水星近日点", about: "把光放慢五十倍，椭圆自己会转起来。转多快，爱因斯坦算过。", run: mercury },
     Trial { id: "closed", group: PULL, name: "会闭合的轨道", about: "引力随距离变化的方式有无数种，只有平方反比和弹簧能让轨道首尾相接。", run: closed },
@@ -555,6 +556,7 @@ pub(super) fn township() -> (Land, Gifts) {
     (l, Gifts { herds: 0.75, danger: 0.2, moons: 1, escape: 9.0, air: 1.0 })
 }
 
+mod axiom;
 mod chime;
 mod courier;
 mod relay;

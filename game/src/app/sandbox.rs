@@ -23,6 +23,7 @@ pub struct Sandbox {
     clock: Clock,
     hunt: bool,
     transient: bool,
+    experiment: bool,
     spark: Option<crate::courier::Spark>,
     guest: bool,
     pub w: World, eye: Eye, art: Painter, tan: [f64; 2], /** The part of the screen in which the universe is seen, and how far the desk is open. */ win: [f32; 4], open: f32, placed: bool, /** How much of the height is free of names. */ part: f64,
@@ -47,7 +48,7 @@ impl Sandbox {
         let far = eye.d();
         let size = std::array::from_fn(|i| m::ln(TOOLS[i].range(far, &w.unit).1));
         let first = Recipe { grains: 0, ..w.recipe }.build().laws;
-        Sandbox { clock: Clock::default(), hunt:false, transient:false, spark:None, guest: false, w, eye, first, fit: false, art: Painter::new(), tan: [0.3, 0.62], win: [0.0, 0.0, 1.0, 1.0], open: 0.0, placed: false, part: 0.86, desk: None, stage: Stage::default(), shelf: None, pages: 0.0, lost_page: false, tool: None, size, pick: None, aim: false, drag: None, plan: Plan::default(), sheet: Sheet::None, said: vec![], heard: false, kept: 0.0, sing: 0.0, tray: 0.0, glide: 0.0, lean: false, count: 0, notch: 1, buzz: 0, t: 0.0, taught: 0.0, loud: 0.0, spin: [0.0; 2] }
+        Sandbox { clock: Clock::default(), hunt:false, transient:false, experiment:false, spark:None, guest: false, w, eye, first, fit: false, art: Painter::new(), tan: [0.3, 0.62], win: [0.0, 0.0, 1.0, 1.0], open: 0.0, placed: false, part: 0.86, desk: None, stage: Stage::default(), shelf: None, pages: 0.0, lost_page: false, tool: None, size, pick: None, aim: false, drag: None, plan: Plan::default(), sheet: Sheet::None, said: vec![], heard: false, kept: 0.0, sing: 0.0, tray: 0.0, glide: 0.0, lean: false, count: 0, notch: 1, buzz: 0, t: 0.0, taught: 0.0, loud: 0.0, spin: [0.0; 2] }
     }
     /// Do not overwrite the player's world or the last received parcel.
     pub(super) fn crossing(w: &World, tier: usize) -> Option<Self> {
@@ -61,6 +62,17 @@ impl Sandbox {
         s.taught = 9.;
         s.say("临时沙盒 · 时间已停。可拨动时间杆，想留住两条历史请导出文件。");
         Some(s)
+    }
+    pub(super) fn experiment(mut w:World) -> Self {
+        w.lever = 0.;
+        let eye=Eye::new(&w.recipe, w.now());
+        let mut s=Self::of(w,eye);
+        s.transient=true;
+        s.experiment=true;
+        s.fit = true;
+        s.taught=9.;
+        s.say("校样起点 · 拨动时间杆继续。临时沙盒需要手动导出。");
+        s
     }
     pub(super) fn hunt(tier:usize) -> Self {
         let mut s=Self::start(scenes::find("moon").unwrap(),7,tier);
@@ -118,7 +130,7 @@ impl Sandbox {
     fn act(&mut self, c: Cmd) -> bool {
         match self.w.act(c) { Acted::Done => true, Acted::Forked => { self.say("过去变了。旧的未来还在，它成了另一条时间线。"); true } Acted::Full => { self.say("时间线已经太多。先在「存取」里放下一条。"); false } }
     }
-    fn swap(&mut self, mut s: Sandbox) { s.guest = self.guest; s.hunt=self.hunt; s.transient=self.transient; let art = std::mem::take(&mut self.art); let (t, shelf, pages, open) = (self.taught, self.shelf.take(), self.pages, self.open); *self = s; self.art = art; self.art.clear(); (self.taught, self.pages, self.open, self.heard) = (t, pages, open, false); self.shelf = shelf.or(self.shelf.take()) }
+    fn swap(&mut self, mut s: Sandbox) { s.guest = self.guest; s.hunt=self.hunt; s.transient=self.transient; s.experiment=self.experiment; let art = std::mem::take(&mut self.art); let (t, shelf, pages, open) = (self.taught, self.shelf.take(), self.pages, self.open); *self = s; self.art = art; self.art.clear(); (self.taught, self.pages, self.open, self.heard) = (t, pages, open, false); self.shelf = shelf.or(self.shelf.take()) }
 
     // ---- hands -----------------------------------------------------------------------------------------
     fn hands(&mut self, cx: &mut Cx) {
@@ -461,17 +473,29 @@ impl Sandbox {
         match self.sheet {
             Sheet::Book => if let Some(s) = self.shelves(&mut p, [l, top, r, y + bh - 14.0 * u], tier) { next = Some(s) },
             Sheet::Scenes => {
-                let cols = if flat { 2 } else { 1 };
-                let rows = SCENES.len().div_ceil(cols);
+                let desk = !self.transient && !self.hunt && !self.guest;
+                let count = SCENES.len()+usize::from(desk);
+                let cols = if flat || bh-72.*u < count as f32*34. { 2 } else { 1 };
+                let rows = count.div_ceil(cols);
                 let row = ((bh - 72.0 * u) / rows as f32).min(52.0 * u);
                 let wide = (r - l - (cols - 1) as f32 * 22.0 * u) / cols as f32;
+                if desk {
+                    let (i, k)=(SCENES.len(),rows);
+                    let left=l+(i/k) as f32*(wide+22.*u);
+                    let cy=top+(i%k) as f32*row+0.5*row;
+                    let hh=(row-2.*u).min(41.*u).max(32.);
+                    if p.pill(id("axiom"),left-6.*u,cy-hh*0.5,wide+12.*u,hh,"世界校样",true) {
+                        return Go::Push(Box::new(super::axiom::Desk::open(cx.host)))
+                    }
+                }
                 for (i, s) in SCENES.iter().enumerate() {
                     let (cx, cy) = (l + (i / rows) as f32 * (wide + 22.0 * u), top + (i % rows) as f32 * row + 0.5 * row);
                     let q = p.press(nth(id("scene"), i), cx - 8.0 * u, cy - 0.5 * row, wide + 16.0 * u, row);
                     if q.down || self.w.recipe.scene as usize == i { p.ui.rect(cx - 8.0 * u, cy - 0.5 * row + 1.0, wide + 16.0 * u, row - 2.0, 8.0 * u, of(BRASS, if q.down { 0.16 } else { 0.08 })) }
                     emblem(&mut p, s.id, cx + 12.0 * u, cy, (0.30 * row).min(13.0 * u));
-                    p.text(cx + 36.0 * u, cy - 1.5 * u, 14.0 * u, s.name, Align::Left, of(IVORY, 0.95));
-                    p.text(cx + 36.0 * u, cy + 13.0 * u, 10.5 * u, s.line, Align::Left, of(IVORY, 0.55));
+                    let tiny=wide<195.*u || row<34.*u;
+                    p.text(cx + 36.0 * u, cy + if tiny {4.5} else {-1.5}*u, 14.0 * u, s.name, Align::Left, of(IVORY, 0.95));
+                    if !tiny { p.text(cx + 36.0 * u, cy + 13.0 * u, 10.5 * u, s.line, Align::Left, of(IVORY, 0.55)); }
                     if q.clicked { p.play(Kind::Arrive, 0.9, 1.0); let sd = if s.id == "system" { garden(seed) } else { hash::seed(seed, p.time.to_bits()) }; next = Some(Sandbox::start(i, sd, tier)) }
                 }
             }
@@ -564,7 +588,7 @@ impl Sandbox {
             self.sheet = Sheet::None;
             self.say(match (ok, told) { (true, true) => "整段历史都装进了一条链接。谁拿着它，都能看着它重演。", (true, false) => "历史太长，链接里只有此刻。完整的历史可以存成文件。", _ => "这台设备不让我把地址交出去。" });
         }
-        if export { let b = self.w.save(&self.eye); let n = if self.transient { "infinity-orbits.infinity".to_owned() } else { format!("掌中无限-{}.infinity", SCENES[self.w.recipe.scene as usize].name) }; if cx.host.export(&n, &b) { self.say("这个宇宙和它所有的时间线都在文件里了。") } self.sheet = Sheet::None }
+        if export { let b = self.w.save(&self.eye); let n = if self.experiment { "infinity-trial.infinity".to_owned() } else if self.transient { "infinity-orbits.infinity".to_owned() } else { format!("掌中无限-{}.infinity", SCENES[self.w.recipe.scene as usize].name) }; if cx.host.export(&n, &b) { self.say("这个宇宙和它所有的时间线都在文件里了。") } self.sheet = Sheet::None }
         if import { cx.host.import() }
         if motion { cx.host.want_motion(); self.say("把手机斜过来，万物就朝那边落。没有感应器时，用「向下的引力」。") }
         if let Some(s) = next { self.swap(s) }
@@ -739,7 +763,7 @@ impl Screen for Sandbox {
             // ---- names ----
             let s = &SCENES[self.w.recipe.scene as usize];
             let ruled = self.w.mind().map(|m| (realm::title(&m.law.program.source).0.to_string(), m.show.title.clone()));
-            let name = ruled.as_ref().map_or(if self.transient { "渡星沙盒" } else { s.name }, |n| if n.0.is_empty() { "律文" } else { &n.0 });
+            let name = ruled.as_ref().map_or(if self.experiment { "校样沙盒" } else if self.transient { "渡星沙盒" } else { s.name }, |n| if n.0.is_empty() { "律文" } else { &n.0 });
             p.spaced(mid, t + 26.0 * u, 14.0 * u, 0.3, name, Align::Center, of(IVORY, 0.92));
             let mut line = t + 44.0 * u;
             if let Some(s) = ruled.as_ref().and_then(|n| n.1.as_ref()) {

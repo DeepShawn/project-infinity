@@ -4,6 +4,7 @@
 //! output and storage, and get frames back.
 
 pub mod app;
+pub mod axiom;
 pub mod bot;
 pub mod chamber;
 pub mod chime;

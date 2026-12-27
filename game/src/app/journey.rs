@@ -19,7 +19,7 @@ mod view;
 pub(super) use view::Passage;
 
 // These names are private to the engine. No untrusted file chooses a storage key.
-const FILES: [(&str, &[u8; 4]); 16] = [
+const FILES: [(&str, &[u8; 4]); 17] = [
     ("profile", b"PROF"),
     ("explore", b"EXPL"),
     ("annals", b"ANNA"),
@@ -36,6 +36,7 @@ const FILES: [(&str, &[u8; 4]); 16] = [
     (crate::tide::voyage::SLOT, b"COAS"),
     (crate::umbra::SLOT, b"PLAT"),
     (crate::facets::workshop::SLOT, b"ROCK"),
+    (crate::axiom::book::SLOT, b"TEST"),
 ];
 const PASS: &[u8; 4] = b"PASS";
 const V1: u16 = 1;
@@ -45,6 +46,7 @@ const WITH_LOOM: u16 = 4;
 const WITH_COAST: u16 = 5;
 const WITH_PLATE: u16 = 6;
 const WITH_CASTS: u16 = 7;
+const WITH_CLAIMS: u16 = 8;
 const LIMIT: usize = 24 << 20;
 const INDEX: &str = "transfer_index";
 const BASE: &str = "transfer_base";
@@ -80,6 +82,7 @@ struct Summary {
     coast: usize,
     plate: bool,
     casts: Option<usize>,
+    claims: Option<usize>,
     scripts: usize,
     courier: usize,
     world: Option<(u64, usize)>,
@@ -245,6 +248,9 @@ impl Pack {
         if s.raw(b"ROCK").is_some() {
             s.put(PASS, &WITH_CASTS);
         }
+        if s.raw(b"TEST").is_some() {
+            s.put(PASS, &WITH_CLAIMS);
+        }
         let mut pack = Self::inspect(s)?;
         pack.info.omitted = omitted;
         Some(pack)
@@ -260,7 +266,9 @@ impl Pack {
     fn inspect(mut s: Save) -> Option<Self> {
         if s.kind != Kind::Profile
             || s.get::<u16>(PASS).ok()??
-                != if s.raw(b"ROCK").is_some() {
+                != if s.raw(b"TEST").is_some() {
+                    WITH_CLAIMS
+                } else if s.raw(b"ROCK").is_some() {
                     WITH_CASTS
                 } else if s.raw(b"PLAT").is_some() {
                     WITH_PLATE
@@ -330,6 +338,9 @@ impl Pack {
                     info.cities = eras.len()
                 }
             }
+        }
+        if let Some(d) = s.raw(b"TEST") {
+            info.claims = Some(crate::axiom::book::Book::read(d)?.completed());
         }
         if let Some(d) = s.raw(b"ROCK") {
             info.casts = Some(crate::facets::workshop::Album::read(d)?.count());
@@ -449,7 +460,7 @@ fn switch(h: &mut dyn Host, player: &mut Profile, incoming: Option<Pack>) -> boo
         for key in FILES
             .iter()
             .map(|(key, _)| *key)
-            .chain(["received", "parcel", super::loom::INCOMING, super::imprint::INCOMING])
+            .chain(["received", "parcel", super::loom::INCOMING, super::imprint::INCOMING, crate::axiom::book::INCOMING])
         {
             h.write_disk(&overlay(key), None);
         }

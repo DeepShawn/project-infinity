@@ -92,16 +92,15 @@ fn only_portable_documents_and_progress_travel() {
         Profile::load(trip.base.raw(b"PROF").unwrap()),
         Some(p.clone())
     );
-    let absent = [
-        "visit",
-        "charts",
-        "loom",
-        crate::tide::voyage::SLOT,
-        crate::umbra::SLOT,
-        crate::facets::workshop::SLOT,
+    // Freeze the v1 allow-list independently of newer optional documents.
+    let v1 = [
+        PASS, b"PROF", b"EXPL", b"ANNA", b"LABS", b"BOOK", b"POST", b"DRF1", b"DRF2", b"DRF3", b"NOTE",
     ];
+    for tag in v1 {
+        assert!(trip.base.raw(tag).is_some(), "missing {tag:?}");
+    }
     for (key, tag) in &FILES[1..] {
-        if absent.contains(key) {
+        if !v1.contains(tag) {
             assert!(trip.base.raw(tag).is_none());
             continue;
         }
@@ -115,7 +114,7 @@ fn only_portable_documents_and_progress_travel() {
         assert_eq!(trip.base.raw(tag), h.load(key).as_deref());
     }
     // The protocol header travels alongside exactly these v1 documents.
-    assert_eq!(trip.base.chunks.len(), FILES.len() - absent.len() + 1);
+    assert_eq!(trip.base.chunks.len(), v1.len());
     assert_eq!(trip.info.coast, 0);
     assert_eq!(trip.base.get::<u16>(PASS), Ok(Some(V1)));
     assert!(Pack::collect(&h, &p).unwrap().info.omitted);
@@ -481,4 +480,34 @@ fn the_four_casts_travel_with_their_poses_but_letters_stay_here() {
     assert!(switch(&mut host,&mut player,None));
     assert!(host.load(SLOT).is_none());
     assert_eq!(host.load(crate::app::imprint::INCOMING),Some(vec![0,1]));
+}
+
+#[test]
+fn proof_notebooks_travel_only_when_their_witnesses_replay() {
+    use crate::axiom::{Point, TICKS, book::{Book, SLOT, INCOMING}};
+    let mut host = Quiet::default();
+    let mut player = Profile::default();
+    let mut book = Book::default();
+    let mut q = book.desk();
+    q.select(Point::new(42).unwrap());
+    q.step(TICKS);
+    assert!(book.record(&q));
+    host.save(SLOT, Some(&book.to_bytes()));
+    host.save(INCOMING, Some(&[1, 2]));
+    let pack = Pack::collect(&host, &player).unwrap();
+    assert_eq!(pack.base.get::<u16>(PASS), Ok(Some(WITH_CLAIMS)));
+    assert_eq!(pack.info.claims, Some(1));
+    let mut old = pack.base.clone();
+    old.put(PASS, &WITH_CASTS);
+    assert!(Pack::inspect(old).is_none());
+    let mut forged = pack.base.clone();
+    forged.put(b"TEST", &[1u8, 2, 3]);
+    assert!(Pack::inspect(forged).is_none());
+    host.save(SLOT, None);
+    assert!(switch(&mut host, &mut player, Some(pack)));
+    assert_eq!(Book::read(&host.load(SLOT).unwrap()), Some(book));
+    assert_eq!(host.load(INCOMING), None);
+    assert!(switch(&mut host, &mut player, None));
+    assert!(host.load(SLOT).is_none());
+    assert_eq!(host.load(INCOMING), Some(vec![1, 2]));
 }

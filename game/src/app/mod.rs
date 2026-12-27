@@ -10,6 +10,7 @@ mod beacon;
 mod observatory;
 mod kin;
 mod imprint;
+mod axiom;
 pub mod beast;
 pub mod ride;
 pub mod explore;
@@ -285,6 +286,11 @@ impl App {
             "atlas" => Box::new(atlas::Atlas::new(&self.profile)),
             "beacon" => {let Some(t)=beacon::Beacon::open(self.host.as_ref()) else {return}; Box::new(t)},
             "umbra" => Box::new(observatory::Desk::open(self.host.as_ref())),
+            "axiom" => Box::new(axiom::Desk::open(self.host.as_ref())),
+            crate::axiom::book::INCOMING => {
+                let Some(reader) = axiom::Desk::resume(self.host.as_ref()) else { return };
+                Box::new(reader)
+            }
             "imprint" => Box::new(imprint::Desk::open(self.host.as_ref())),
             imprint::INCOMING => {
                 let Some(guest) = imprint::Desk::resume(self.host.as_ref()) else { return };
