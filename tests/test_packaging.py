@@ -280,7 +280,7 @@ class EvidenceTests(unittest.TestCase):
             plans = root / "plans"
             plans.mkdir()
             catalog = {"chromium": [], "webkit": []}
-            for i, browser in enumerate(["chromium"] * 7 + ["webkit"]):
+            for i, browser in enumerate(["chromium"] * 9 + ["webkit"]):
                 with self.assertRaises(ValueError):
                     web(root, out)
                 folder = root / f"browser-{browser}-{i}"
@@ -295,7 +295,12 @@ class EvidenceTests(unittest.TestCase):
                 (folder / "report.xml").touch()
             for browser, suites in catalog.items():
                 (plans / (browser + ".json")).write_text(json.dumps({"suites": suites}))
-            self.assertIn("browser-webkit-7", "".join(web(root, out)))
+            self.assertIn("browser-webkit-9", "".join(web(root, out)))
+            wrong = root / "browser-chromium-10"
+            (root / "browser-chromium-8").rename(wrong)
+            with self.assertRaisesRegex(ValueError, "分片不匹配"):
+                web(root, out)
+            wrong.rename(root / "browser-chromium-8")
             for q in ("phone", "unlisted"):
                 suite["specs"][0]["tests"][1]["projectName"] = q
                 (folder / "report.json").write_text(json.dumps(data))

@@ -100,10 +100,12 @@ jobs:
         include:
           # Split software GPU rendering independently of WebGL. The evidence
           # collector compares every test ID with the unfiltered catalog.
-          - { browser: chromium, suite: WebGL, part: 1/4, filter: '--project=phone-webgl --project=small-phone --project=sideways --project=tablet --project=desktop --grep-invert @expedition' }
-          - { browser: chromium, suite: WebGL, part: 2/4, filter: '--project=phone-webgl --project=small-phone --project=sideways --project=tablet --project=desktop --grep-invert @expedition' }
-          - { browser: chromium, suite: WebGL, part: 3/4, filter: '--project=phone-webgl --project=small-phone --project=sideways --project=tablet --project=desktop --grep-invert @expedition' }
-          - { browser: chromium, suite: WebGL, part: 4/4, filter: '--project=phone-webgl --project=small-phone --project=sideways --project=tablet --project=desktop --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL, part: 1/6, filter: '--project=phone-webgl --project=small-phone --project=sideways --project=tablet --project=desktop --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL, part: 2/6, filter: '--project=phone-webgl --project=small-phone --project=sideways --project=tablet --project=desktop --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL, part: 3/6, filter: '--project=phone-webgl --project=small-phone --project=sideways --project=tablet --project=desktop --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL, part: 4/6, filter: '--project=phone-webgl --project=small-phone --project=sideways --project=tablet --project=desktop --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL, part: 5/6, filter: '--project=phone-webgl --project=small-phone --project=sideways --project=tablet --project=desktop --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL, part: 6/6, filter: '--project=phone-webgl --project=small-phone --project=sideways --project=tablet --project=desktop --grep-invert @expedition' }
           - { browser: chromium, suite: WebGPU, part: 1/2, filter: '--project=phone-webgpu' }
           - { browser: chromium, suite: WebGPU, part: 2/2, filter: '--project=phone-webgpu' }
           # Group the sustained WebGL flights separately. The animal test also
@@ -185,7 +187,7 @@ jobs:
         env:
           INFINITY_DESKTOP: ${{ github.workspace }}/target/debug/infinity
         working-directory: platforms/web
-        run: npx playwright test --project=phone-webgl --workers=1 --retries=0 --grep @travel tests/journey.spec.ts tests/relay.spec.ts tests/ferry-trip.spec.ts tests/loom-trip.spec.ts
+        run: npx playwright test --project=phone-webgl --workers=1 --retries=0 --grep @travel tests/journey.spec.ts tests/relay.spec.ts tests/ferry-trip.spec.ts tests/loom-trip.spec.ts tests/imprint.spec.ts
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: web-travel, path: platforms/web/test-results, if-no-files-found: error }

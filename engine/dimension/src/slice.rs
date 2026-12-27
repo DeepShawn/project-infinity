@@ -31,11 +31,18 @@ const MAX: usize = 40;
 struct Poly { n: usize, v: [V3; MAX] }
 impl Poly {
     /// Keeps the part with `m·p ≤ e`.
-    fn clip(&mut self, m: V3, e: f64) {
+    fn clip(&mut self, m: V3, e: f64, tolerance: f64) {
+        // A whole edge may lie on two cell boundaries. Opposite rounding
+        // errors at its endpoints are not a crossing. In that case
+        // interpolating creates a spurious corner halfway along the edge.
+        let distance = |p: V3| {
+            let d = m.dot(p) - e;
+            if d.abs() <= tolerance { 0.0 } else { d }
+        };
         let mut o = Poly { n: 0, v: [V3::ZERO; MAX] };
         for i in 0..self.n {
             let (a, b) = (self.v[i], self.v[(i + 1) % self.n]);
-            let (da, db) = (m.dot(a) - e, m.dot(b) - e);
+            let (da, db) = (distance(a), distance(b));
             if da <= 0.0 && o.n < MAX { o.v[o.n] = a; o.n += 1 }
             if ((da < 0.0 && db > 0.0) || (da > 0.0 && db < 0.0)) && o.n < MAX { o.v[o.n] = a.lerp(b, da / (da - db)); o.n += 1 }
         }
@@ -88,7 +95,7 @@ impl Section {
             p.v[3] = p0 + (u - v) * r;
             for (j, (q, f)) in m[..k].iter().enumerate() {
                 if j == i || *q == V3::ZERO { continue }
-                p.clip(*q, *f);
+                p.clip(*q, *f, bound * (96. * f64::EPSILON));
                 if p.n < 3 { break }
             }
             self.push(i as u16, n, &p.v[..p.n], bound);

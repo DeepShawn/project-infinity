@@ -84,8 +84,11 @@ def web(folder, out):
         require((folder / "web" / name).is_file(), "缺少 " + name)
     require(any((folder / "web/assets").glob("*.wasm")), "缺少主程序")
     reports = sorted(folder.glob("browser-*/report.json"))
-    require(sum(p.parent.name.startswith("browser-chromium-") for p in reports) == 7, "缺少 Chromium 分片")
-    require(sum(p.parent.name.startswith("browser-webkit-") for p in reports) == 1, "缺少 WebKit 报告")
+    # 6 WebGL + 2 WebGPU + 1 expedition, then the WebKit run. Keep
+    # this independent of the matrix so a dropped job cannot pass unnoticed.
+    tasks = {p.parent.name for p in reports}
+    required = {f"browser-chromium-{i}" for i in range(9)} | {"browser-webkit-9"}
+    require(tasks == required, f"浏览器分片不匹配 {sorted(tasks ^ required)}")
     entries = {"chromium": Counter(), "webkit": Counter()}
     rows = ["| 浏览器任务 | 首次通过 | 重试后通过 | 跳过 | 失败 |", "|---|---:|---:|---:|---:|"]
     for p in reports:
@@ -257,6 +260,49 @@ def ferry_trip(folder, out):
             "详见[航行记录](ferry-trip.json)。"]
 
 
+def imprint_trip(folder, out):
+    reports = list((folder / "travel").rglob("imprint-trip.json"))
+    require(len(reports) == 1, "缺少四维拓印的来回记录")
+    root = reports[0].parent
+    data = json.loads(reports[0].read_text())
+    record = data["record"]
+    web = data["web"]
+    poses = [[0, 0, 0], [15, 0, 0], [30, 0, 0], [30, -15, 0], [30, -15, 15]]
+    require(web["degrees"] == poses[-1] and web["mode"] == "design"
+            and web["stone"] == "正十六胞体", "出题步骤不符")
+    require(len(record["history"]) == len(data["replay"]) == len(poses), "缺少逐次试印")
+    for pose, native_step, browser_step in zip(poses, record["history"], data["replay"]):
+        for step in [native_step, browser_step]:
+            require(step["mode"] == "guest" and step["degrees"] == pose and step["count"] == 0
+                    and step["stone"] == web["stone"] and step["view"] == "Desk"
+                    and step["exact"] == (pose == poses[-1]), "解题过程不符")
+            require(len(step["gaps"]) == 3 and all(math.isfinite(x) and x >= 0 for x in step["gaps"])
+                    and len(step["faces"]) == 3 and min(step["faces"]) >= 4, "三层截面记录不全")
+        require(native_step["faces"] == browser_step["faces"]
+                and all(abs(a-b) < 1e-9 for a, b in zip(native_step["gaps"], browser_step["gaps"])),
+                "两端测得不同的截面")
+    require(record["won"]["view"] == "Success" and record["export"]["view"] == "Export"
+            and record["won"]["exact"] and record["export"]["exact"]
+            and record["won"]["faces"] == web["faces"] == data["solved"]["faces"]
+            and data["solved"] == data["replay"][-1], "没有收印或转寄")
+    card = root / "impressions.infinity"
+    posted = card.read_bytes()
+    require(len(posted) == 97 and b"CAST" in posted and b"TURN" not in posted
+            and posted == (root / "native" / card.name).read_bytes()
+            and hashlib.sha256(posted).hexdigest() == data["sha256"], "转寄后原题改变")
+    names = [f"turn-{i}" for i in range(4)] + ["check", "forward", "save"]
+    require([s["name"] for s in record["steps"]] == names, "原生窗口逐次操作不全")
+    for s in record["steps"]:
+        shot = root / "native" / (s["name"] + ".png")
+        require(hashlib.sha256(shot.read_bytes()).hexdigest() == s["sha256"], "拓印截图不符 " + s["name"])
+    shutil.copyfile(reports[0], out / "imprint-trip.json")
+    shutil.copyfile(card, out / card.name)
+    return ["", "## 四维拓印", "",
+            "浏览器留下[三层印模](impressions.infinity)，原生窗口逐轴转动。"
+            "解开后转寄的 97 字节与原题一致。回到手机视口，重做四步，"
+            "各层面数相同，越界差值小于十亿分之一。详见[逐步读数](imprint-trip.json)。"]
+
+
 def loom_trip(folder, out):
     import base64
     reports = list((folder / "travel").rglob("loom-trip.json"))
@@ -401,6 +447,7 @@ def collect(kind, folder, out):
         summary += relay_trip(folder, out)
         summary += ferry_trip(folder, out)
         summary += loom_trip(folder, out)
+        summary += imprint_trip(folder, out)
     (out / "TEST-REPORT.md").write_text("\n".join(summary) + "\n")
     for src in ["CHANGELOG.md", "docs/review/devices.md", "assets/fonts/OFL.txt"]:
         shutil.copyfile(ROOT / src, out / Path(src).name)

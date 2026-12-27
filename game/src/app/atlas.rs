@@ -27,6 +27,7 @@ impl Screen for Atlas {
         let mut open_loom = false;
         let mut open_coast = false;
         let mut open_sky = false;
+        let mut open_cast = false;
         {
             let mut p = cx.pen();
             let (w, h, u) = (p.w, p.h, p.u);
@@ -98,13 +99,18 @@ impl Screen for Atlas {
             }
             let by = if tall || short { h - sb - 34.0 * u } else { h - sb - 26.0 * u };
             let (origin, span) = if tall || short { (sl, aw) } else { (x0, cw) };
-            let (b0, b1) = (origin + 0.13 * span, origin + 0.81 * span);
-            let narrow = span < 355.*u;
-            if p.word(id("umbra"), origin + 0.435*span, by, 16.*u, 0.12, "三城同刻", of(BRASS, 1.)) { open_sky = true; }
-            if p.word(id("enter"), b0, by, 18.0 * u, 0.3, "进入", of(IVORY, 1.0)) || p.touch.struck(Key::Enter) { go = Go::Push(Box::new(Play::stage(self.want))) }
+            let (b0, b1) = (origin + 0.105 * span, origin + 0.855 * span);
+            let narrow = span < 564.*u;
+            let sub = (span * 0.042).min(16.*u);
+            if p.word(id("umbra"), origin + 0.328*span, by, sub, 0.10, "三城同刻", of(BRASS, 1.)) { open_sky = true; }
+            if p.word(id("imprint"), origin + 0.582*span, by, sub, 0.10, "四维拓印", of(BRASS, 1.)) { open_cast = true; }
+            if p.word(id("enter"), b0, by, (span*0.052).min(18.*u), 0.24, "进入", of(IVORY, 1.0)) || p.touch.struck(Key::Enter) { go = Go::Push(Box::new(Play::stage(self.want))) }
             let label = if mazes > 0 && !narrow { format!("无尽迷宫 · {mazes}") } else { "无尽迷宫".into() };
-            if p.word(id("maze"), b1, by, 16.0 * u, 0.2, &label, of(IVORY, 0.85)) { let seed = (p.time * 1000.0) as u64 ^ 0x4d; go = Go::Push(Box::new(Play::maze(seed, 0))) }
+            if p.word(id("maze"), b1, by, sub, 0.1, &label, of(IVORY, 0.85)) { let seed = (p.time * 1000.0) as u64 ^ 0x4d; go = Go::Push(Box::new(Play::maze(seed, 0))) }
             if p.orb(id("back"), sl + 30.0 * u, st + 30.0 * u, 18.0 * u, Icon::Back, 0.0).clicked || p.touch.struck(Key::Escape) || p.touch.back { go = Go::Pop(Reply::Left) }
+        }
+        if open_cast && matches!(&go, Go::Stay) {
+            go=Go::Push(Box::new(super::imprint::Desk::open(cx.host)))
         }
         if open_loom && matches!(&go, Go::Stay) {
             go = Go::Push(Box::new(super::loom::Desk::author(cx.host)));

@@ -10,6 +10,10 @@
 
 ## 开始玩
 
+**四维拓印**　从房间入口打开「四维拓印」。拖晶体换视角，拨 XW 改变它在第四维里的朝向。第一题中间一刀看似已经吻合，试着看另外两刀。你还可以刻下三道截面寄给别人，题卡只需 97 字节。[出题与解题](docs/architecture/facets.md)
+
+[接收三道截面，重建一枚正十六胞体](https://deepshawn.github.io/project-infinity/#w=4oieQwH-5UL5VlYBQ0FTVFABAdWbgKGlfrCKj5GQkLCMf4Vya4OBoWppioR7uLjHx8XFrq6ioqGhra2yspWVkZGUlIuLkZGX2YV2dYh_sY-FjoaAsHNvUm15f12iilt0fg) · [截面的数学](docs/research/facets.md)
+
 **指星入海**　拖动首页中央的星图，双指捏合或旋转，把带光圈的星点转到眼前。轻触星点，等落点出现，再按「出发」。航行中轻触画面就能接管镜头。短途旅行保留原来的探索进度，喜欢这个世界可以在「地点」里收藏。详见[星图与航线](docs/architecture/prism.md)。
 
 **[去玄舟丙寻找一身两祖](https://deepshawn.github.io/project-infinity/#w=4oieVwHcHPEtiQExAUFERFKCAQYAAAGAgAgBBlkBagEBAgAB94Iz8TUR6T-TdRxwokuWPwlk7y3b4OM_AAYBAdAICQAXAQnwP5N44XqnEUUJKAhYMS4UEOLjvwgQECscZ3m7Euk_AAAAQOF6lD8)**。可以在任意有动物的地方玩。等草木和兽群出现，点一只动物，选「追溯家谱」。从右边的今天往左拖，先看到两条线分开，再找第一次回到同一个编号的那一世。按「标记重逢」，再按「走进祖形」。[家谱的计算方法](docs/architecture/kin.md)。

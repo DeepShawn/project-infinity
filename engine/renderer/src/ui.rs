@@ -16,6 +16,7 @@ const SCREEN: f32 = 3.0;
 const GLOW: f32 = 4.0;
 const DOTS: f32 = 5.0;
 const ECLIPSE: f32 = 6.0;
+const FACET: f32 = 7.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Align { Left, Center, Right }
@@ -42,6 +43,14 @@ impl Ui {
     pub fn stroke(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, width: f32, c: Rgba) { let k = self.k(); self.put(x + w * 0.5, y + h * 0.5, [w * 0.5, 0.0], [0.0, h * 0.5], [r * k, width * k, 0.0, BOX], [0.0; 4], c, c) }
     /// A box with blurred edges.
     pub fn shade(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, soft: f32, c: Rgba) { let k = self.k(); self.put(x + w * 0.5, y + h * 0.5, [w * 0.5, 0.0], [0.0, h * 0.5], [r * k, 0.0, soft * k, BOX], [0.0; 4], c, c) }
+    /// An actual projected triangle sharing the instanced UI batch. The
+    /// second triangle of the strip collapses onto the first one's edge.
+    pub fn facet(&mut self, a: [f32;2], b: [f32;2], c: [f32;2], base: Rgba, tip: Rgba) {
+        let ax = [(b[0]-a[0])*0.5,(b[1]-a[1])*0.5];
+        let ay = [(c[0]-a[0])*0.5,(c[1]-a[1])*0.5];
+        if (ax[0]*ay[1] - ax[1]*ay[0]).abs() < 0.00001 { return }
+        self.put((b[0]+c[0])*0.5, (b[1]+c[1])*0.5, ax, ay, [0.,0.,0.,FACET], [0.;4], base, tip);
+    }
     pub fn disc(&mut self, x: f32, y: f32, r: f32, c: Rgba) { self.rect(x - r, y - r, 2.0 * r, 2.0 * r, r, c) }
     /// Circular eyepiece centred on the star. One angular solar radius
     /// spans 64% of the field radius. North is supplied by the observer.

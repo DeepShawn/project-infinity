@@ -16,7 +16,10 @@ struct V {
     let half = vec2(length(a.ax), length(a.ay));
     // Leave room for antialiasing and blur around everything except glyphs.
     let grow = select(1.0 + a.p.z * 1.5, 0.0, a.p.w > 0.5 && a.p.w < 1.5);
-    let k = c * (1.0 + grow / max(half, vec2(0.01)));
+    // The first three corners of the strip are the three vertices of a
+    // facet. Collapsing corner 3 onto 2 removes the second triangle.
+    let triangle = select(c, vec2(-1.0, 1.0), i == 3u);
+    let k = select(c * (1.0 + grow / max(half, vec2(0.01))), triangle, a.p.w > 6.5);
     let p = a.pos + a.ax * k.x + a.ay * k.y;
     o.at = p;
     o.pos = vec4(p.x / u.size.x * 2.0 - 1.0, 1.0 - p.y / u.size.y * 2.0, 0.0, 1.0);
@@ -76,6 +79,8 @@ fn dots(uv: vec2<f32>, wide: f32) -> vec3<f32> {
     } else if (kind < 3.5) {
         a = sat(0.5 - round_box(i.q, i.half, i.p.x));
         c = shot * i.color.rgb;
+    } else if (kind > 6.5) {
+        a = 1.0;
     } else if (kind > 5.5) {
         // Two angular discs, in the tangent plane of the observer. The
         // moon's limb moves with parallax, even with the clock paused.

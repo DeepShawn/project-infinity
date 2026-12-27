@@ -28,6 +28,8 @@ fn open(save: &Save, tier: usize, file: bool) -> Option<Box<dyn Screen>> {
             }
             Some(Box::new(Explore::visit(&a, save.get(b"FOLK").ok()?, save.get(b"FORK").ok()?)))
         }
+        Kind2::Chamber if save.raw(crate::facets::card::KEY).is_some() =>
+            Some(Box::new(super::imprint::Desk::guest(save)?)),
         Kind2::Chamber if save.raw(crate::levels::loom::KEY).is_some() =>
             Some(Box::new(super::loom::Desk::guest(crate::levels::loom::Card::read(save)?))),
         Kind2::Chamber if save.raw(b"PLAN").is_some() => Some(Box::new(Studio::guest(Plan::read(save)?))),
@@ -57,10 +59,17 @@ fn puzzle(bytes: &[u8]) -> Option<crate::levels::loom::Card> {
     if bytes.len() > 64 || !bytes.starts_with("∞C".as_bytes()) { return None }
     crate::levels::loom::Card::read(&Save::bounded(bytes, &[], 64).ok()?)
 }
+fn cast(bytes:&[u8])->Option<Save>{
+    if bytes.len()>128 || !bytes.starts_with("∞C".as_bytes()){return None;}
+    let s=Save::bounded(bytes,&[],128).ok()?;
+    s.raw(crate::facets::card::KEY)?;
+    Some(s)
+}
 pub(super) fn is_preview(bytes: &[u8]) -> bool {
-    bytes.starts_with("∞P".as_bytes()) || bytes.starts_with("∞R".as_bytes()) || flight_card(bytes).is_some() || puzzle(bytes).is_some()
+    bytes.starts_with("∞P".as_bytes()) || bytes.starts_with("∞R".as_bytes()) || flight_card(bytes).is_some() || puzzle(bytes).is_some() || cast(bytes).is_some()
 }
 pub(super) fn preview(bytes: &[u8]) -> Option<Box<dyn Screen>> {
+    if let Some(c) = cast(bytes) {return Some(Box::new(super::imprint::Desk::guest(&c)?))}
     if let Some(c) = puzzle(bytes) { return Some(Box::new(super::loom::Desk::guest(c))) }
     if let Some(c)=flight_card(bytes) { return Some(Box::new(super::harbor::Harbor::letter(c)?)) }
     if bytes.starts_with("∞P".as_bytes()) {
@@ -177,6 +186,22 @@ mod tests {
         let mut bad = p.save(true);
         bad.put(b"PLAN", &[0u8; 4]);
         assert!(file(&bad.encode(), 0).is_none(), "a second LEVL section must never override an invalid plan");
+    }
+    #[test]
+    fn files_codes_and_previews_only_supply_a_cast() {
+        let card=crate::facets::workshop::Album::default().design().card().unwrap();
+        let s=card.save();
+        let bytes=s.encode();
+        let a=file(&bytes,0).unwrap();
+        let b=letter(&s.to_code(),0).unwrap();
+        assert_eq!(a.name(),"imprint");
+        assert_eq!(a.checkpoint(),Some(crate::app::imprint::INCOMING));
+        assert_eq!(a.peek(),b.peek());
+        assert_eq!(a.peek(),preview(&bytes).unwrap().peek());
+        let mut extra=s;
+        extra.put(b"TURN",&[1u8,2,3]);
+        assert!(file(&extra.encode(),0).is_none());
+        assert!(letter(&extra.to_code(),0).is_none());
     }
     #[test]
     fn files_and_codes_have_a_dedicated_guest_slot() {

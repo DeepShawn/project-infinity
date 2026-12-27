@@ -19,7 +19,7 @@ mod view;
 pub(super) use view::Passage;
 
 // These names are private to the engine. No untrusted file chooses a storage key.
-const FILES: [(&str, &[u8; 4]); 15] = [
+const FILES: [(&str, &[u8; 4]); 16] = [
     ("profile", b"PROF"),
     ("explore", b"EXPL"),
     ("annals", b"ANNA"),
@@ -35,6 +35,7 @@ const FILES: [(&str, &[u8; 4]); 15] = [
     (levels::loom::paper::SLOT, b"WEAV"),
     (crate::tide::voyage::SLOT, b"COAS"),
     (crate::umbra::SLOT, b"PLAT"),
+    (crate::facets::workshop::SLOT, b"ROCK"),
 ];
 const PASS: &[u8; 4] = b"PASS";
 const V1: u16 = 1;
@@ -43,6 +44,7 @@ const WITH_CHARTS: u16 = 3;
 const WITH_LOOM: u16 = 4;
 const WITH_COAST: u16 = 5;
 const WITH_PLATE: u16 = 6;
+const WITH_CASTS: u16 = 7;
 const LIMIT: usize = 24 << 20;
 const INDEX: &str = "transfer_index";
 const BASE: &str = "transfer_base";
@@ -77,6 +79,7 @@ struct Summary {
     charts: usize,
     coast: usize,
     plate: bool,
+    casts: Option<usize>,
     scripts: usize,
     courier: usize,
     world: Option<(u64, usize)>,
@@ -239,6 +242,9 @@ impl Pack {
         if s.raw(b"PLAT").is_some() {
             s.put(PASS, &WITH_PLATE);
         }
+        if s.raw(b"ROCK").is_some() {
+            s.put(PASS, &WITH_CASTS);
+        }
         let mut pack = Self::inspect(s)?;
         pack.info.omitted = omitted;
         Some(pack)
@@ -254,7 +260,9 @@ impl Pack {
     fn inspect(mut s: Save) -> Option<Self> {
         if s.kind != Kind::Profile
             || s.get::<u16>(PASS).ok()??
-                != if s.raw(b"PLAT").is_some() {
+                != if s.raw(b"ROCK").is_some() {
+                    WITH_CASTS
+                } else if s.raw(b"PLAT").is_some() {
                     WITH_PLATE
                 } else if s.raw(b"COAS").is_some() {
                     WITH_COAST
@@ -322,6 +330,9 @@ impl Pack {
                     info.cities = eras.len()
                 }
             }
+        }
+        if let Some(d) = s.raw(b"ROCK") {
+            info.casts = Some(crate::facets::workshop::Album::read(d)?.count());
         }
         if let Some(d) = s.raw(b"PLAT") {
             // Transports an observation request. A stamp requires rerunning
@@ -438,7 +449,7 @@ fn switch(h: &mut dyn Host, player: &mut Profile, incoming: Option<Pack>) -> boo
         for key in FILES
             .iter()
             .map(|(key, _)| *key)
-            .chain(["received", "parcel", super::loom::INCOMING])
+            .chain(["received", "parcel", super::loom::INCOMING, super::imprint::INCOMING])
         {
             h.write_disk(&overlay(key), None);
         }

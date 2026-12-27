@@ -98,6 +98,7 @@ fn only_portable_documents_and_progress_travel() {
         "loom",
         crate::tide::voyage::SLOT,
         crate::umbra::SLOT,
+        crate::facets::workshop::SLOT,
     ];
     for (key, tag) in &FILES[1..] {
         if absent.contains(key) {
@@ -451,4 +452,33 @@ fn an_eclipse_plate_can_request_a_replay_but_cannot_claim_a_stamp() {
     assert!(Pack::collect(&h, &player).is_none());
     assert!(switch(&mut h, &mut player, None));
     assert_eq!(Plate::read(&h.load(SLOT).unwrap()), Some(own));
+}
+
+#[test]
+fn the_four_casts_travel_with_their_poses_but_letters_stay_here() {
+    use crate::facets::workshop::{Album, SLOT};
+    let mut host = Quiet::default();
+    let mut player = Profile::default();
+    let mut album = Album::default();
+    let mut start = album.resume();
+    assert!(start.change(0, 2));
+    assert!(album.stamp(&start));
+    host.save(SLOT, Some(&album.to_bytes()));
+    host.save(crate::app::imprint::INCOMING, Some(&[0,1]));
+    let pack = Pack::collect(&host, &player).unwrap();
+    assert_eq!(pack.base.get::<u16>(PASS), Ok(Some(WITH_CASTS)));
+    assert_eq!(pack.info.casts, Some(1));
+    let mut old=pack.base.clone();
+    old.put(PASS, &WITH_PLATE);
+    assert!(Pack::inspect(old).is_none());
+    let mut forged=pack.base.clone();
+    forged.put(b"ROCK",&[1u8,2,3]);
+    assert!(Pack::inspect(forged).is_none());
+    host.save(SLOT,None);
+    assert!(switch(&mut host,&mut player,Some(pack)));
+    assert_eq!(Album::read(&host.load(SLOT).unwrap()),Some(album));
+    assert_eq!(host.load(crate::app::imprint::INCOMING),None);
+    assert!(switch(&mut host,&mut player,None));
+    assert!(host.load(SLOT).is_none());
+    assert_eq!(host.load(crate::app::imprint::INCOMING),Some(vec![0,1]));
 }

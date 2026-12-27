@@ -9,6 +9,7 @@ pub(super) struct Survey {
     travel: bool,
     ferry: bool,
     loom: bool,
+    imprint: bool,
     coast: bool,
     umbra: bool,
 }
@@ -30,6 +31,7 @@ impl Survey {
                 coast: plan.stop.is_some() && std::env::var_os("INFINITY_COAST_TEST").is_some(),
                 umbra: plan.stop.is_some() && std::env::var_os("INFINITY_UMBRA_TEST").is_some(),
                 loom: plan.stop.is_some() && std::env::var_os("INFINITY_LOOM_TEST").is_some(),
+                imprint: plan.stop.is_some() && std::env::var_os("INFINITY_IMPRINT_TEST").is_some(),
                 ferry: plan.stop.is_some() && std::env::var_os("INFINITY_FERRY_TEST").is_some(),
                 ..Self::default()
             })
@@ -52,6 +54,9 @@ impl Survey {
             "beacon" if self.coast => "beacon-sail",
             "loom" if self.loom && app.spot("loom-file").is_some() => "loom-file",
             "loom" if self.loom => "loom-play",
+            "imprint" if self.imprint && app.spot("cast-file").is_some() => "cast-file",
+            "imprint" if self.imprint && app.spot("cast-forward").is_some() => "cast-forward",
+            "imprint" if self.imprint => "cast-check",
             "chamber" if self.loom && app.spot("next").is_some() => "next",
             "chamber" if self.loom && app.spot("ruler-stamp").is_some() => "ruler-stamp",
             "chamber" if self.loom => "ruler",
@@ -88,6 +93,7 @@ impl Survey {
             "beacon" if self.coast => Some(app.peek()),
             "umbra" if self.umbra => Some(app.peek()),
             "loom" if self.loom => Some(app.peek()),
+            "imprint" if self.imprint => Some(app.peek()),
             "chamber" if self.loom && control=="ruler-stamp" => app.handoff_measure(),
             "harbor" | "postlight" if self.ferry => Some(app.peek()),
             _ => None,
@@ -129,6 +135,16 @@ impl Survey {
                         if let Some(pt)=app.spot(extra).and_then(|r|center(r,size,scale)) {
                             log::info!("PROBE hit {view} {extra} {} {} {} {}",pt[0],pt[1],size.0,size.1);
                         }
+                    }
+                }
+            }
+            if self.imprint && view == "imprint" {
+                if let Some(value) = next.flight.as_ref() {
+                    log::info!("PROBE crystal {} {} {value}", size.0, size.1);
+                }
+                for extra in ["cast-up:0", "cast-down:1", "cast-up:2"] {
+                    if let Some(pt) = app.spot(extra).and_then(|r| center(r, size, scale)) {
+                        log::info!("PROBE hit {view} {extra} {} {} {} {}", pt[0], pt[1], size.0, size.1);
                     }
                 }
             }
