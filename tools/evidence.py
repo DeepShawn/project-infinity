@@ -23,6 +23,7 @@ if __package__:
     from .ray_check import complete as confirm_ray
     from .acoustic_check import complete as confirm_ears
     from .undertow_check import complete as confirm_tape
+    from .document_check import complete as confirm_inbox, validate_bridges
 else:
     from trials import device, golden
     from ios_check import confirm_ios, screen as capture_size
@@ -32,6 +33,7 @@ else:
     from ray_check import complete as confirm_ray
     from acoustic_check import complete as confirm_ears
     from undertow_check import complete as confirm_tape
+    from document_check import complete as confirm_inbox, validate_bridges
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -266,6 +268,35 @@ def round_trip(folder, out):
             "折声阵带回两只斜向听筒和出口方向，两处镜像的第一声分别在 28 与 22.25 毫秒抵达。"
             "逆潮在第二声重新计算 35 座塔的混合相关，离开和返回网页的读数逐项一致。"
             f"同一视口还复核第三关初速 (21, 35) 与四邻判定，世界摘要均为 `{snapshot['hash']}`。详见 [状态记录](round-trip.json)。"]
+
+
+def reexport(folder, out):
+    # journey_check has re-encoded the first file, setting only the advancing
+    # play clock. Bind its comparison to the two downloaded containers.
+    reports = list((folder / "travel").rglob("reexport.json"))
+    require(len(reports) == 1, "缺少行囊重打包记录")
+    path = reports[0]
+    root = path.parent
+    require((root / "round-trip.json").is_file(), "重打包不属于本次往返")
+    proof = json.loads(path.read_bytes())
+    version, count = proof.get("pass"), proof.get("chunks")
+    require(type(version) is int and 15 <= version <= 65535 and type(count) is int and 9 <= count <= 256,
+            "重打包版本或块数不符")
+    pair = proof.get("played")
+    require(isinstance(pair, list) and len(pair) == 2
+            and all(type(t) in (float, int) and math.isfinite(t) for t in pair)
+            and 0 <= pair[0] <= pair[1] <= 3.2e10, "重打包游玩时长异常")
+    for key, f in (("before", root / "native/infinity-journey.infinity"), ("after", root / "reexport.infinity")):
+        require(f.is_file() and 9 < f.stat().st_size <= 24 << 20, "缺少重打包文件")
+        with f.open("rb") as stream:
+            require(stream.read(5) == "∞P".encode() + b"\x01", "重打包容器头错误")
+            stream.seek(0)
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        require(proof.get(key) == {"sha256": digest, "bytes": f.stat().st_size}, f"重打包文件摘要不匹配 {key}")
+    shutil.copyfile(path, out / "reexport.json")
+    return ["", f"将 Linux 窗口导出的第 {version} 版行囊带回网页并直接导出。"
+            f"只同步游玩时长后重新编码全部 {count} 个块，整份文件逐字节一致。"
+            "两份文件的摘要与时长记录见 [reexport.json](reexport.json)。"]
 
 
 def relay_trip(folder, out):
@@ -605,6 +636,11 @@ def native(folder, out):
         if target == "linux-x64":
             confirm_tide(proof / "tide")
             shutil.copyfile(proof / "tide/voyage.json", out / "native-tide.json")
+            bridges = proof / "document-bridges.txt"
+            heap_limit = validate_bridges(bridges.read_text())
+            shutil.copyfile(bridges, out / "document-bridges.txt")
+            confirm_inbox(proof / "documents")
+            shutil.copyfile(proof / "documents/documents.json", out / "native-documents.json")
             confirm_tape(proof / "undertow")
             shutil.copyfile(proof / "undertow/undertow.json", out / "native-undertow.json")
             confirm_ears(proof / "ears")
@@ -635,6 +671,9 @@ def native(folder, out):
     require(len(set(unsigned)) == 1, "Android 签名状态不一致")
     rows += ["", "- Android 模拟器和 Linux 虚拟显示器均用系统输入完成取火、收集与转屏。Android 另验前后台恢复。",
              "- Linux X11 窗口通过按住和移动鼠标测量临界角两侧的轨迹。松开后时间、选择、视距及世界摘要不变。",
+             "- Linux X11 使用可控的外部选取器延迟第一封来信，关闭重开后接收第二封。校样的两项复算结果均为 21。",
+             f"- Linux 桌面 JVM 用 {heap_limit:,} 字节堆验证 JNI 读取及取消，128 MiB 输入只取前 67,108,865 字节。"
+             "另由 C 调用 iOS 所用的 Rust 入口。未测试系统文件提供方、授权、弹窗或真实手机内存。",
              "- Android 8.0 最低版本的独立窗口测试还检查了系统版本、触控取火、后台切换和同进程返回。转屏和离屏自检在 API 34 测量。",
              "- 已核对 8 个 APK 与 1 个 AAB 内的引擎库及 ELF 目标架构。涵盖 ARM64、ARMv7 和 x86_64。",
              "- Android Release " + ("待签名" if unsigned[0] else "已验签")]
@@ -661,6 +700,7 @@ def collect(kind, folder, out):
         summary += endurance(folder, out, v, sha)
         summary += listening(folder, out, v, sha)
         summary += round_trip(folder, out)
+        summary += reexport(folder, out)
         summary += relay_trip(folder, out)
         summary += ferry_trip(folder, out)
         summary += loom_trip(folder, out)

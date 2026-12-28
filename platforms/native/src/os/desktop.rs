@@ -1,6 +1,6 @@
 //! Windows, macOS and Linux.
 
-use crate::host::{Mail, post};
+use crate::{host::{Mail, post, selected}, intake::Ticket};
 use inf_game::app::Event;
 use std::{cell::RefCell, path::{Path, PathBuf}};
 
@@ -56,22 +56,31 @@ pub fn photo(name: &str, data: Vec<u8>) {
     let dir = var("XDG_PICTURES_DIR").unwrap_or_else(|| home().join("Pictures"));
     keep(&dir.join("掌中无限"), name, &data);
 }
-/// Gives the content of a file to the game.
-pub fn read(p: &Path) {
-    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let read = || -> std::io::Result<Vec<u8>> {
-        use std::io::Read;
-        let source = std::fs::File::open(p)?;
-        if !source.metadata()?.is_file() { return Err(std::io::Error::other("请选择存档文件")) }
-        let mut data = Vec::new();
-        source.take((64 << 20) + 1).read_to_end(&mut data)?;
-        if data.len() > 64 << 20 { return Err(std::io::Error::other("存档过大")) }
-        Ok(data)
-    };
-    match read() {
-        Ok(data) => post(Mail::Game(Event::File { name, data })),
-        Err(e) => { log::warn!("无法读取 {}：{e}", p.display()); post(Mail::Game(Event::File { name, data: Vec::new() })) }
+/// A command-line file is delivered before the first window exists.
+pub fn read(p: &Path) { load(p, None) }
+
+/// A drop is a new choice even if the dropped file turns out to be
+/// unreadable. Supersede an outstanding dialog before starting IO.
+pub fn dropped(p: PathBuf) {
+    let ticket = Ticket::pick();
+    if std::thread::Builder::new()
+        .name("dropped-document".into())
+        .spawn(move || chosen(&p, ticket))
+        .is_err()
+    {
+        selected(ticket, String::new(), Vec::new());
     }
+}
+fn chosen(p: &Path, ticket: Ticket) { load(p, Some(ticket)) }
+fn load(p: &Path, ticket: Option<Ticket>) {
+    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let data = match crate::intake::file(p, ticket) {
+        Ok(data) => data,
+        Err(_) if ticket.is_some_and(|t| !t.current()) => { log::info!("已忽略过期的文件选择"); return }
+        Err(e) => { log::warn!("无法读取来信：{e}"); Vec::new() }
+    };
+    if let Some(t) = ticket { selected(t, name, data) }
+    else { post(Mail::Game(Event::File { name, data })) }
 }
 
 #[cfg(any(windows, target_os = "macos"))]
@@ -89,7 +98,10 @@ pub fn export(name: &str, data: Vec<u8>) -> bool {
     true
 }
 #[cfg(any(windows, target_os = "macos"))]
-pub fn import() { aside(|| if let Some(p) = dialog().pick_file() { read(&p) }) }
+pub fn import() {
+    let ticket = Ticket::pick();
+    aside(move || if let Some(p) = dialog().pick_file() { chosen(&p, ticket) })
+}
 
 #[cfg(target_os = "linux")]
 fn downloads() -> PathBuf { var("XDG_DOWNLOAD_DIR").unwrap_or_else(|| home().join("Downloads")) }
@@ -99,12 +111,13 @@ pub fn export(name: &str, data: Vec<u8>) -> bool { keep(&downloads(), name, &dat
 /// window as well.
 #[cfg(target_os = "linux")]
 pub fn import() {
-    let _ = std::thread::Builder::new().name("dialog".into()).spawn(|| {
+    let ticket = Ticket::pick();
+    let _ = std::thread::Builder::new().name("dialog".into()).spawn(move || {
         let from = format!("{}/", downloads().display());
         for (tool, args) in [("zenity", vec!["--file-selection".to_string(), format!("--filename={from}"), "--file-filter=*.infinity".into()]), ("kdialog", vec!["--getopenfilename".into(), from.clone(), "*.infinity".into()])] {
             let Ok(o) = std::process::Command::new(tool).args(&args).output() else { continue };
             let p = String::from_utf8_lossy(&o.stdout).trim().to_string();
-            if !p.is_empty() { read(Path::new(&p)) }
+            if o.status.success() && !p.is_empty() { chosen(Path::new(&p), ticket) }
             return;
         }
         log::warn!("没有找到选择文件的窗口；可以把文件拖进来");

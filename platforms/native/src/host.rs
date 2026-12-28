@@ -19,11 +19,26 @@ pub fn code(text: &str) -> Option<&str> {
 /// What came from the system since the last frame, from whichever thread it came.
 static MAIL: Mutex<Vec<Mail>> = Mutex::new(vec![]);
 #[derive(Clone, Debug)]
-pub enum Mail { /** Something for the game. */ Game(Event), /** An address or a code to open. */ Open(String), /** Covered edges in points: left, top, right, bottom. Only phones have them. */ #[cfg_attr(not(target_os = "android"), allow(dead_code))] Safe([f32; 4]),
+pub enum Mail {
+    Selection(crate::intake::Ticket, String, Vec<u8>),
+    /** Something for the game. */ Game(Event), /** An address or a code to open. */ Open(String), /** Covered edges in points: left, top, right, bottom. Only phones have them. */ #[cfg_attr(not(target_os = "android"), allow(dead_code))] Safe([f32; 4]),
     #[cfg(any(target_os = "android", target_os = "ios"))]
     Power(inf_game::app::Power),
     #[cfg(any(target_os = "android", target_os = "ios"))]
     Memory,
+}
+pub fn selected(ticket: crate::intake::Ticket, name: String, data: Vec<u8>) {
+    if let Ok(mut q) = MAIL.lock() && ticket.current() {
+        // A suspended window need not retain old files until its next frame.
+        q.retain(|m| !matches!(m, Mail::Selection(..)));
+        q.push(Mail::Selection(ticket, name, data));
+    }
+}
+fn cancel_selection() {
+    crate::intake::cancel();
+    if let Ok(mut q) = MAIL.lock() {
+        q.retain(|m| !matches!(m, Mail::Selection(t, ..) if !t.current()));
+    }
 }
 pub fn post(m: Mail) { if let Ok(mut q) = MAIL.lock() { q.push(m) } }
 pub fn mail() -> Vec<Mail> { MAIL.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default() }
@@ -41,6 +56,12 @@ impl Local {
         let phone = cfg!(any(target_os = "android", target_os = "ios"));
         let caps = Caps { mouse: !phone, phone, motion: phone, threads: pool.threads, memory: memory(), lab: false, platform: std::env::consts::OS.into() };
         Local { cabin: Default::default(), caps, files, pool, voice, wishes, question: None }
+    }
+}
+impl Drop for Local {
+    fn drop(&mut self) {
+        // The graphics surface may be recreated while a provider is still waiting.
+        cancel_selection();
     }
 }
 impl Host for Local {
@@ -63,6 +84,8 @@ impl Host for Local {
         let _ = std::thread::Builder::new().name("photo".into()).spawn(move || match png(w, h, &rgba) { Ok(d) => os::photo(&name, d), Err(e) => log::warn!("无法保存照片：{e}") });
     }
     fn import(&mut self) { os::import() }
+    fn cancel_import(&mut self) { cancel_selection() }
+    fn import_progress(&self) -> Option<(usize, Option<usize>)> { crate::intake::progress() }
     fn want_motion(&mut self, _interactive: bool) -> bool { os::motion(); false }
     fn end_motion(&mut self) { os::end_motion() }
     fn fullscreen(&mut self) { self.wishes.borrow_mut().full ^= true }
@@ -107,6 +130,33 @@ pub fn memory() -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pending_documents_are_released_without_losing_other_events() {
+        use crate::intake::{TEST_VISITS, Ticket};
+        let _lock = TEST_VISITS.lock().unwrap();
+        let old = Ticket::pick();
+        selected(old, "first".into(), vec![1, 2, 3]);
+        post(Mail::Game(Event::Hide));
+        let new = Ticket::pick();
+        selected(new, "second".into(), vec![9]);
+        // A provider may complete out of order while the window is suspended.
+        selected(old, "late".into(), vec![4]);
+        let events = mail();
+        assert!(matches!(events.as_slice(), [
+            Mail::Game(Event::Hide),
+            Mail::Selection(t, name, data)
+        ] if *t == new && name == "second" && data == &[9]));
+        assert!(new.finish());
+        assert!(!new.finish());
+        let closing = Ticket::pick();
+        selected(closing, "large".into(), vec![0; 1 << 20]);
+        post(Mail::Game(Event::Show));
+        cancel_selection();
+        selected(closing, "stale".into(), vec![7]);
+        assert!(matches!(mail().as_slice(), [Mail::Game(Event::Show)]));
+        assert!(!closing.finish());
+    }
+
     #[test] fn codes_are_found_in_what_people_paste() {
         let c = "AbCd-_0123456789xyz";
         assert_eq!(code(&format!("看这个宇宙 {HOME}#w={c}\n")), Some(c));

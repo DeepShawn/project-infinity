@@ -1,13 +1,13 @@
 {
   "name": "project-infinity-web",
   "private": true,
-  "version": "0.25.0",
+  "version": "0.25.1",
   "type": "module",
   "scripts": {
     "wasm": "../../tools/build-web.sh",
     "dev": "vite",
     "check": "tsc --noEmit",
-    "build": "tsc --noEmit && node --experimental-strip-types --test packets.test.mjs && vite build && node verify.mjs",
+    "build": "tsc --noEmit && node --experimental-strip-types --test packets.test.mjs documents.test.mjs && vite build && node verify.mjs",
     "preview": "vite preview --port 4173 --strictPort",
     "test": "playwright test"
   },

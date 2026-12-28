@@ -5,6 +5,7 @@
 //! own way, [`selftest`] the proof that all of it works on the machine at hand.
 
 mod files;
+mod intake;
 mod host;
 mod note;
 mod os;

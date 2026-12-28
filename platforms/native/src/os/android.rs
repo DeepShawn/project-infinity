@@ -1,7 +1,8 @@
 //! Android: `Game.java` does what only Java can do, and calls back with `said` and `felt`.
 
 use super::{felt, said};
-use jni::{EnvUnowned, JValue, JavaVM, errors::Error, jni_sig, jni_str, objects::{JByteArray, JClass, JObject, JString}, refs::Global, sys::{jfloat, jint}};
+mod document;
+use jni::{EnvUnowned, JValue, JavaVM, errors::Error, jni_sig, jni_str, objects::{JClass, JObject, JString}, refs::Global, sys::{jfloat, jint}};
 use std::sync::OnceLock;
 use winit::platform::android::activity::AndroidApp;
 
@@ -45,12 +46,11 @@ fn call(what: &str, a: &str, b: &str, data: &[u8]) -> bool {
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_deepshawn_infinity_Game_said<'a>(mut env: EnvUnowned<'a>, _: JClass<'a>, what: JString<'a>, text: JString<'a>, data: JByteArray<'a>) {
+extern "system" fn Java_io_github_deepshawn_infinity_Game_said<'a>(mut env: EnvUnowned<'a>, _: JClass<'a>, what: JString<'a>, text: JString<'a>) {
     env.with_env(|env| {
         let what = what.try_to_string(env)?;
         let text = if text.is_null() { None } else { Some(text.try_to_string(env)?) };
-        let data = if data.is_null() { vec![] } else { env.convert_byte_array(&data)? };
-        said(&what, text, data);
+        said(&what, text);
         Ok::<(), Error>(())
     }).resolve::<jni::errors::LogErrorAndDefault>()
 }
@@ -66,4 +66,4 @@ pub fn motion() { call("motion", "", "", &[]); }
 pub fn end_motion() { call("end_motion", "", "", &[]); }
 pub fn photo(name: &str, data: Vec<u8>) { call("photo", name, "", &data); }
 pub fn export(name: &str, data: Vec<u8>) -> bool { call("export", name, "", &data) }
-pub fn import() { call("import", "", "", &[]); }
+pub fn import() { call("import", &crate::intake::Ticket::visit().to_string(), "", &[]); }

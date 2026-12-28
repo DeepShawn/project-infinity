@@ -1,0 +1,17 @@
+# Keep JNI tests separate so that desktop builds never acquire a Java
+# dependency and Android release packages never contain the host probes.
+[workspace]
+
+[package]
+name = "infinity-intake-check"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "providers"
+path = "entry.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+jni = "0.22"

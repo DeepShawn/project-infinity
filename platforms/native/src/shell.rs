@@ -141,7 +141,7 @@ impl Shell {
         if down && !self.mods.alt_key() && let Some(t) = &e.text { let t: String = t.chars().filter(|c| !c.is_control()).collect(); self.letters(&t) }
     }
     /// The way out of whatever is open, and in the end out of the game.
-    fn back(&mut self, el: &ActiveEventLoop) { match &mut self.app { Some(a) if a.screen() != "home" || a.writing() => a.event(Event::Back), _ => el.exit() } }
+    fn back(&mut self, el: &ActiveEventLoop) { match &mut self.app { Some(a) if a.handles_back() => a.event(Event::Back), _ => el.exit() } }
     fn pointer(&mut self, e: Event) {
         let Some(a) = &mut self.app else { return };
         let up = matches!(e, Event::Up { .. });
@@ -156,6 +156,9 @@ impl Shell {
         if !self.awake { return }
         for m in host::mail() {
             match m {
+                Mail::Selection(ticket, name, data) => {
+                    if ticket.finish() && let Some(a) = &mut self.app { a.event(Event::File { name, data }) }
+                }
                 Mail::Game(Event::Back) => self.back(el),
                 Mail::Game(e) => if let Some(a) = &mut self.app { a.event(e) },
                 Mail::Open(t) => if let Some(a) = &mut self.app { let ok = host::code(&t).is_some_and(|c| a.link(c)); if !ok { log::info!("这不是一个世界的地址") } },
@@ -272,7 +275,7 @@ impl ApplicationHandler for Shell {
             WindowEvent::CloseRequested | WindowEvent::Destroyed => el.exit(),
             WindowEvent::Focused(false) => self.release(),
             WindowEvent::Occluded(hidden) if cfg!(target_os = "ios") => self.wake(!hidden),
-            WindowEvent::DroppedFile(p) => { #[cfg(any(windows, target_os = "macos", target_os = "linux"))] os::read(&p); #[cfg(any(target_os = "android", target_os = "ios"))] let _ = p; }
+            WindowEvent::DroppedFile(p) => { #[cfg(any(windows, target_os = "macos", target_os = "linux"))] os::dropped(p); #[cfg(any(target_os = "android", target_os = "ios"))] let _ = p; }
             WindowEvent::ModifiersChanged(m) => self.mods = m.state(),
             WindowEvent::KeyboardInput { event, is_synthetic, .. } => if !(is_synthetic && event.state == ElementState::Pressed) { self.key(el, event) },
             WindowEvent::Ime(Ime::Commit(t)) => self.letters(&t),

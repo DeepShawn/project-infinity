@@ -1,5 +1,6 @@
 /** The services of the page, as the engine expects them (see `Page` in rust/src/lib.rs). */
 import { work, type Game } from './wasm/infinity.js'
+import { Documents } from './documents'
 import { MotionPort } from './motion'
 import type { Sound } from './sound'
 import type { Store } from './store'
@@ -16,7 +17,7 @@ export class Page {
   private readonly pending = new Map<number, Uint8Array>()
   private watchdog?: number
   private ready = false
-  private readonly file = document.createElement('input')
+  private readonly documents = new Documents()
 
   readonly installer: Installer
   edition(): Edition { return this.installer.view }
@@ -45,17 +46,6 @@ export class Page {
       w.onmessageerror = () => this.retire('后台结果无法读取')
       w.postMessage({ module })
     } catch (e) { this.retire(e) }
-    this.file.type = 'file'
-    this.file.onchange = async () => {
-      const f = this.file.files?.[0]
-      this.file.value = ''
-      if (!f) return
-      let bytes: Uint8Array = new Uint8Array()
-      try {
-        if (f.size <= (64 << 20)) bytes = new Uint8Array(await f.arrayBuffer())
-      } catch (e) { console.warn('无法读取文件', e) }
-      this.game?.file(f.name, bytes)
-    }
   }
   load(key: string): Uint8Array | undefined { return this.store.get(key) }
   save(key: string, data?: Uint8Array): void { this.store.set(key, data) }
@@ -114,7 +104,19 @@ export class Page {
     this.drop(name, new Blob([data.slice()], { type: 'application/octet-stream' }))
     return true
   }
-  imports(): void { this.file.click() }
+  cancel_import(): void { this.documents.cancel() }
+  imports(): void {
+    if (!this.game) return
+    const choose = this.documents.picker(this.game)
+    const picker = document.createElement('input')
+    picker.type = 'file'
+    picker.onchange = () => {
+      const f = picker.files?.[0]
+      picker.value = ''
+      if (f) void choose(f)
+    }
+    picker.click()
+  }
   /** The picture of the frame that is being drawn is wanted. */
   photo(name: string): boolean {
     this.film.push((v) => {

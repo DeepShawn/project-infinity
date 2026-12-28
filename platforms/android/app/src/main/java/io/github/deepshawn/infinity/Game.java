@@ -10,7 +10,6 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.database.Cursor;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -23,7 +22,6 @@ import android.os.PowerManager;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.provider.MediaStore;
-import android.provider.OpenableColumns;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.text.InputType;
@@ -36,7 +34,7 @@ import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.Toast;
-import java.io.ByteArrayOutputStream;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -49,14 +47,17 @@ import java.io.OutputStream;
  */
 public final class Game extends NativeActivity implements SensorEventListener {
     static { System.loadLibrary("infinity"); }
-    private static final int EXPORT = 1, IMPORT = 2, MOST = 64 << 20;
+    private static final int EXPORT = 1, IMPORT = 2;
+    private static final AtomicBoolean reading = new AtomicBoolean();
+    private static native int receive(long visit, InputStream source) throws IOException;
 
     /** Tells the game something; see `said` in platforms/native/src/os/mod.rs. */
-    private static native void said(String what, String text, byte[] data);
+    private static native void said(String what, String text);
     /** What a sensor feels: 0 the pull of gravity in g, 1 the turning in radians per second. */
     private static native void felt(int kind, float x, float y, float z, int quarters);
 
     private boolean feels, here;
+    private long pickerVisit;
     private byte[] leaving;
 
     @Override protected void onCreate(Bundle state) {
@@ -103,7 +104,7 @@ public final class Game extends NativeActivity implements SensorEventListener {
         int k = status >= PowerManager.THERMAL_STATUS_CRITICAL ? 3
                 : status >= PowerManager.THERMAL_STATUS_SEVERE ? 2
                 : status >= PowerManager.THERMAL_STATUS_MODERATE || m.isPowerSaveMode() ? 1 : 0;
-        said("power", Integer.toString(k), null);
+        said("power", Integer.toString(k));
     }
     private void power(boolean active) {
         PowerManager m = getSystemService(PowerManager.class);
@@ -125,14 +126,14 @@ public final class Game extends NativeActivity implements SensorEventListener {
     @Override @SuppressWarnings("deprecation") public void onTrimMemory(int level) {
         super.onTrimMemory(level);
         // UI_HIDDEN alone just means we went to the background.
-        if (level >= TRIM_MEMORY_RUNNING_LOW && level != TRIM_MEMORY_UI_HIDDEN) said("memory", null, null);
+        if (level >= TRIM_MEMORY_RUNNING_LOW && level != TRIM_MEMORY_UI_HIDDEN) said("memory", null);
     }
 
     /** A world that someone has sent, as an address or as text with an address in it. */
     private void opened(Intent i) {
         if (i == null) return;
         String t = Intent.ACTION_SEND.equals(i.getAction()) ? i.getStringExtra(Intent.EXTRA_TEXT) : i.getDataString();
-        if (t != null && !t.isEmpty()) said("open", t, null);
+        if (t != null && !t.isEmpty()) said("open", t);
     }
     /** The whole screen belongs to the universe. */
     @SuppressWarnings("deprecation")
@@ -150,7 +151,7 @@ public final class Game extends NativeActivity implements SensorEventListener {
         if (Build.VERSION.SDK_INT < 28) return;
         DisplayCutout c = i.getDisplayCutout();
         float k = getResources().getDisplayMetrics().density;
-        said("safe", c == null ? "0,0,0,0" : c.getSafeInsetLeft() / k + "," + c.getSafeInsetTop() / k + "," + c.getSafeInsetRight() / k + "," + c.getSafeInsetBottom() / k, null);
+        said("safe", c == null ? "0,0,0,0" : c.getSafeInsetLeft() / k + "," + c.getSafeInsetTop() / k + "," + c.getSafeInsetRight() / k + "," + c.getSafeInsetBottom() / k);
     }
 
     /** Called by the game, from its own thread. */
@@ -168,7 +169,14 @@ public final class Game extends NativeActivity implements SensorEventListener {
                     case "end_motion": feels = false; listen(); break;
                     case "photo": photo(a, data); break;
                     case "export": leaving = data; startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, a), EXPORT); break;
-                    case "import": startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), IMPORT); break;
+                    case "import":
+                        if (reading.get() || pickerVisit != 0) tell(R.string.reading);
+                        else {
+                            long visit = Long.parseLong(a);
+                            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), IMPORT);
+                            pickerVisit = visit;
+                        }
+                        break;
                     default: break;
                 }
             } catch (ActivityNotFoundException | IOException | SecurityException e) { tell(R.string.failed); }
@@ -190,9 +198,9 @@ public final class Game extends NativeActivity implements SensorEventListener {
         f.setPadding(m, m / 2, m, 0);
         f.addView(e);
         AlertDialog d = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(title).setView(f)
-            .setPositiveButton(R.string.yes, (x, w) -> said("text", e.getText().toString(), null))
-            .setNegativeButton(R.string.no, (x, w) -> said("text", null, null))
-            .setOnCancelListener(x -> said("text", null, null)).create();
+            .setPositiveButton(R.string.yes, (x, w) -> said("text", e.getText().toString()))
+            .setNegativeButton(R.string.no, (x, w) -> said("text", null))
+            .setOnCancelListener(x -> said("text", null)).create();
         d.setOnShowListener(x -> e.requestFocus());
         if (d.getWindow() != null) d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         d.show();
@@ -213,25 +221,32 @@ public final class Game extends NativeActivity implements SensorEventListener {
         super.onActivityResult(asked, result, i);
         byte[] out = leaving;
         if (asked == EXPORT) leaving = null;
+        long visit = pickerVisit;
+        if (asked == IMPORT) pickerVisit = 0;
         Uri u = i == null ? null : i.getData();
         if (result != RESULT_OK || u == null) return;
         try {
             if (asked == EXPORT && out != null) { try (OutputStream o = getContentResolver().openOutputStream(u, "wt")) { if (o == null) throw new IOException("no stream"); o.write(out); } tell(R.string.written); }
-            else if (asked == IMPORT) said("file", named(u), read(u));
+            else if (asked == IMPORT && visit != 0) read(u, visit);
         } catch (IOException | SecurityException e) { tell(R.string.failed); }
     }
-    private String named(Uri u) {
-        try (Cursor c = getContentResolver().query(u, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) { if (c != null && c.moveToFirst() && c.getString(0) != null) return c.getString(0); }
-        return "";
-    }
-    private byte[] read(Uri u) throws IOException {
-        try (InputStream s = getContentResolver().openInputStream(u)) {
-            if (s == null) throw new IOException("no stream");
-            ByteArrayOutputStream o = new ByteArrayOutputStream();
-            byte[] b = new byte[1 << 16];
-            for (int n; (n = s.read(b)) > 0; ) { o.write(b, 0, n); if (o.size() > MOST) throw new IOException("too long"); }
-            return o.toByteArray();
-        }
+    private void read(Uri u, long visit) {
+        if (!reading.compareAndSet(false, true)) { tell(R.string.reading); return; }
+        // The decoder only needs the stream. Do not make a second provider
+        // request for a name or retain it with the game state.
+        new Thread(() -> {
+            boolean ok = false;
+            try (InputStream source = getContentResolver().openInputStream(u)) {
+                if (source != null) ok = receive(visit, source) != 0;
+            } catch (IOException | RuntimeException e) {
+                // No prefix is delivered if the stream failed before EOF.
+            } finally {
+                reading.set(false);
+                if (!ok) runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) tell(R.string.failed);
+                });
+            }
+        }, "world-document").start();
     }
 
     /** Sensors cost power, so they rest while the game does. */

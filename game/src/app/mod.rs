@@ -87,6 +87,10 @@ pub trait Host {
     fn picture(&mut self, _name: &str, _w: u32, _h: u32, _rgba: Vec<u8>) {}
     /// Lets the player choose a file, which comes as [`Event::File`].
     fn import(&mut self) {}
+    /// The picker and any ongoing reads belong to the visit that opened them.
+    fn cancel_import(&mut self) {}
+    /// Bytes actually received and optional expected length. None while idle.
+    fn import_progress(&self) -> Option<(usize, Option<usize>)> { None }
     /// Asks for permission to feel how the device is held.
     /// Returns true when the platform will answer asynchronously.
     fn want_motion(&mut self, _interactive: bool) -> bool { false }
@@ -140,6 +144,8 @@ pub trait Screen {
     fn hide(&mut self, _cx: &mut Cx) {}
     /// Whether someone is writing, and a keyboard should offer all it can.
     fn writing(&self) -> bool { false }
+    /// An overlay at home can consume a system back action.
+    fn handles_back(&self) -> bool { self.name() != "home" }
     /// Another screen that lay on top has closed.
     fn back(&mut self, _cx: &mut Cx, _r: &Reply) {}
 }
@@ -252,6 +258,7 @@ impl App {
     /// The system needs memory now. Immutable skies can be regenerated
     /// from the seed. Never touch the user's save or a running timeline.
     pub fn memory_warning(&mut self) {
+        self.host.cancel_import();
         self.gov.memory_warning();
         self.r.trim();
         self.r.set_quality(self.gov.quality());
@@ -294,6 +301,9 @@ impl App {
         let Some(s) = inbox::letter(code, self.gov.tier) else { return false };
         self.open(s);
         true
+    }
+    pub fn handles_back(&self) -> bool {
+        self.writing() || self.stack.last().is_some_and(|s| s.handles_back())
     }
     /// Whether someone is writing.
     pub fn writing(&self) -> bool { self.ask.is_some() || self.stack.last().is_some_and(|s| s.writing()) }
@@ -347,10 +357,14 @@ impl App {
         self.open(entry);
     }
     pub fn resume(&mut self) { self.resume_at("chamber") }
+    fn navigate(&mut self, go: Go) {
+        self.host.cancel_import();
+        self.next = Some(go);
+    }
     /// Opens something on top of what is shown.
-    pub fn open(&mut self, s: Box<dyn Screen>) { self.next = Some(Go::Push(s)) }
+    pub fn open(&mut self, s: Box<dyn Screen>) { self.navigate(Go::Push(s)) }
     /// Closes everything that is open.
-    pub fn home(&mut self) { self.next = Some(Go::Home) }
+    pub fn home(&mut self) { self.navigate(Go::Home) }
     fn each(&mut self, mut f: impl FnMut(&mut Box<dyn Screen>, &mut Cx)) {
         let mut stack = std::mem::take(&mut self.stack);
         if let Some(s) = stack.last_mut() { let mut cx = self.cx(0.0, false); f(s, &mut cx) }
@@ -429,7 +443,7 @@ impl App {
         self.touch.motion.expire(self.touch.now);
         self.touch.begin(dt);
         if self.next.is_none() && self.ask.is_none() && let Some(preview) = self.incoming.take() {
-            self.next = Some(if matches!(self.screen(), "journey" | "relay") { Go::Swap(preview) } else { Go::Push(preview) });
+            self.navigate(if matches!(self.screen(), "journey" | "relay") { Go::Swap(preview) } else { Go::Push(preview) });
         }
         // Between screens the picture goes dark for a moment.
         let to = if self.next.is_some() { 1.0 } else { 0.0 };
@@ -500,7 +514,7 @@ impl App {
             if std::mem::take(&mut a.wants_paste) && let Some(t) = self.host.paste() { a.write(&t) }
             if let Some(t) = a.answer() { self.ask = None; self.answers.push(Event::Text(t)) }
         }
-        if !busy && !matches!(go, Go::Stay) { self.next = Some(go) }
+        if !busy && !matches!(go, Go::Stay) { self.navigate(go) }
         self.listen_motion();
         self.touch.end();
         let cmds = std::mem::take(&mut self.sound);

@@ -17,14 +17,13 @@ pub use ios::*;
 /// What the few lines of Java or Objective-C that belong to a phone have to say. Both use the same
 /// words, so that the shells differ as little as possible.
 #[cfg(any(target_os = "android", target_os = "ios"))]
-fn said(what: &str, text: Option<String>, data: Vec<u8>) {
+fn said(what: &str, text: Option<String>) {
     use crate::host::{Mail, post};
     use inf_game::app::Event;
     let t = text.clone().unwrap_or_default();
     match what {
         // The answer to a question; nothing if it was not answered.
         "text" => post(Mail::Game(Event::Text(text))),
-        "file" => post(Mail::Game(Event::File { name: t, data })),
         "open" => post(Mail::Open(t)),
         "back" => post(Mail::Game(Event::Back)),
         "power" => if let Ok(level) = t.parse::<u8>() {

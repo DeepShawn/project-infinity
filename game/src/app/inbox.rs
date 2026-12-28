@@ -109,6 +109,19 @@ pub(super) struct Inbox {
     error: bool,
     next: Option<Box<dyn Screen>>,
 }
+fn meter(read: usize, total: Option<usize>) -> (String, Option<f32>) {
+    // Avoid rounding a small first block to zero or a partial block up.
+    let exact = read.is_multiple_of(1024) && total.is_none_or(|n| n.is_multiple_of(1024));
+    let (scale, unit) = if exact && total.unwrap_or(read) >= 1024 { (1024, "KiB") } else { (1, "B") };
+    let got = read / scale;
+    if let Some(n) = total.filter(|&n| n > 0) {
+        let size = n / scale;
+        (format!("已读 {got} / {size} {unit} · 关闭取消"), Some((read as f32 / n as f32).min(1.0)))
+    } else {
+        (format!("已读 {got} {unit} · 关闭取消"), None)
+    }
+}
+
 impl Inbox {
     pub(super) fn visible(&self) -> bool { self.open || self.waiting || self.next.is_some() }
     pub fn event(&mut self, cx: &Cx, e: &Event) {
@@ -136,6 +149,7 @@ impl Inbox {
         if !self.open {
             return None;
         }
+        let progress = cx.host.import_progress();
         let mut p = cx.pen();
         let [sl, st, sr, sb] = p.safe;
         let (aw, ah) = (p.w - sl - sr, p.h - st - sb);
@@ -148,17 +162,30 @@ impl Inbox {
         p.dim(id("inbox-cover"), 0.74);
         p.panel(left, top, w, h);
         p.spaced(x, top + 40.0 * u, 18.0 * u, 0.18, "打开来信", Align::Center, of(BRASS, 1.0));
-        let line = if self.error {
-            "未能读懂这份来信，原存档已保留"
+        if let Some((read, total)) = progress {
+            let (line, fraction) = meter(read, total);
+            p.text(x, top + 65.0 * u, 12.0 * u, &line, Align::Center, of(IVORY, 0.94));
+            if let Some(f) = fraction {
+                let (start, width) = (left + 28.0 * u, w - 56.0 * u);
+                p.ui.rect(start, top + 78.0 * u, width, 2.0 * u, u, of(BRASS, 0.25));
+                if f > 0.0 {
+                    p.ui.rect(start, top + 78.0 * u, width * f, 2.0 * u, u, of(BRASS, 0.96));
+                }
+            }
         } else {
-            "世界、沙盒、图纸与旅程行囊"
-        };
-        p.text(x, top + 68.0 * u, 12.5 * u, line, Align::Center, of(if self.error { RED } else { IVORY }, 0.87));
+            let line = if self.error {
+                "未能读懂这份来信，原存档已保留"
+            } else {
+                "世界、沙盒、图纸与旅程行囊"
+            };
+            p.text(x, top + 68.0 * u, 12.5 * u, line, Align::Center, of(if self.error { RED } else { IVORY }, 0.87));
+        }
         if p.orb(id("close-inbox"), x + w * 0.5 - 28.0 * u, top + 30.0 * u, 13.0 * u, Icon::Close, 0.0).clicked
             || p.touch.struck(Key::Escape)
             || p.touch.back
         {
             self.open = false;
+            cx.host.cancel_import();
             return Some(Go::Stay);
         }
         let mut item = |key: &str, row: f32, text: &str| {
@@ -167,6 +194,7 @@ impl Inbox {
         if item("open-file", 0.0, "打开 .infinity 文件") {
             cx.host.import()
         } else if item("open-code", 1.0, "粘贴分享码或链接") {
+            cx.host.cancel_import();
             self.waiting = true;
             cx.host.ask("粘贴分享码或链接", "", true)
         } else if item("journey", 2.0, "旅程行囊 · 备份与切换") {
@@ -192,6 +220,15 @@ mod tests {
         Eye, World,
         scenes::{Recipe, find},
     };
+    #[test]
+    fn progress_uses_bytes_from_the_provider_and_never_guesses_a_length() {
+        assert_eq!(meter(0, Some(31)), ("已读 0 / 31 B · 关闭取消".into(), Some(0.0)));
+        assert_eq!(meter(128, None), ("已读 128 B · 关闭取消".into(), None));
+        assert_eq!(meter(256 << 10, Some(1 << 20)), ("已读 256 / 1024 KiB · 关闭取消".into(), Some(0.25)));
+        assert_eq!(meter(256 << 10, Some((256 << 10)+1)).0, "已读 262144 / 262145 B · 关闭取消");
+        assert_eq!(meter(65537, None), ("已读 65537 B · 关闭取消".into(), None));
+        assert_eq!(meter(0, Some(0)).1, None);
+    }
     #[test]
     fn an_os_document_and_a_web_link_reach_the_same_drawing() {
         let p = Plan::example(2);

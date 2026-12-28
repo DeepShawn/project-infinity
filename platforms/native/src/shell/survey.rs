@@ -10,6 +10,7 @@ pub(super) struct Survey {
     optics: bool,
     acoustic: bool,
     undertow: bool,
+    documents: bool,
     ferry: bool,
     loom: bool,
     imprint: bool,
@@ -30,6 +31,7 @@ impl Survey {
     pub(super) fn open(plan: &Plan) -> Option<Self> {
         (plan.stop.is_some() || std::env::var_os("INFINITY_SURVEY").is_some() || std::env::var_os("INFINITY_SELFTEST").is_some() || std::env::args().any(|v| v == "--selftest"))
             .then(|| Self {
+                documents: plan.stop.is_some() && std::env::var_os("INFINITY_DOCUMENT_TEST").is_some(),
                 undertow: plan.stop.is_some() && std::env::var_os("INFINITY_UNDERTOW_TEST").is_some(),
                 acoustic: plan.stop.is_some() && std::env::var_os("INFINITY_ACOUSTIC_TEST").is_some(),
                 optics: plan.stop.is_some() && std::env::var_os("INFINITY_OPTICS_TEST").is_some(),
@@ -51,6 +53,9 @@ impl Survey {
         crate::simulator::submitted(app.r.presented);
         let view = app.screen();
         let control = match view {
+            "home" if self.documents && app.spot("open-file").is_some() => "open-file",
+            "home" if self.documents => "inbox",
+            "axiom" if self.documents => "proof-back",
             "home" if self.undertow => "braid",
             "braid" if self.undertow => "phase-sea",
             "ripple" if self.undertow => "reverse",
@@ -116,6 +121,7 @@ impl Survey {
         let flight = match view {
             "chamber" if self.acoustic && control!="ruler" => app.acoustic_measure(),
             "sonar" if self.acoustic => Some(app.peek()),
+            "axiom" if self.documents => app.handoff_measure(),
             "undertow" if self.undertow => Some(app.peek()),
             "sandbox" if self.optics => app.optics_measure(),
             "bezel" if self.optics => Some(app.peek()),
@@ -163,6 +169,16 @@ impl Survey {
                     if let Some([a,b])=app.spot(name).and_then(|r|center(r,size,scale)) {
                         log::info!("PROBE hit {view} {name} {a} {b} {} {}",size.0,size.1);
                     }
+                }
+            }
+            if self.documents {
+                if view == "axiom" && let Some(value) = next.flight.as_ref() {
+                    log::info!("PROBE guest {value}");
+                }
+                if control == "open-file"
+                    && let Some(pt) = app.spot("close-inbox").and_then(|r| center(r, size, scale))
+                {
+                    log::info!("PROBE hit home close-inbox {} {} {} {}", pt[0], pt[1], size.0, size.1);
                 }
             }
             if self.undertow && view == "undertow" && let Some(value) = next.flight.as_ref() {

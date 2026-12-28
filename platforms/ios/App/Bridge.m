@@ -6,7 +6,8 @@
 #import <UIKit/UIKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
-extern void infinity_said(const char *what, const char *text, const uint8_t *data, size_t n);
+extern void infinity_said(const char *what, const char *text);
+extern void infinity_read_document(const char *path, uint64_t visit);
 extern void infinity_felt(int kind, float x, float y, float z, int quarters);
 
 static UIWindow *window(void) {
@@ -21,7 +22,7 @@ static UIViewController *front(void) {
     while (c.presentedViewController) c = c.presentedViewController;
     return c;
 }
-static void say(NSString *what, NSString *text) { infinity_said(what.UTF8String, text.UTF8String, NULL, 0); }
+static void say(NSString *what, NSString *text) { infinity_said(what.UTF8String, text.UTF8String); }
 
 // ---- a question with room for many lines ---------------------------------------------------------
 @interface Page : UIViewController
@@ -51,14 +52,39 @@ static void say(NSString *what, NSString *text) { infinity_said(what.UTF8String,
 
 // ---- files -----------------------------------------------------------------------------------------
 @interface Files : NSObject <UIDocumentPickerDelegate>
+@property(nonatomic) BOOL reading;
+@property(nonatomic) uint64_t visit;
 @end
 @implementation Files
 - (void)documentPicker:(UIDocumentPickerViewController *)p didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     NSURL *u = urls.firstObject;
-    BOOL open = [u startAccessingSecurityScopedResource];
-    NSData *d = u ? [NSData dataWithContentsOfURL:u] : nil;
-    if (open) [u stopAccessingSecurityScopedResource];
-    if (d && d.length <= (64u << 20)) infinity_said("file", u.lastPathComponent.UTF8String, d.bytes, d.length);
+    if (!u || self.reading) return;
+    self.reading = YES;
+    uint64_t visit = self.visit;
+    // The provider can take time to materialize the file. Stay off the
+    // main queue, and hold the access scope through the last actual read.
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        @autoreleasepool {
+            BOOL open = [u startAccessingSecurityScopedResource];
+            __block BOOL delivered = NO;
+            @try {
+                NSFileCoordinator *coord = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
+                [coord coordinateReadingItemAtURL:u options:NSFileCoordinatorReadingWithoutChanges
+                                            error:NULL byAccessor:^(NSURL *local) {
+                    if (local.isFileURL && !delivered) {
+                        infinity_read_document(local.fileSystemRepresentation, visit);
+                        delivered = YES;
+                    }
+                }];
+            } @finally {
+                if (open) [u stopAccessingSecurityScopedResource];
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                self.reading = NO;
+                if (!delivered) infinity_read_document(NULL, visit);
+            });
+        }
+    });
 }
 @end
 
@@ -130,7 +156,15 @@ bool inf_call(const char *what, const char *a, const char *b, const uint8_t *dat
         else if ([w isEqual:@"export"]) { NSURL *u = aside(x, d); if (u) hand(@[ u ]); }
         else if ([w isEqual:@"import"]) {
             if (!files) files = [Files new];
-            UIDocumentPickerViewController *p = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[ UTTypeItem ] asCopy:YES];
+            if (files.reading) {
+                UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"正在读取文件"
+                      message:@"请等当前文件读取完毕后再选择下一份。" preferredStyle:UIAlertControllerStyleAlert];
+                [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+                [front() presentViewController:alert animated:YES completion:nil];
+                return;
+            }
+            UIDocumentPickerViewController *p = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[ UTTypeItem ] asCopy:NO];
+            files.visit = (uint64_t)x.longLongValue;
             p.delegate = files;
             [front() presentViewController:p animated:YES completion:nil];
         } else if ([w isEqual:@"photo"]) {

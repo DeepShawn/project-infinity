@@ -6,4 +6,5 @@
     <string name="kept">已存入相册</string>
     <string name="written">已经写入文件</string>
     <string name="failed">没有成功</string>
+    <string name="reading">正在读取文件</string>
 </resources>

@@ -74,6 +74,13 @@ jobs:
           if max(versions) > (2, 39):
               raise SystemExit("Newer than the glibc in Ubuntu 24.04")
           PY
+      - if: runner.os == 'Linux'
+        uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - name: 验证移动端文件读取接口（桌面 JVM 和 C）
+        if: runner.os == 'Linux'
+        run: tools/check-providers.sh | tee proof/document-bridges.txt
+        shell: bash
       - name: X11 窗口操作与转屏
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/window_check.py linux proof/touch target/release/infinity
@@ -92,6 +99,9 @@ jobs:
       - name: X11 逆潮与双灯求救
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/undertow_check.py target/release/infinity proof/undertow
+      - name: X11 来信关闭、重开与重选
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/document_check.py target/release/infinity proof/documents
       # Failed attempts keep their logs without competing with a later
       # successful receipt under the same artifact name.
       - uses: actions/upload-artifact@v4

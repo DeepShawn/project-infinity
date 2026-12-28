@@ -386,6 +386,12 @@ impl Screen for Desk {
         cx.show(&[], Look::default(), false);
         go
     }
+    fn handoff_measure(&self) -> Option<String> {
+        let Mode::Guest(note) = self.board.mode else { return None };
+        let point = self.board.point().index();
+        let witness = note.witness?.index();
+        Some(format!(r#"{{"point":{point},"witness":{witness}}}"#))
+    }
     fn peek(&self) -> String {
         let b = &self.board;
         let (mode, i) = match b.mode {

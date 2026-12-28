@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { createHash } from 'node:crypto'
 import { promisify } from 'node:util'
 import { devices, expect, test, type TestInfo } from '@playwright/test'
 import { Game } from './game'
@@ -300,6 +301,29 @@ if (binary) {
     const preview = await g.peek()
     expect(preview).toMatchObject({ ...transfer, drafts: 1, preview: true })
     await g.tap('carry')
+    await g.reaches('home')
+    // Nothing has been edited on the destination. Re-export and compare
+    // every chunk, allowing only elapsed time and its derived checksums.
+    await review(g)
+    const download = g.page.waitForEvent('download')
+    await g.tap('pack')
+    const again = info.outputPath('reexport.infinity')
+    await (await download).saveAs(again)
+    const original = join(output, 'infinity-journey.infinity')
+    const checker = process.env.INFINITY_JOURNEY_CHECK || join(dirname(binary), 'examples', 'journey_check')
+    const { stdout } = await promisify(execFile)(checker, [original, again], { timeout: 30_000 })
+    const proof = JSON.parse(stdout)
+    const describe = async (file: string) => {
+      const bytes = await readFile(file)
+      return { bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
+    }
+    expect(proof.pass).toBeGreaterThanOrEqual(15)
+    expect(proof.chunks).toBeGreaterThanOrEqual(9)
+    expect(proof.played[1]).toBeGreaterThanOrEqual(proof.played[0])
+    await writeFile(info.outputPath('reexport.json'), JSON.stringify({
+      ...proof, before: await describe(original), after: await describe(again),
+    }, null, 2))
+    await g.tap('back')
     await g.reaches('home')
     const returnedArray=await listen(g,false)
     expect(returnedArray).toEqual(sentArray)

@@ -1,6 +1,7 @@
 //! iOS: `Bridge.m` does what only Objective-C can do, and calls back with `said` and `felt`.
 
 use super::{felt, said};
+mod document;
 use std::{ffi::{CStr, CString, c_char}, path::PathBuf};
 
 unsafe extern "C" { fn inf_call(what: *const c_char, a: *const c_char, b: *const c_char, data: *const u8, n: usize) -> bool; }
@@ -11,12 +12,11 @@ fn call(what: &str, a: &str, b: &str, data: &[u8]) -> bool {
     unsafe { inf_call(w.as_ptr(), a.as_ptr(), b.as_ptr(), data.as_ptr(), data.len()) }
 }
 /// # Safety
-/// `what` is a text that ends in zero; `text` is one as well, or null; `data` has `n` bytes, or is null.
+/// `what` is NUL terminated. `text` is NUL terminated or null.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn infinity_said(what: *const c_char, text: *const c_char, data: *const u8, n: usize) {
+pub unsafe extern "C" fn infinity_said(what: *const c_char, text: *const c_char) {
     let read = |p: *const c_char| (!p.is_null()).then(|| unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned());
-    let data = if data.is_null() { vec![] } else { unsafe { std::slice::from_raw_parts(data, n) }.to_vec() };
-    if let Some(w) = read(what) { said(&w, read(text), data) }
+    if let Some(w) = read(what) { said(&w, read(text)) }
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn infinity_felt(kind: i32, x: f32, y: f32, z: f32, quarters: i32) { felt(kind, [x, y, z], quarters) }
@@ -32,4 +32,4 @@ pub fn motion() { call("motion", "", "", &[]); }
 pub fn end_motion() { call("end_motion", "", "", &[]); }
 pub fn photo(name: &str, data: Vec<u8>) { call("photo", name, "", &data); }
 pub fn export(name: &str, data: Vec<u8>) -> bool { call("export", name, "", &data) }
-pub fn import() { call("import", "", "", &[]); }
+pub fn import() { call("import", &crate::intake::Ticket::visit().to_string(), "", &[]); }

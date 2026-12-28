@@ -157,7 +157,7 @@ function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, grap
   const guard = () => history.pushState({ infinity: true }, '')
   let guarded = false
   view.addEventListener('pointerup', () => { if (!guarded) { guarded = true; guard() } })
-  addEventListener('popstate', () => { if (!guarded) return; safely(() => { if (game.screen() === 'home') { guarded = false } else { game.back(); guard() } }) })
+  addEventListener('popstate', () => { if (!guarded) return; safely(() => { if (!game.handles_back()) { guarded = false } else { game.back(); guard() } }) })
   const visit = () => { const c = Page.code(); if (c) { history.replaceState(history.state, '', location.pathname + location.search); safely(() => game.open(c)) } }
   addEventListener('hashchange', visit)
 

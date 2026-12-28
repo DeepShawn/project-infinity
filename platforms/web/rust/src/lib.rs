@@ -6,7 +6,7 @@ use inf_core::Codec;
 use inf_game::app::{App, Caps, Event, Host, Key, work::{self, Done, Task}};
 use inf_renderer::{Gpu, wgpu};
 use js_sys::Uint8Array;
-use std::{cell::RefCell, collections::VecDeque, rc::Rc};
+use std::{cell::{Cell, RefCell}, collections::VecDeque, rc::Rc};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -24,6 +24,7 @@ extern "C" {
     #[wasm_bindgen(method)] fn exports(this: &Page, name: &str, data: Uint8Array) -> bool;
     #[wasm_bindgen(method)] fn photo(this: &Page, name: &str) -> bool;
     #[wasm_bindgen(method)] fn imports(this: &Page);
+    #[wasm_bindgen(method)] fn cancel_import(this: &Page);
     #[wasm_bindgen(method, js_name = wantMotion)] fn want_motion(this: &Page, interactive: bool);
     #[wasm_bindgen(method, js_name = endMotion)] fn end_motion(this: &Page);
     #[wasm_bindgen(method)] fn fullscreen(this: &Page);
@@ -41,7 +42,8 @@ extern "C" {
     #[wasm_bindgen(method)] fn clock(this: &Page) -> f64;
 }
 type Results = Rc<RefCell<VecDeque<(u64, Done)>>>;
-struct Browser { cabin: inf_game::app::journey::Cabin, page: Page, caps: Caps, done: Results, here: work::Inline }
+type Progress = Rc<Cell<Option<(usize, usize)>>>;
+struct Browser { progress: Progress, cabin: inf_game::app::journey::Cabin, page: Page, caps: Caps, done: Results, here: work::Inline }
 impl Host for Browser {
     fn caps(&self) -> &Caps { &self.caps }
     fn cabin(&self) -> &inf_game::app::journey::Cabin { &self.cabin }
@@ -62,6 +64,8 @@ impl Host for Browser {
     fn export(&mut self, name: &str, data: &[u8]) -> bool { self.page.exports(name, Uint8Array::from(data)) }
     fn photo(&mut self, name: &str) -> bool { self.page.photo(name) }
     fn import(&mut self) { self.page.imports() }
+    fn cancel_import(&mut self) { self.page.cancel_import() }
+    fn import_progress(&self) -> Option<(usize, Option<usize>)> { self.progress.get().map(|(at, n)| (at, Some(n))) }
     fn want_motion(&mut self, interactive: bool) -> bool { self.page.want_motion(interactive); true }
     fn end_motion(&mut self) { self.page.end_motion() }
     fn fullscreen(&mut self) { self.page.fullscreen() }
@@ -92,7 +96,7 @@ fn prepare() {
 }
 
 #[wasm_bindgen]
-pub struct Game { app: App, done: Results }
+pub struct Game { progress: Progress, app: App, done: Results, incoming: Option<(usize, Vec<u8>)> }
 #[wasm_bindgen]
 impl Game {
     /// `caps`: mouse, phone, motion, threads, memory.
@@ -108,8 +112,9 @@ impl Game {
         let on = |i: usize| caps.get(i).copied().unwrap_or(0.0);
         let caps = Caps { mouse: on(0) > 0.0, phone: on(1) > 0.0, motion: on(2) > 0.0, threads: on(3) as usize, memory: on(4), lab: true, platform };
         let done = Results::default();
-        let host = Browser { cabin: Default::default(), page, caps, done: done.clone(), here: Default::default() };
-        Ok(Game { app: App::new(gpu, &font, Box::new(host)).map_err(e)?, done })
+        let progress = Progress::default();
+        let host = Browser { progress: progress.clone(), cabin: Default::default(), page, caps, done: done.clone(), here: Default::default() };
+        Ok(Game { progress, app: App::new(gpu, &font, Box::new(host)).map_err(e)?, done, incoming: None })
     }
     pub fn frame(&mut self, dt: f32) -> bool {
         let before = self.app.r.presented;
@@ -119,7 +124,7 @@ impl Game {
     pub fn letters(&mut self, bytes: &[u8]) -> Result<(), JsValue> {
         self.app.r.text.extend(bytes).map_err(JsValue::from_str)
     }
-    pub fn memory_warning(&mut self) { self.app.memory_warning() }
+    pub fn memory_warning(&mut self) { self.discard_file(); self.app.memory_warning() }
     /// 0 down, 1 move, 2 up, 3 cancelled.
     #[allow(clippy::too_many_arguments)]
     pub fn pointer(&mut self, kind: u8, id: i32, x: f32, y: f32, mouse: bool, button: u8, at: f64) {
@@ -137,7 +142,40 @@ impl Game {
     pub fn tilt(&mut self, x: f32, y: f32, z: f32) { self.app.event(Event::Tilt([x, y, z])) }
     pub fn spin(&mut self, x: f32, y: f32, z: f32) { self.app.event(Event::Spin([x, y, z])) }
     pub fn text(&mut self, t: Option<String>) { self.app.event(Event::Text(t)) }
+    /// Keep only the game's final allocation and one browser slice.
+    pub fn begin_file(&mut self, size: usize) -> bool {
+        self.discard_file();
+        if size == 0 || size > 64 << 20 { return false }
+        let mut data = Vec::new();
+        if data.try_reserve_exact(size).is_err() { return false }
+        self.progress.set(Some((0, size)));
+        self.incoming = Some((size, data));
+        true
+    }
+    pub fn file_part(&mut self, part: &Uint8Array) -> bool {
+        let Some((size, data)) = self.incoming.as_mut() else { return false };
+        let n = part.length() as usize;
+        let at = data.len();
+        if n == 0 || n > 256 << 10 || n > *size - at {
+            self.discard_file();
+            return false
+        }
+        data.resize(at + n, 0);
+        part.copy_to(&mut data[at..]);
+        self.progress.set(Some((data.len(), *size)));
+        true
+    }
+    pub fn discard_file(&mut self) { self.incoming = None; self.progress.set(None) }
+    pub fn end_file(&mut self, name: String, ok: bool) {
+        self.progress.set(None);
+        let data = match self.incoming.take() {
+            Some((size, data)) if ok && data.len() == size => data,
+            _ => Vec::new(),
+        };
+        self.file(name, data)
+    }
     pub fn file(&mut self, name: String, data: Vec<u8>) { self.app.event(Event::File { name, data }) }
+    pub fn handles_back(&self) -> bool { self.app.handles_back() }
     pub fn back(&mut self) { self.app.event(Event::Back) }
     pub fn hide(&mut self) { self.app.event(Event::Hide) }
     pub fn show(&mut self) { self.app.event(Event::Show) }

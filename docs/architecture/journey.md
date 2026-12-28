@@ -2,6 +2,12 @@
 
 主页左上角打开来信。点「旅程行囊」核对自己要带走的记录，再导出 `infinity-journey.infinity`。另一台设备可以从游戏中选择文件，桌面原生版也可以从命令行打开该文件。预览只显示读取到的记录。取消预览不会换旅程。进入副本后，返回行囊可切回本机。再次带入文件会先询问是否替换，替换前应把原副本另存。
 
+## 从提供方到预览
+
+[分块读取器](../research/intake.md)独立于行囊格式。选择器和异步读入都属于打开它的那次访问。平台通过 `Host::import_progress` 报告已读量和可选的总量，`Host::cancel_import` 用于退出、中途切换和内存警告。代号及已读字节只留在运行时。其间不会预写行囊、改变世界种子或切换旅程。
+
+遇到超限、长度变化或读取错误时，不把非空前缀当成来信。正常读完后，原有的文件分派和内容验证按实际类型处理。移动原生读取期间一次只允许一个请求。操作系统仍在等待云盘时，取消接收不保证该系统调用立即返回。
+
 ## 两份旅程的边界
 
 游戏使用同一个 Rust 存档实现。Web 适配器将键值交给 IndexedDB，原生适配器把键映射成用户存档目录里的文件。所有入口均在本机处理。导出的文件包含玩家写的名称和程序，也可能附带未公开的创作。文件有损坏检查，没有加密或签名。只与信任的人交换。
@@ -97,6 +103,7 @@
 
 ```bash
 cargo build --locked -p inf-native
+cargo build --locked -p inf-game --example journey_check
 export INFINITY_DESKTOP="$PWD/target/debug/infinity"
 cd platforms/web
 npx playwright test --project=phone-webgl --workers=1 --retries=0 --grep @travel tests/journey.spec.ts tests/relay.spec.ts tests/ferry-trip.spec.ts tests/loom-trip.spec.ts tests/imprint.spec.ts tests/reef.spec.ts
@@ -105,3 +112,7 @@ npx playwright test --project=phone-webgl --workers=1 --retries=0 --grep @travel
 浏览器用触摸控制暂停三体世界并下载文件。独立 Linux 进程用系统参数打开文件，通过 X11 点击进入、查看沙盒、打开图纸并切换回声，再导出一份新文件。浏览器重新选择新文件，读回回声图纸和三体世界。程序只向测试驱动提供已经绘制的触控位置和数字摘要。测试驱动不改游戏状态或写入存档目录。
 
 Web 发布报告中的 `round-trip.json` 记录五个节点的模拟时刻、天体数和世界摘要。实验只要求同一固定时刻这份快照的读回结果相符。它不能说明任意设备长时间模拟后一定逐位相同。
+
+这一轮还检查「原样转寄」。空白手机视口切入刚收到的副本，在修改任何内容前立即导出 `reexport.infinity`。`game/examples/journey_check.rs` 读取两份文件的格式和校验，分别用原始内容重编码并确认规范形式。随后只把第一份的 `Profile::played` 改到新的累计时长，要求重新编码结果和第二份文件逐字节相同。游玩时长须有限且不倒退。外层和内层校验都会重算。没有忽略固定偏移或跳过整个玩家资料块。
+
+手动复核两份直接转寄的行囊可用 `cargo run --locked -p inf-game --example journey_check -- 之前.infinity 之后.infinity`。它只比较受控转寄前后的内容，不能替代游戏对关卡和引用的完整验证。正式测试另记录两份文件的 SHA-256、字节数、格式版本、块数和时长。重打包的结果只针对没有编辑、没有继续模拟的同格式旅程。

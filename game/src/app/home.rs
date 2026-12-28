@@ -48,6 +48,7 @@ impl Screen for Home {
     fn name(&self) -> &'static str {
         "home"
     }
+    fn handles_back(&self) -> bool { self.mail.visible() }
     fn peek(&self) -> String {
         self.sky.peek()
     }
