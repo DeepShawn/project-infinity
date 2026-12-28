@@ -141,6 +141,7 @@ fn terrain_matches_all_draws() {
     crate::spectrum::compare(&mut r);
     crate::space::images::compare_batches(&mut r);
     crate::space::images::compare_grains(&mut r);
+    crate::space::corona::compare(&mut r);
     crate::space::optics::compare(&r.gpu);
     crate::space::optics::silhouette(&mut r);
     for dpr in [1., 1.5, 2., 3.] {

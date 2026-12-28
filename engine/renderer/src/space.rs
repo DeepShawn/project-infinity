@@ -10,6 +10,8 @@ mod dust;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) mod images;
 #[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) mod corona;
+#[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) mod optics;
 
 const _: () = assert!(size_of::<Inst>() == batch::STRIDE as usize);

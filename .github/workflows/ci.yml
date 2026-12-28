@@ -70,7 +70,7 @@ jobs:
           sudo apt-get install -y -qq mesa-vulkan-drivers libgl1-mesa-dri libegl1 libgles2 xvfb xauth
           xvfb-run -a cargo run --locked --quiet -p inf-game --example spectrum | tee spectrum.log
           grep -q '^spectrum compared 813138 real launches$' spectrum.log
-      - name: 逐像素核验地形、透镜副本回收与重建
+      - name: 逐像素核验地形、透镜、天幕与日冕
         if: matrix.terrain
         run: |
           set -eo pipefail
@@ -85,6 +85,7 @@ jobs:
             test "$(grep -c '0 mismatches outside the round-off band$' "terrain-$api.log")" = 4
             test "$(grep -c 'changed pixels 0$' "terrain-$api.log")" = 3
             test "$(grep -c '^space .* mismatches 0$' "terrain-$api.log")" = 3
+            test "$(grep -c '^corona .* different pixels 0$' "terrain-$api.log")" = 4
             grep -q '^lens cache, auxiliary flush changed 0, payload .* -> 0, lens binding false,' "terrain-$api.log"
             test "$(grep -c '^lens crop .* maximum [01]$' "terrain-$api.log")" = 10
             grep -q '^lens idle frames 119, reset, 120,' "terrain-$api.log"
@@ -97,6 +98,12 @@ jobs:
             else
               grep -q '^spectrum: GL retains' "terrain-$api.log"
             fi
+            first=skip
+            if [ "$api" = gl ]; then first=force; fi
+            INFINITY_CLASH_FIRST="$first" INFINITY_TERRAIN_GPU="$api" xvfb-run -a cargo test --locked -p inf-game --lib \
+              invisible_sky_matches_forced_draws -- --ignored --nocapture | tee -a "terrain-$api.log"
+            test "$(grep -c '^Clash frame .* specks 602 .* changed 0$' "terrain-$api.log")" = 10
+            test "$(grep -c '^Clash ocean chart .* different pixels ' "terrain-$api.log")" = 2
           done
       # Failed attempts keep their logs without competing with a later
       # successful receipt under the same artifact name.

@@ -1,0 +1,87 @@
+Clash Vulkan llvmpipe (LLVM 19.1.7, 256 bits)
+Clash forced first false
+Clash frame 0 hash c0ac29e247838c3b specks 602 colors 3637 changed 0
+Clash frame 1 hash 15a078836541d05c specks 602 colors 3634 changed 0
+Clash frame 2 hash 2436ebd2ed3c59be specks 602 colors 3603 changed 0
+Clash frame 3 hash 07b58c8020b808a3 specks 602 colors 3685 changed 0
+Clash frame 4 hash 2dc48b70c166cdd7 specks 602 colors 3691 changed 0
+Clash frame 5 hash 5f1c99590a035c46 specks 602 colors 3732 changed 0
+Clash frame 6 hash 7f89575e261eb8c8 specks 602 colors 3830 changed 0
+Clash frame 7 hash de56187a22a0b0fc specks 602 colors 3901 changed 0
+Clash frame 8 hash 1ae76c9ac2f7060c specks 602 colors 3863 changed 0
+Clash frame 9 hash 010086ef83c61753 specks 602 colors 3902 changed 0
+Clash elapsed ms, nine warm frames [skip, force] [101.69, 1333.02]
+Clash Vulkan llvmpipe (LLVM 19.1.7, 256 bits)
+Clash forced first true
+Clash frame 0 hash c0ac29e247838c3b specks 602 colors 3637 changed 0
+Clash frame 1 hash 15a078836541d05c specks 602 colors 3634 changed 0
+Clash frame 2 hash 2436ebd2ed3c59be specks 602 colors 3603 changed 0
+Clash frame 3 hash 07b58c8020b808a3 specks 602 colors 3685 changed 0
+Clash frame 4 hash 2dc48b70c166cdd7 specks 602 colors 3691 changed 0
+Clash frame 5 hash 5f1c99590a035c46 specks 602 colors 3732 changed 0
+Clash frame 6 hash 7f89575e261eb8c8 specks 602 colors 3830 changed 0
+Clash frame 7 hash de56187a22a0b0fc specks 602 colors 3901 changed 0
+Clash frame 8 hash 1ae76c9ac2f7060c specks 602 colors 3863 changed 0
+Clash frame 9 hash 010086ef83c61753 specks 602 colors 3902 changed 0
+Clash elapsed ms, nine warm frames [skip, force] [73.85, 944.18]
+Clash Vulkan llvmpipe (LLVM 19.1.7, 256 bits)
+Clash forced first false
+Clash frame 0 hash c0ac29e247838c3b specks 602 colors 3637 changed 0
+Clash frame 1 hash 15a078836541d05c specks 602 colors 3634 changed 0
+Clash frame 2 hash 2436ebd2ed3c59be specks 602 colors 3603 changed 0
+Clash frame 3 hash 07b58c8020b808a3 specks 602 colors 3685 changed 0
+Clash frame 4 hash 2dc48b70c166cdd7 specks 602 colors 3691 changed 0
+Clash frame 5 hash 5f1c99590a035c46 specks 602 colors 3732 changed 0
+Clash frame 6 hash 7f89575e261eb8c8 specks 602 colors 3830 changed 0
+Clash frame 7 hash de56187a22a0b0fc specks 602 colors 3901 changed 0
+Clash frame 8 hash 1ae76c9ac2f7060c specks 602 colors 3863 changed 0
+Clash frame 9 hash 010086ef83c61753 specks 602 colors 3902 changed 0
+Clash elapsed ms, nine warm frames [skip, force] [77.57, 896.44]
+Clash Vulkan llvmpipe (LLVM 19.1.7, 256 bits)
+Clash forced first true
+Clash frame 0 hash c0ac29e247838c3b specks 602 colors 3637 changed 0
+Clash frame 1 hash 15a078836541d05c specks 602 colors 3634 changed 0
+Clash frame 2 hash 2436ebd2ed3c59be specks 602 colors 3603 changed 0
+Clash frame 3 hash 07b58c8020b808a3 specks 602 colors 3685 changed 0
+Clash frame 4 hash 2dc48b70c166cdd7 specks 602 colors 3691 changed 0
+Clash frame 5 hash 5f1c99590a035c46 specks 602 colors 3732 changed 0
+Clash frame 6 hash 7f89575e261eb8c8 specks 602 colors 3830 changed 0
+Clash frame 7 hash de56187a22a0b0fc specks 602 colors 3901 changed 0
+Clash frame 8 hash 1ae76c9ac2f7060c specks 602 colors 3863 changed 0
+Clash frame 9 hash 010086ef83c61753 specks 602 colors 3902 changed 0
+Clash elapsed ms, nine warm frames [skip, force] [80.65, 1132.18]
+Clash Vulkan llvmpipe (LLVM 19.1.7, 256 bits)
+Clash forced first false
+Clash frame 0 hash c0ac29e247838c3b specks 602 colors 3637 changed 0
+Clash frame 1 hash 15a078836541d05c specks 602 colors 3634 changed 0
+Clash frame 2 hash 2436ebd2ed3c59be specks 602 colors 3603 changed 0
+Clash frame 3 hash 07b58c8020b808a3 specks 602 colors 3685 changed 0
+Clash frame 4 hash 2dc48b70c166cdd7 specks 602 colors 3691 changed 0
+Clash frame 5 hash 5f1c99590a035c46 specks 602 colors 3732 changed 0
+Clash frame 6 hash 7f89575e261eb8c8 specks 602 colors 3830 changed 0
+Clash frame 7 hash de56187a22a0b0fc specks 602 colors 3901 changed 0
+Clash frame 8 hash 1ae76c9ac2f7060c specks 602 colors 3863 changed 0
+Clash frame 9 hash 010086ef83c61753 specks 602 colors 3902 changed 0
+Clash elapsed ms, nine warm frames [skip, force] [87.57, 1134.25]
+Clash Vulkan llvmpipe (LLVM 19.1.7, 256 bits)
+Clash forced first true
+Clash frame 0 hash c0ac29e247838c3b specks 602 colors 3637 changed 0
+Clash frame 1 hash 15a078836541d05c specks 602 colors 3634 changed 0
+Clash frame 2 hash 2436ebd2ed3c59be specks 602 colors 3603 changed 0
+Clash frame 3 hash 07b58c8020b808a3 specks 602 colors 3685 changed 0
+Clash frame 4 hash 2dc48b70c166cdd7 specks 602 colors 3691 changed 0
+Clash frame 5 hash 5f1c99590a035c46 specks 602 colors 3732 changed 0
+Clash frame 6 hash 7f89575e261eb8c8 specks 602 colors 3830 changed 0
+Clash frame 7 hash de56187a22a0b0fc specks 602 colors 3901 changed 0
+Clash frame 8 hash 1ae76c9ac2f7060c specks 602 colors 3863 changed 0
+Clash frame 9 hash 010086ef83c61753 specks 602 colors 3902 changed 0
+Clash elapsed ms, nine warm frames [skip, force] [69.60, 890.17]
+Vulkan / llvmpipe (LLVM 19.1.7, 256 bits)
+corona distant colors 18115 different pixels 0
+readback distant [current, reference] ms [[25.059, 24.768, 24.633, 25.737, 25.117, 24.826, 25.572, 26.116], [49.468, 48.851, 49.215, 49.667, 49.703, 49.740, 49.409, 49.358]]
+corona middle colors 13857 different pixels 0
+readback middle [current, reference] ms [[18.642, 15.227, 14.828, 14.758, 20.240, 19.767, 20.041, 19.861], [35.862, 19.868, 19.127, 18.686, 27.554, 26.886, 26.804, 26.798]]
+corona close colors 2219 different pixels 0
+readback close [current, reference] ms [[9.166, 9.027, 9.498, 8.958, 9.105, 8.899, 9.229, 9.201], [11.233, 11.024, 11.046, 11.319, 11.371, 10.822, 11.071, 11.385]]
+corona edges colors 3865 different pixels 0
+readback edges [current, reference] ms [[19.029, 19.334, 19.613, 19.391, 19.204, 18.780, 30.785, 26.427], [25.520, 26.002, 26.491, 25.422, 26.049, 25.970, 32.192, 22.152]]

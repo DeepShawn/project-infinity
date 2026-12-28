@@ -7,7 +7,7 @@ use crate::{Frame, Layer, Look, Renderer};
 use inf_core::v3;
 use std::sync::atomic::Ordering;
 
-fn body(i: usize, all_stars: bool) -> Ball {
+pub(super) fn body(i: usize, all_stars: bool) -> Ball {
     // The wide bodies overlap. Alternate their tint and tilt three rings
     // so an incorrect instance base or ordering changes actual pixels.
     let d = 18. - i as f64 * 0.45;

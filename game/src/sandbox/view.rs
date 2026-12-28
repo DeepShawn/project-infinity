@@ -1,5 +1,8 @@
 //! What the hand-made universe looks like.
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod sky_test;
+
 use super::{scenes::WIDE, *};
 use crate::{app::work::{Done, Task}, explore::{galaxy_seed, view::sunlight}};
 use inf_core::{Rng, hash, smoothstep};
@@ -118,10 +121,7 @@ impl Painter {
         if c.bodies.iter().any(|b| b.kind == BodyKind::Hole) { self.fed += (lost * 0.02).min(0.3) + w.happened.iter().filter(|e| matches!(e, Event::Absorb { .. })).count() as f32 * 0.5 }
         if w.lever != 0. { self.fed = (self.fed * (-0.22 * dt).exp()).min(1.6); }
     }
-    /// Fetches surfaces and paints the sky.
-    pub fn tend(&mut self, w: &World, eye: &Eye, r: &mut Renderer, tan: [f64; 2], home: u64, submit: &mut dyn FnMut(Task) -> u64) {
-        let c = w.now();
-        // ---- the sky of the galaxy everything here belongs to ----
+    fn tend_sky(&mut self, w: &World, r: &mut Renderer, home: u64) {
         // One with a small heart, so that its light stays a band across a dark sky.
         let g = self.galaxy.get_or_insert_with(|| (0..12).map(|k| Galaxy::new(galaxy_seed(home, k), &Rules::home())).min_by(|a, b| a.bulge.total_cmp(&b.bulge)).unwrap());
         // The band of the galaxy passes slantwise behind what the scene is about, a good way from its bright heart.
@@ -143,6 +143,14 @@ impl Painter {
                 self.sky = Some((key, done));
             }
         }
+    }
+
+    /// The intergalactic camera sees the simulated discs, never the inside
+    /// of the home galaxy. Skip its cube and star buffer, even on a cold
+    /// start or after device loss. Planets still need their own charts.
+    pub fn tend(&mut self, w: &World, eye: &Eye, r: &mut Renderer, tan: [f64; 2], home: u64, submit: &mut dyn FnMut(Task) -> u64) {
+        if w.unit != WIDE { self.tend_sky(w, r, home) }
+        let c = w.now();
         // ---- faces ----
         let px = r.scene_size().1 as f64 * 0.5 / tan[1];
         let from = eye.eye(c);
@@ -330,7 +338,7 @@ impl Painter {
         let s = &*self;
         let mut look = Look { tan: tan.map(|v| v as f32), time: clock, ao: 0.0, ..Look::default() };
         look.exposure *= if wide { 1.15 } else { 1.0 };
-        let sky = match s.sky { Some((_, true)) => smoothstep(0.0, 40.0, (s.frame - s.lit) as f64) as f32 * if wide { 0.0 } else { 1.0 }, _ => 0.0 };
+        let sky = match s.sky { Some((_, true)) if !wide => smoothstep(0.0, 40.0, (s.frame - s.lit) as f64) as f32, _ => 0.0 };
         let near = (d * 1e-3).clamp(1e-13, 10.0);
         // The texture is only a gas model, but its phase follows the world.
         // Rewinding a paused lens should restore the same wisps.
