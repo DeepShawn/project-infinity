@@ -107,12 +107,16 @@ def web(folder, out):
     for name in ["index.html", "lab.html", "sw.js", "manifest.webmanifest", "wasm/audio.wasm"]:
         require((folder / "web" / name).is_file(), "缺少 " + name)
     check_web_engine(folder / "web")
-    reports = sorted(folder.glob("browser-*/report.json"))
-    # 8 WebGL + 2 WebGPU + 2 expedition, then 2 WebKit runs. Keep
-    # this independent of the matrix so a dropped job cannot pass unnoticed.
-    tasks = {p.parent.name for p in reports}
-    required = {f"browser-chromium-{i}" for i in range(12)} | {"browser-webkit-12", "browser-webkit-13"}
+    # Keep an independent release contract. The packaging test exercises it
+    # with the actual workflow's browser names and global strategy.job-index.
+    # 5 phone + 2 landscape + 2 tablet + 2 desktop + 2 GPU + 2 expedition.
+    required = {f"browser-chromium-{i}" for i in range(15)} | {"browser-webkit-15", "browser-webkit-16"}
+    tasks = {p.name for p in folder.glob("browser-*")}
     require(tasks == required, f"浏览器分片不匹配 {sorted(tasks ^ required)}")
+    reports = [folder / name / "report.json" for name in sorted(required)]
+    for report in reports:
+        for f in (report, report.with_suffix(".xml")):
+            require(f.is_file() and f.stat().st_size, f"缺少浏览器报告 {f}")
     entries = {"chromium": Counter(), "webkit": Counter()}
     rows = ["| 浏览器任务 | 首次通过 | 重试后通过 | 跳过 | 失败 |", "|---|---:|---:|---:|---:|"]
     for p in reports:

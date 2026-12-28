@@ -3,6 +3,7 @@ import datetime as dt
 import hashlib
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from zipfile import ZipFile
@@ -418,7 +419,14 @@ class EvidenceTests(unittest.TestCase):
             plans = root / "plans"
             plans.mkdir()
             catalog = {"chromium": [], "webkit": []}
-            for i, browser in enumerate(["chromium"] * 12 + ["webkit"] * 2):
+            # Read the producer's matrix, not a second copy of the old counts.
+            # The workflow uses inline entries and a global job-index across both engines.
+            workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml").read_text()
+            job = workflow.split("\n  browser:\n", 1)[1].split("\n    steps:", 1)[0]
+            matrix = re.findall(r"^\s*-\s*\{\s*browser:\s*(\w+),", job, re.M)
+            self.assertIn('name: "browser-${{ matrix.browser }}-${{ strategy.job-index }}"', workflow)
+            self.assertTrue(matrix)
+            for i, browser in enumerate(matrix):
                 with self.assertRaises(ValueError):
                     web(root, out)
                 folder = root / f"browser-{browser}-{i}"
@@ -430,15 +438,37 @@ class EvidenceTests(unittest.TestCase):
                 catalog[browser].append(suite)
                 data = {"stats": stats, "suites": [suite]}
                 (folder / "report.json").write_text(json.dumps(data))
-                (folder / "report.xml").touch()
+                (folder / "report.xml").write_text("<testsuites/>")
             for browser, suites in catalog.items():
                 (plans / (browser + ".json")).write_text(json.dumps({"suites": suites}))
-            self.assertIn("browser-webkit-13", "".join(web(root, out)))
-            wrong = root / "browser-chromium-12"
-            (root / "browser-chromium-11").rename(wrong)
+            self.assertIn(folder.name, "".join(web(root, out)))
+            for index, engine in enumerate(matrix):
+                shard = root / f"browser-{engine}-{index}"
+                hidden = root / "removed"
+                shard.rename(hidden)
+                with self.assertRaisesRegex(ValueError, "分片不匹配"):
+                    web(root, out)
+                hidden.rename(shard)
+            wrong = root / f"browser-chromium-{i}"
+            folder.rename(wrong)
             with self.assertRaisesRegex(ValueError, "分片不匹配"):
                 web(root, out)
-            wrong.rename(root / "browser-chromium-11")
+            wrong.rename(folder)
+            for name in ("report.json", "report.xml"):
+                good = folder / name
+                body = good.read_bytes()
+                good.unlink()
+                with self.assertRaisesRegex(ValueError, "缺少浏览器报告"):
+                    web(root, out)
+                good.touch()
+                with self.assertRaisesRegex(ValueError, "缺少浏览器报告"):
+                    web(root, out)
+                good.write_bytes(body)
+            extra = root / "browser-extra"
+            extra.mkdir()
+            with self.assertRaisesRegex(ValueError, "分片不匹配"):
+                web(root, out)
+            extra.rmdir()
             for q in ("phone", "unlisted"):
                 suite["specs"][0]["tests"][1]["projectName"] = q
                 (folder / "report.json").write_text(json.dumps(data))
