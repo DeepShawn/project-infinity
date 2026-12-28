@@ -9,10 +9,12 @@ import sys
 import tempfile
 
 if __package__:
+    from . import sonar_check
     from .ios_check import screen as dimensions
     from .tide_check import verify_images
     from .window_check import Window, Target, command, healthy
 else:
+    import sonar_check
     from ios_check import screen as dimensions
     from tide_check import verify_images
     from window_check import Window, Target, command, healthy
@@ -73,6 +75,7 @@ def complete(out):
     for name in ROUTE:
         cursor = actual.index(states[name], cursor) + 1
     verify_images(out, record, log)
+    sonar_check.complete(out)
     return record
 
 
@@ -81,7 +84,7 @@ def observe(executable, directory):
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as profile:
         env = dict(os.environ, INFINITY_DATA=profile, INFINITY_ACOUSTIC_TEST="1")
-        app = subprocess.Popen([executable, "--window", "60", "--out", str(out)], env=env)
+        app = subprocess.Popen([executable, "--window", "105", "--out", str(out)], env=env)
         try:
             w = Window(out, app=app)
             w.xid = command("xdotool", "search", "--sync", "--onlyvisible", "--pid", w.pid).decode().splitlines()[-1]
@@ -115,12 +118,15 @@ def observe(executable, directory):
                     command("xdotool", "mouseup", 1)
                 start, end, back, _ = reading(name)
             w.tap(back)
-            reading("return")
+            instrument = reading("return")
             validate(states)
-            if app.wait(timeout=80) != 0 or not (out / "window.png").is_file():
+            ears_steps = w.steps.copy()
+            w.tap(instrument)
+            sonar_check.observe(w)
+            if app.wait(timeout=125) != 0 or not (out / "window.png").is_file():
                 raise RuntimeError("Missing native window")
             healthy(w.log.read_text(), w.pid, w.pid)
-            (out / "ears.json").write_text(json.dumps({"states": states, "steps": w.steps}, indent=2)+"\n")
+            (out / "ears.json").write_text(json.dumps({"states": states, "steps": ears_steps}, indent=2)+"\n")
             complete(out)
         finally:
             if app.poll() is None:

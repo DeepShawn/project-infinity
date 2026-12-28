@@ -648,3 +648,31 @@ fn an_echo_journey_checks_arrivals_and_the_station_clock() {
     assert!(switch(&mut h, &mut p, None));
     assert_eq!(h.load(SLOT), None);
 }
+
+#[test]
+fn listening_array_is_rebuilt_from_the_chosen_microphones() {
+    use crate::sonar::{Book, Field, Array, SLOT};
+    let mut h = Quiet::default();
+    let mut p = Profile::default();
+    let mut book = Book::default();
+    let room = Field::new(2, true).unwrap();
+    assert!(book.mark(&room, Array { selected: 192, turn: true }));
+    let bytes = book.write();
+    h.save(SLOT, Some(&bytes));
+    let pack = Pack::collect(&h, &p).unwrap();
+    assert_eq!(pack.info.ears, Some(1));
+    assert_eq!(pack.base.get::<u16>(PASS), Ok(Some(WITH_EARS)));
+    let mut wrong = pack.base.clone();
+    wrong.put(PASS, &WITH_RAYS);
+    assert!(Pack::inspect(wrong).is_none());
+    let mut bad = pack.base.clone();
+    let mut flat = bytes;
+    flat[4] = 0;
+    bad.put(b"EARS", &flat);
+    assert!(Pack::inspect(bad).is_none());
+    h.save(SLOT, None);
+    assert!(switch(&mut h, &mut p, Some(pack)));
+    assert_eq!(h.load(SLOT).unwrap(), bytes);
+    assert!(switch(&mut h, &mut p, None));
+    assert_eq!(h.load(SLOT), None);
+}

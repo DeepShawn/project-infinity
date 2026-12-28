@@ -82,19 +82,29 @@ def verify(root):
         cmd = (root / (name + ".bin")).read_bytes()
         check(hashlib.sha256(cmd).hexdigest() == e["packet"], "Packet digest")
         onsets[name] = verify_strike(e, cmd)
-    check([v["file"] for v in data["tracks"]] == list(TRACKS), "Missing track")
-    for track in data["tracks"]:
+    verify_tracks(root, data["tracks"], TRACKS, events, onsets)
+    return dict(build=data["build"], audio=data["worklet"], events=onsets, tracks=len(TRACKS))
+
+
+def verify_tracks(root, tracks, orders, events, onsets):
+    check([v["file"] for v in tracks] == list(orders), "Missing track")
+    digests = {}
+    for track in tracks:
         name = track["file"]
-        check(track["order"] == TRACKS[name], "Track order")
+        check(track["order"] == orders[name], "Track order")
         src = root / name
         check(hashlib.sha256(src.read_bytes()).hexdigest() == track["sha256"], "WAV digest")
         with wave.open(str(src)) as audio:
             count = sum(events[n]["frames"] for n in track["order"])
+            check(track["sampleRate"] == RATE and 0 < track["adjust"] < math.inf, "Track gain or rate")
+            near(track["seconds"], count / RATE, "Track duration")
             check((audio.getnchannels(), audio.getsampwidth(), audio.getframerate(), audio.getnframes())
                   == (2, 2, RATE, count), "PCM format")
             for event in track["order"]:
                 entry = events[event]
                 samples = audio.readframes(entry["frames"])
+                check(len(samples) == 4 * entry["frames"], "Truncated PCM " + event)
+                digests[event] = hashlib.sha256(samples).hexdigest()
                 onset, peak = [-1, -1], [0, 0]
                 for i, (v,) in enumerate(struct.iter_unpack("<h", samples)):
                     ch = i % 2
@@ -105,7 +115,7 @@ def verify(root):
                 for actual, raw in zip(peak, entry["peak"], strict=True):
                     check(0 < actual < 32767 and abs(raw * track["adjust"] * 32767 - actual) <= 0.51,
                           "Changed volume " + event)
-    return dict(build=data["build"], audio=data["worklet"], events=onsets, tracks=len(TRACKS))
+    return digests
 
 
 if __name__ == "__main__":

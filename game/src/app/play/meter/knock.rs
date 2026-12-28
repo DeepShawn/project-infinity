@@ -18,6 +18,7 @@ pub(super) struct Scope {
     fired: Option<f64>,
     pulses: u32,
     guide: bool,
+    pub(super) sonar: bool,
 }
 impl Scope {
     pub(super) fn new(s: &Session, eye: Eye, line: Reading) -> Self {
@@ -33,6 +34,7 @@ impl Scope {
             fired: None,
             pulses: 0,
             guide: false,
+            sonar: false,
         };
         m.read(s);
         m
@@ -222,14 +224,38 @@ impl Scope {
         {
             self.guide = !self.guide
         }
-        p.text(
-            mid,
-            head + 5. * u,
-            17. * u,
-            "叩门  ·  声路",
-            Align::Center,
-            of(IVORY, 1.),
-        );
+        if self.guide {
+            p.text(
+                mid,
+                head + 5. * u,
+                17. * u,
+                "叩门  ·  声路",
+                Align::Center,
+                of(IVORY, 1.),
+            );
+        } else {
+            p.text(
+                mid - 66. * u,
+                head + 5. * u,
+                17. * u,
+                "叩门",
+                Align::Center,
+                of(IVORY, 1.),
+            );
+            if p.pill(
+                id("sonar"),
+                mid - 29. * u,
+                head - 17. * u,
+                128. * u,
+                34. * u,
+                "听见第四维  〉",
+                false,
+            ) {
+                self.sonar = true;
+                self.fired = None;
+                p.sound.push(Snd::CancelPending)
+            }
+        }
         if self.guide {
             let rows = [
                 (

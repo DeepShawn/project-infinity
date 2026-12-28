@@ -17,6 +17,7 @@ mod ripple;
 mod reef;
 mod sling;
 mod bezel;
+mod sonar;
 pub mod beast;
 pub mod ride;
 pub mod explore;
@@ -309,6 +310,7 @@ impl App {
             "atlas" => Box::new(atlas::Atlas::new(&self.profile)),
             "braid" => Box::<braid::Voyage>::default(),
             crate::ripple::SLOT => Box::new(ripple::Coast::open(self.host.as_ref())),
+            crate::sonar::SLOT => Box::new(sonar::Bank::open(self.host.as_ref())),
             crate::sling::SLOT => Box::new(sling::Range::open(self.host.as_ref())),
             crate::reef::SLOT => Box::new(reef::Artist::new(self.host.as_ref())),
             crate::reef::INCOMING => {
@@ -439,9 +441,8 @@ impl App {
             match self.next.take() {
                 Some(Go::Push(s)) => {
                     // Preserve the active world at the last step before a
-                    // system file preview or the optical bench, which points
-                    // its recovery checkpoint at this underlying world.
-                    if matches!(s.name(), "journey" | "bezel") && self.screen() != "home" {
+                    // system file preview or an instrument that suspends it.
+                    if matches!(s.name(), "journey" | "bezel" | "sonar") && self.screen() != "home" {
                         self.preserve();
                     }
                     // A reef letter owns a complete wave history. Reading

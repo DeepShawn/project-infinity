@@ -189,6 +189,45 @@ if (binary) {
     return reading
   }
 
+  async function listen(g: Game, first: boolean) {
+    await g.tap('rooms')
+    await g.reaches('atlas')
+    await g.tap('room:17')
+    await g.tap('enter')
+    await g.reaches('chamber')
+    await expect.poll(async()=>Number((await g.peek()).tick)).toBeGreaterThan(4)
+    await g.tap('ruler')
+    await g.tap('ruler-knock')
+    await g.tap('sonar')
+    await g.reaches('sonar')
+    await g.tap('ear-stage:2')
+    if (first) {
+      await expect.poll(()=>g.peek()).toMatchObject({book:0,mask:0,turn:false})
+      await g.tap('ear-pick:6')
+      await g.tap('ear-pick:7')
+      await expect.poll(()=>g.peek()).toMatchObject({groups:36,unique:false})
+      await g.tap('ear-change')
+      await g.tap('ear-save')
+    }
+    await expect.poll(()=>g.peek()).toMatchObject({
+      stage:2,turn:true,mask:192,book:1,unique:true,groups:81,marked:true,hunt:null,
+      sites:[[0,0,1,-1],[0,0,1,1]],
+      time:[[0,0,0,0,0,0,112,116],[0,0,0,0,0,0,89,116]],
+    })
+    const proof=await g.peek()
+    await g.capture(first?'sent-array':'returned-array')
+    // A saved layout is enough to reproduce the unsolved counterexample.
+    await g.tap('ear-change')
+    await expect.poll(()=>g.peek()).toMatchObject({
+      turn:false,groups:36,twins:45,sites:proof.sites,time:Array(2).fill([0,0,0,0,0,0,92,116]),
+    })
+    await g.tap('ear-back')
+    await g.reaches('chamber')
+    await g.page.goto('about:blank')
+    await g.open()
+    return proof
+  }
+
   async function thirdRoom(g: Game) {
     await g.tap('braid')
     await g.reaches('braid')
@@ -207,6 +246,7 @@ if (binary) {
   test('网页行囊在 Linux 修改图纸后回到手机浏览器 @travel', async ({ browser, page }, info) => {
     test.setTimeout(360_000)
     const origin = await new Game(page, info).open()
+    const sentArray=await listen(origin,true)
     await thirdRoom(origin)
     const r = await origin.spot('shot-map')
     await page.touchscreen.tap(r.x + r.w * 21.5 / 41, r.y + r.h * 5.5 / 41)
@@ -239,7 +279,7 @@ if (binary) {
     await promisify(execFile)('xvfb-run', script, { timeout: 190_000 })
     const record = JSON.parse(await readFile(join(output, 'travel.json'), 'utf8'))
     const expected = { tick: frozen.tick, hash: frozen.hash, bodies: 3 }
-    const transfer = { ...expected, bows: 1, rays: 1 }
+    const transfer = { ...expected, bows: 1, rays: 1, ears: 1 }
     expect(record.nativeRain).toMatchObject({ ...cloud, done: 1, marked: true })
     expect(record.nativeRain.duration).toBeCloseTo(Number(webRain.duration), 7)
     expect(record.imported).toMatchObject({ ...transfer, drafts: 0, preview: true })
@@ -251,7 +291,7 @@ if (binary) {
     const g = await new Game(await destination.newPage(), info).open()
     await review(g)
     const empty = await g.peek()
-    expect(empty).toMatchObject({ preview: false, bows: 0, rays: 0, bodies: 0, drafts: 0 })
+    expect(empty).toMatchObject({ preview: false, bows: 0, rays: 0, ears: 0, bodies: 0, drafts: 0 })
     await g.tap('back')
     await g.reaches('home')
     await openFile(g, join(output, 'infinity-journey.infinity'))
@@ -259,6 +299,8 @@ if (binary) {
     expect(preview).toMatchObject({ ...transfer, drafts: 1, preview: true })
     await g.tap('carry')
     await g.reaches('home')
+    const returnedArray=await listen(g,false)
+    expect(returnedArray).toEqual(sentArray)
     await thirdRoom(g)
     const returned = await g.peek()
     expect(returned).toMatchObject({ ...solution, marked: true, done: 1, delivered: false, clock: 0 })
@@ -284,7 +326,7 @@ if (binary) {
       expect(returnedClock[k]).toEqual(sentClock[k])
     g.clean()
     await destination.close()
-    const evidence = { web: frozen, ...record, empty, preview, drawing, reopened, webRain, shot, returned, sentClock, returnedClock }
+    const evidence = { web: frozen, ...record, empty, preview, drawing, reopened, webRain, shot, returned, sentClock, returnedClock, sentArray, returnedArray }
     await writeFile(info.outputPath('round-trip.json'), JSON.stringify(evidence, null, 2) + '\n')
   })
 }

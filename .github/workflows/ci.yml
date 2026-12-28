@@ -50,6 +50,11 @@ jobs:
         run: |
           set -eo pipefail
           cargo run --locked --quiet -p inf-game --example sling | python3 benchmarks/sling.py
+      - name: 用有理数复算听筒读数和四维布阵
+        if: matrix.sling
+        run: |
+          set -eo pipefail
+          cargo run --locked --quiet -p inf-game --example sonar | python3 benchmarks/sonar.py
       - name: 从三关实测星历核对三档星谱与角度明暗
         if: matrix.sling
         run: |
@@ -221,6 +226,8 @@ jobs:
           trap 'kill "$pid" || true' EXIT
           node endurance.mjs http://localhost:4176/project-infinity/ 2 test-results/endurance
           cat test-results/endurance/summary.md >> "$GITHUB_STEP_SUMMARY"
+          node hear.mjs http://localhost:4176/project-infinity/ test-results/endurance/sonar "${GITHUB_SHA:0:7}"
+          python3 ../../benchmarks/listening.py test-results/endurance/sonar
       - uses: actions/upload-artifact@v4
         with: { name: web-endurance, path: platforms/web/test-results/endurance, if-no-files-found: error }
       - if: failure() || cancelled()

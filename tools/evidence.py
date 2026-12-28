@@ -9,6 +9,8 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
+import sys
 import tomllib
 from zipfile import ZipFile
 
@@ -158,6 +160,20 @@ def endurance(folder, out, version, sha):
     return ["", f"另附 {len(marks)} 份连续观测样本，前台运行 {run['elapsed']/1000:.1f} 秒。软件渲染视口的结果见 endurance.md 和 endurance.json。"]
 
 
+def listening(folder, out, version, sha):
+    # Check from scratch after downloading the artifacts. Bind the recorded
+    # results to the worklet shipped in this exact static site.
+    capture = folder / "endurance" / "sonar"
+    proof = json.loads(subprocess.check_output(
+        [sys.executable, "-B", ROOT / "benchmarks/listening.py", capture]))
+    require(proof["build"] == f"{version} · {sha[:7]}", "听阵录音版本不一致")
+    digest = hashlib.sha256((folder / "web/wasm/audio.wasm").read_bytes()).hexdigest()
+    require(proof["worklet"] == digest, "听阵录音使用了不同的声音模块")
+    (out / "listening.json").write_text(json.dumps(proof, ensure_ascii=False, indent=2) + "\n")
+    return ["", "叩门及听阵在浏览器断网重载后记录了 16 次敲击。复查了四段 WAV 的左右起音、"
+            "峰值与转门前后的对照。记录和文件见 listening.json 与 web-endurance 的 sonar 目录。"]
+
+
 def round_trip(folder, out):
     reports = list((folder / "travel").rglob("round-trip.json"))
     require(len(reports) == 1, "缺少双向迁移记录")
@@ -174,6 +190,14 @@ def round_trip(folder, out):
             "未在空白旅程读回发射记录")
     require(all(d[k].get("rays") == 1 for k in ("imported", "exported", "preview"))
             and d["empty"].get("rays") == 0, "归光钟记录未随行囊往返")
+    require(all(d[k].get("ears") == 1 for k in ("imported", "exported", "preview"))
+            and d["empty"].get("ears") == 0, "听阵记录未随行囊往返")
+    for key in ("sentArray", "returnedArray"):
+        q = d.get(key, {})
+        require(q.get("stage") == 2 and q.get("turn") is True and q.get("mask") == 192
+                and q.get("book") == 1 and q.get("unique") is True and q.get("marked") is True
+                and q.get("groups") == 81 and q.get("sites") == [[0, 0, 1, -1], [0, 0, 1, 1]]
+                and q.get("time") == [[0]*6+[112, 116], [0]*6+[89, 116]], f"听阵回算失配 {key}")
     # The independent radial quadrature in benchmarks/clock.py gives these
     # station times at r=5, including a 29-tick wait for the second pulse.
     times = [42.17902483337, 42.18693708710]
@@ -222,6 +246,7 @@ def round_trip(folder, out):
             f"网页和 Linux 的 81 对试射均双中，最后一支在第 {d['nativeRain']['duration']:.6f} 步抵达。试射前后均保留原有进度。"
             f"三体世界在第 {snapshot['tick']} 拍暂停。手机视口导出、Linux 窗口读入、按原速度再次发射、新建回声图纸并导出。"
             f"空白手机视口用带回的归光钟刻度 (292, 35, 116) 重算两束光的抵达时刻，读数从零开始。"
+            "折声阵带回两只斜向听筒和出口方向，两处镜像的第一声分别在 28 与 22.25 毫秒抵达。"
             f"同一视口还复核第三关初速 (21, 35) 与四邻判定，世界摘要均为 `{snapshot['hash']}`。详见 [状态记录](round-trip.json)。"]
 
 
@@ -564,6 +589,7 @@ def native(folder, out):
             shutil.copyfile(proof / "tide/voyage.json", out / "native-tide.json")
             confirm_ears(proof / "ears")
             shutil.copyfile(proof / "ears/ears.json", out / "native-ears.json")
+            shutil.copyfile(proof / "ears/sonar.json", out / "native-sonar.json")
             confirm_ray(proof / "ray")
             shutil.copyfile(proof / "ray/optics.json", out / "native-ray.json")
             confirm_sky(proof / "sky")
@@ -613,6 +639,7 @@ def collect(kind, folder, out):
     summary += (web if kind == "web" else native)(folder, out)
     if kind == "web":
         summary += endurance(folder, out, v, sha)
+        summary += listening(folder, out, v, sha)
         summary += round_trip(folder, out)
         summary += relay_trip(folder, out)
         summary += ferry_trip(folder, out)

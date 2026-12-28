@@ -86,7 +86,7 @@ jobs:
       - name: X11 黑洞之宴与指尖测光
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/ray_check.py target/release/infinity proof/ray
-      - name: X11 叩门单听和转向
+      - name: X11 叩门单听、转向与盲听寻址
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/acoustic_check.py target/release/infinity proof/ears
       # Failed attempts keep their logs without competing with a later

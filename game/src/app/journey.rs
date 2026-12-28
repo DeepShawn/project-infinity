@@ -19,7 +19,7 @@ mod view;
 pub(super) use view::Passage;
 
 // These names are private to the engine. No untrusted file chooses a storage key.
-const FILES: [(&str, &[u8; 4]); 22] = [
+const FILES: [(&str, &[u8; 4]); 23] = [
     ("profile", b"PROF"),
     ("explore", b"EXPL"),
     ("annals", b"ANNA"),
@@ -42,6 +42,7 @@ const FILES: [(&str, &[u8; 4]); 22] = [
     (crate::reef::SLOT, b"ISLE"),
     (crate::sling::SLOT, b"BOWS"),
     (crate::bezel::SLOT, b"RAYS"),
+    (crate::sonar::SLOT, b"EARS"),
 ];
 const PASS: &[u8; 4] = b"PASS";
 const V1: u16 = 1;
@@ -57,6 +58,7 @@ const WITH_WAVES: u16 = 10;
 const WITH_REEFS: u16 = 11;
 const WITH_BOWS: u16 = 12;
 const WITH_RAYS: u16 = 13;
+const WITH_EARS: u16 = 14;
 const LIMIT: usize = 24 << 20;
 const INDEX: &str = "transfer_index";
 const BASE: &str = "transfer_base";
@@ -98,6 +100,7 @@ struct Summary {
     rocks: Option<u32>,
     bows: Option<usize>,
     rays: Option<usize>,
+    ears: Option<usize>,
     scripts: usize,
     courier: usize,
     world: Option<(u64, usize)>,
@@ -281,6 +284,9 @@ impl Pack {
         if s.raw(b"RAYS").is_some() {
             s.put(PASS, &WITH_RAYS);
         }
+        if s.raw(b"EARS").is_some() {
+            s.put(PASS, &WITH_EARS);
+        }
         let mut pack = Self::inspect(s)?;
         pack.info.omitted = omitted;
         Some(pack)
@@ -296,7 +302,9 @@ impl Pack {
     fn inspect(mut s: Save) -> Option<Self> {
         if s.kind != Kind::Profile
             || s.get::<u16>(PASS).ok()??
-                != if s.raw(b"RAYS").is_some() {
+                != if s.raw(b"EARS").is_some() {
+                    WITH_EARS
+                } else if s.raw(b"RAYS").is_some() {
                     WITH_RAYS
                 } else if s.raw(b"BOWS").is_some() {
                     WITH_BOWS
@@ -378,6 +386,9 @@ impl Pack {
                     info.cities = eras.len()
                 }
             }
+        }
+        if let Some(d) = s.raw(b"EARS") {
+            info.ears = Some(crate::sonar::Book::read(d)?.count());
         }
         if let Some(d) = s.raw(b"RAYS") {
             info.rays = Some(crate::bezel::Book::read(d)?.count());

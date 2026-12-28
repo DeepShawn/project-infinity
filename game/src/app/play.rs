@@ -712,6 +712,8 @@ impl Screen for Play {
         } else if meter_open {
             if self.meter.frame(cx, &self.s, tan, &mut self.cmds) {
                 self.sheet = Sheet::None;
+            } else if self.meter.take_sonar() {
+                go = Go::Push(Box::new(super::sonar::Bank::open(cx.host)));
             }
         } else if self.sheet != Sheet::Menu {
             if outside { self.loom(cx) } else if !over {

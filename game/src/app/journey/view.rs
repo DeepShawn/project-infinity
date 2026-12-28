@@ -72,7 +72,7 @@ impl Screen for Passage {
         let empty = Summary::default();
         let s = self.pack.as_ref().map_or(&empty, |p| &p.info);
         format!(
-            r#"{{"preview":{},"confirm":{},"exportable":{},"tick":{},"bodies":{},"hash":"{:016x}","rooms":{},"marks":{},"drafts":{},"scripts":{},"charts":{},"coast":{},"plate":{},"casts":{},"claims":{},"pins":{},"shores":{},"reefs":{},"bows":{},"rays":{},"courier":{},"cities":{},"visit":{},"omitted":{}}}"#,
+            r#"{{"preview":{},"confirm":{},"exportable":{},"tick":{},"bodies":{},"hash":"{:016x}","rooms":{},"marks":{},"drafts":{},"scripts":{},"charts":{},"coast":{},"plate":{},"casts":{},"claims":{},"pins":{},"shores":{},"reefs":{},"bows":{},"rays":{},"ears":{},"courier":{},"cities":{},"visit":{},"omitted":{}}}"#,
             self.incoming,
             self.confirm,
             self.pack.is_some(),
@@ -93,6 +93,7 @@ impl Screen for Passage {
             s.rocks.unwrap_or(0),
             s.bows.unwrap_or(0),
             s.rays.unwrap_or(0),
+            s.ears.unwrap_or(0),
             s.courier,
             s.cities,
             s.visit.as_ref().map_or(0, |v| v.1),
@@ -250,6 +251,9 @@ impl Screen for Passage {
                     vec![]
                 };
                 let mut detail = detail;
+                if let Some(n) = s.ears {
+                    detail.push(("听见第四维", format!("已辨认 {n} 阵 · 共三阵")));
+                }
                 if let Some(n) = s.rays {
                     detail.push(("归光钟", format!("已校准 {n} 次 · 共三次")));
                 }

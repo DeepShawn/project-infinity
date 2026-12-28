@@ -51,6 +51,7 @@ impl Survey {
         let control = match view {
             "home" if self.acoustic => "rooms",
             "atlas" if self.acoustic => "room:17",
+            "sonar" if self.acoustic => "ear-back",
             "chamber" if self.acoustic && app.spot("knock-rows").is_some() => "knock-rows",
             "chamber" if self.acoustic && app.spot("ruler-knock").is_some() => "ruler-knock",
             "chamber" if self.acoustic => "ruler",
@@ -108,6 +109,7 @@ impl Survey {
         // navigation and validation fields. It runs in timed checks only.
         let flight = match view {
             "chamber" if self.acoustic && control!="ruler" => app.acoustic_measure(),
+            "sonar" if self.acoustic => Some(app.peek()),
             "sandbox" if self.optics => app.optics_measure(),
             "bezel" if self.optics => Some(app.peek()),
             "reef" | "sling" if self.travel => Some(app.peek()),
@@ -138,8 +140,22 @@ impl Survey {
                         }
                     }
                 }
-                if let Some([a,b])=app.spot("knock-back").and_then(|r|center(r,size,scale)) {
-                    log::info!("PROBE hit {view} knock-back {a} {b} {} {}",size.0,size.1);
+                for name in ["knock-back","sonar"] {
+                    if let Some([a,b])=app.spot(name).and_then(|r|center(r,size,scale)) {
+                        log::info!("PROBE hit {view} {name} {a} {b} {} {}",size.0,size.1);
+                    }
+                }
+            }
+            // Log only measured clocks, the visible cursor and enabled controls.
+            // The blind game has no hidden site index to expose.
+            if self.acoustic && view == "sonar" && let Some(value) = next.flight.as_ref() {
+                log::info!("PROBE listening {value}");
+                for name in ["ear-stage:1", "ear-pick:0", "ear-pick:2", "ear-pick:4", "ear-pick:6",
+                    "ear-save", "ear-hunt", "ear-axis:0", "ear-axis:1", "ear-axis:2", "ear-axis:3",
+                    "ear-sound:1", "ear-check", "ear-light:6", "ear-leave"] {
+                    if let Some([a,b])=app.spot(name).and_then(|r|center(r,size,scale)) {
+                        log::info!("PROBE hit {view} {name} {a} {b} {} {}",size.0,size.1);
+                    }
                 }
             }
             if self.optics && view == "sandbox" && let Some(value) = next.flight.as_ref() {

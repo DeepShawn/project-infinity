@@ -216,6 +216,89 @@ try {
    await press('knock-back')
  }
  assert.equal((await peek()).tick,before.tick+2)
+ // Compare positions unresolved by the two oblique microphones, rotate
+ // the far mouth into W, then navigate a blind trial using those same ears.
+ // Only packets actually forwarded to the worklet enter these recordings.
+ const saved=await peek()
+ await press('ruler-knock')
+ await press('sonar')
+ await screen('sonar')
+ await press('ear-stage:2')
+ await press('ear-pick:6')
+ await press('ear-pick:7')
+ await p.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).mask===192)
+ const readings=[]
+ const listen=async(name,row,key='ear-rail:'+row)=>{
+   const k=result.events.length+readings.length
+   if(key)await press(key)
+   await p.waitForFunction(index=>window.observed.length>index,k)
+   const command=Buffer.from(await p.evaluate(i=>window.observed[i],k))
+   const view=await peek()
+   const times=view.time[row]
+   assert.equal(view.playing,row)
+   assert.equal(view.mask,192)
+   assert.equal(view.stage,2)
+   assert.equal(await p.evaluate(()=>navigator.onLine),false)
+   assert.equal(command.length,68)
+   const rec=render(wasm,command,2*sampleRate)
+   const [left,right]=times.slice(6).map(t=>t*240)
+   assert.deepEqual(rec.onset,[Math.min(left,right+20),Math.min(left+20,right)])
+   clips.set(name,rec)
+   await writeFile(join(out,name+'.bin'),command)
+   readings.push({name,row,view,rate:sampleRate,packet:digest(command),onset:rec.onset,peak:rec.peak,
+     float32:rec.float32,frames:rec.samples})
+   await shot(name)
+   console.log(name,times.slice(6),rec.onset,rec.float32.slice(0,12))
+ }
+ await listen('twins-a',0)
+ await listen('twins-b',1)
+ assert.equal(readings[0].float32,readings[1].float32)
+ await press('ear-change')
+ await p.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).unique)
+ await listen('apart-a',0)
+ await listen('apart-b',1)
+ assert.deepEqual(readings[0].view.sites,readings[2].view.sites)
+ assert.notEqual(readings[2].float32,readings[3].float32)
+ // The entry button also emits a UI click in its packet. Press the
+ // signal rail after entering to capture the unaccompanied record.
+ await press('ear-hunt')
+ await p.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).hunt?.round===1)
+ await listen('incoming',0)
+ let step=0
+ const first=readings[4].view
+ // Locate the source by trying real points in the instrument. Don't read
+ // a seed or inject any game state. At worst, 81 auditory comparisons.
+ for(let i=0;i<81;i++){
+   const q=await peek()
+   if(q.time[0].every((t,k)=>t===q.time[1][k]))break
+   // Traverse a reflected ternary Gray code starting from the origin.
+   const sign=(j,n)=>Math.floor(n/3**(j+1))%2 ? -1 : 1
+   let j=0
+   while((i+1)%3**(j+1)===0 && j<3)j++
+   const turns=sign(j,i)===1?1:2
+   for(let pass=0;pass<turns;pass++){
+     const before=(await peek()).sites[0][j]
+     await press('ear-axis:'+j)
+     await p.waitForFunction(([a,v])=>JSON.parse(window.infinity.game.peek()).sites[0][a]!==v,[j,before])
+     step++
+   }
+ }
+ await listen('answer',1,'ear-sound:1')
+ assert.equal(readings[4].float32,readings[5].float32)
+ await press('ear-check')
+ await p.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).hunt?.verdict===1)
+ const found=await peek()
+ assert.equal(found.hunt.attempts,1)
+ assert.equal(found.book,first.book)
+ await press('ear-leave')
+ await press('ear-back')
+ await screen('chamber')
+ await press('knock-back')
+ await p.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).meter?.ear===null)
+ const after=await peek()
+ assert.equal(after.tick,saved.tick)
+ assert.equal(after.hash,saved.hash)
+ result.array={step,found,readings,track:await bundle('array.wav',readings.map(r=>r.name))}
  assert.deepEqual(result.errors,[])
  result.tracks=[await bundle('stereo.wav',['left-ear','front','right-ear']),await bundle('gates.wav',['short-slow','disconnected','long-slow']),await bundle('range.wav',['front','behind'])]
  result.complete=true

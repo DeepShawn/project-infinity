@@ -51,6 +51,9 @@ fn sheet(s: &Session) -> usize {
     c.sheet_of(view::eye(s, 1.).0)
 }
 impl Meter {
+    pub fn take_sonar(&mut self) -> bool {
+        self.acoustic.as_mut().is_some_and(|s| std::mem::take(&mut s.sonar))
+    }
     pub fn open(&mut self, s: &Session) {
         let c = s.now();
         let stations = &c.built.stations;

@@ -333,6 +333,95 @@ try {
       await picture('offline-turned')
     }
     const ear=(await read()).meter.ear
+    if(shot==='offline-short'){
+      await tap('sonar')
+      await enter('sonar')
+      await watch('stage',0)
+      await tap('ear-stage:2')
+      await watch('stage',2)
+      await tap('ear-pick:6')
+      await watch('mask',64)
+      await tap('ear-pick:7')
+      await watch('mask',192)
+      const flat=await read()
+      assert.equal(flat.groups,36)
+      assert.equal(flat.twins,45)
+      assert.deepEqual(flat.time[0],flat.time[1])
+      assert.deepEqual(flat.sites[0].slice(0,3),flat.sites[1].slice(0,3))
+      assert.deepEqual(flat.sites.map(s=>s[3]).sort(),[-1,1])
+      await picture('offline-mirror')
+      await tap('ear-change')
+      await watch('turn',true)
+      const folded=await read()
+      assert.deepEqual(folded.sites,flat.sites)
+      assert.equal(folded.groups,81)
+      assert.equal(folded.clear,81)
+      assert.notDeepEqual(folded.time[0],folded.time[1])
+      await tap('ear-save')
+      await watch('marked',true)
+      await picture('offline-direction')
+      // Locate the hidden tap using only the two visible clocks. Intersect
+      // the straight image segment with each mouth and add the two lengths.
+      await unreachable('sonar-before')
+      await tap('ear-hunt')
+      const huntIs=(key,value)=>page.waitForFunction(([k,v])=>
+        JSON.parse(window.infinity.game.peek()).hunt?.[k]===v,[key,value])
+      await huntIs('round',1)
+      const signal=await read()
+      assert.deepEqual(signal.sites,[[0,0,0,0]])
+      assert.equal(signal.playing,0)
+      const receiver=([x,y,z,w],sign)=>{
+        const a=sign*2,b=-a,h=sign*1.5
+        const first=(depth,scale,dx,dy,dw,far)=>{
+          const k=depth/(depth+far/scale)
+          const p=a+(dx/scale-a)*k,q=b+(dy/scale-b)*k,r=dw/scale*k
+          if(Math.max(Math.abs(p),Math.abs(q),Math.abs(r))>2.5)return Infinity
+          return Math.hypot(depth,p-a,q-b,r)+Math.hypot(far,dx-scale*p,dy-scale*q,dw-scale*r)
+        }
+        const meters=Math.min(first(6+h,1,-x,y,w,4+z),first(6-h,.5,z,y,-x,4-w))
+        return Math.round(4000*meters/343)
+      }
+      const options=Array.from({length:81},(_,i)=>[1,3,9,27].map(q=>Math.floor(i/q)%3-1))
+      const times=([x,y,z,w])=>[0,0,0,0,0,0,...[1,-1].map(k=>receiver([x,y,z,w],k))]
+      const targets=options.filter(q=>times(q).every((v,i)=>v===signal.time[0][i]))
+      assert.equal(targets.length,1)
+      await tap('ear-light:6')
+      await huntIs('filter',6)
+      const lit=options.filter(q=>receiver(q,1)===signal.time[0][6])
+      assert.equal((await read()).hunt.lit,lit.length)
+      await picture('offline-incoming')
+      const position=[0,0,0,0]
+      for(const [index,v] of targets[0].entries()) {
+        while(position[index]!==v) {
+          await tap('ear-axis:'+index)
+          position[index]=position[index]===1?-1:position[index]+1
+          await page.waitForFunction(pos=>JSON.parse(window.infinity.game.peek())
+            .sites[0].every((value,j)=>pos[j]===value),position)
+        }
+      }
+      await tap('ear-sound:1')
+      await watch('playing',1)
+      await tap('ear-check')
+      await huntIs('verdict',1)
+      const solved=await read()
+      assert.deepEqual(solved.sites,targets)
+      assert.deepEqual(solved.time,[signal.time[0],signal.time[0]])
+      assert.equal(solved.hunt.attempts,1)
+      await picture('offline-located')
+      await tap('ear-check')
+      await huntIs('round',2)
+      const second=await read()
+      assert.notDeepEqual(second.time[0],signal.time[0])
+      assert.deepEqual(second.time[1],signal.time[0])
+      await tap('ear-leave')
+      await watch('hunt',null)
+      await unreachable('sonar-after')
+      assert.equal((await read()).marked,true)
+      result.sonar={flat,folded,book:(await read()).book,signal,solved,second}
+      await tap('ear-back')
+      await enter('chamber')
+      await page.waitForFunction(()=>!!JSON.parse(window.infinity.game.peek()).meter?.ear)
+    }
     await tap('knock-back')
     await survey('ear',null)
     const original=await read()
@@ -1057,11 +1146,12 @@ try {
   assert.equal(result.trials.find(t=>t.id==='photon')?.hash,'9c286bdb6ab662e7')
   assert.equal(result.trials.find(t=>t.id==='bezel')?.hash,'f13b36f2f189ccd1')
   assert.equal(result.trials.find(t=>t.id==='aural')?.hash,'a43a1fc9c2bc7451')
-  assert.ok(result.trials.length >= 49 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t=>t.id==='sonar')?.hash,'0ade34b2a8cb16cf')
+  assert.ok(result.trials.length >= 50 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])
-  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯、三城同刻、指星、拓印、合唱时钟、星路、相位海、绘海、一箭双界、星雨、指尖测光、归光钟、悬钟与叩门通过')
+  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯、三城同刻、指星、拓印、合唱时钟、星路、相位海、绘海、一箭双界、星雨、指尖测光、归光钟、悬钟、叩门、听见第四维与盲听寻址通过')
   result.complete = true
 } catch (e) {
   result.errors.push(String(e))
