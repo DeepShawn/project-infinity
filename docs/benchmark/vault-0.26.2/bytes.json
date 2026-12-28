@@ -1,0 +1,71 @@
+{
+  "adapter": "Vulkan llvmpipe (LLVM 19.1.7, 256 bits)",
+  "samples": {
+    "256": {
+      "previousAfter": [
+        12845116,
+        12845116,
+        12845116
+      ],
+      "currentBefore": [
+        12845116,
+        12845116,
+        12845116
+      ],
+      "currentAfter": [
+        0,
+        0,
+        0
+      ],
+      "currentIdle": [
+        0,
+        0,
+        0
+      ]
+    },
+    "512": {
+      "previousAfter": [
+        23068732,
+        23068732,
+        23068732
+      ],
+      "currentBefore": [
+        23068732,
+        23068732,
+        23068732
+      ],
+      "currentAfter": [
+        0,
+        0,
+        0
+      ],
+      "currentIdle": [
+        0,
+        0,
+        0
+      ]
+    },
+    "1024": {
+      "previousAfter": [
+        63963136,
+        63963196,
+        63963196
+      ],
+      "currentBefore": [
+        63963136,
+        63963136,
+        63963136
+      ],
+      "currentAfter": [
+        0,
+        0,
+        0
+      ],
+      "currentIdle": [
+        0,
+        0,
+        0
+      ]
+    }
+  }
+}

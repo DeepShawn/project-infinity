@@ -17,6 +17,7 @@ pub struct Atom { /** Share of the excited state. */ pub mix: f64, pub phase: f6
 
 #[derive(Default)]
 pub struct Canvas {
+    atlas_epoch: u64,
     terrain: Option<u64>,
     asked: HashMap<u64, Ask>, busy: HashSet<u64>, wanted: HashSet<TileId>,
     charts: Vec<(u64, u64)>, sky: Option<(u64, bool)>, /** The frame in which the sky was finished: it does not appear at once. */ lit: u64, frame: u64,
@@ -43,8 +44,18 @@ pub fn sunlight(temp: f64) -> [f32; 3] { if temp <= 0.0 { return [1.0, 0.72, 0.4
 
 impl Canvas {
     pub fn new() -> Canvas { Canvas::default() }
+    /// A chart result can arrive between the pressure signal and the
+    /// next frame. Retire old indices before assigning that work a slot.
+    fn sync_atlas(&mut self, epoch: u64) {
+        if self.atlas_epoch == epoch { return }
+        self.atlas_epoch = epoch;
+        self.charts.clear();
+        self.sky = None;
+    }
+
     /// The errand with this number has been run.
     pub fn done(&mut self, x: &mut Explorer, r: &mut Renderer, id: u64, d: &mut Done) -> bool {
+        self.sync_atlas(r.space.atlas_epoch());
         let Some(a) = self.asked.remove(&id) else { return false };
         if let Ask::Folk(w) = a { match std::mem::replace(d, Done::Nothing) { Done::Folk(h, m) => self.folk.came(x, w, h, m), _ => self.folk.lost() } return true }
         match (a, d) {
@@ -88,6 +99,7 @@ impl Canvas {
         v.pick(eye, to.norm(), 0.0).is_none_or(|(_,d)| d + UNIT >= to.len())
     }
     pub fn tend(&mut self, x: &mut Explorer, r: &mut Renderer, tier: usize, tan: [f64; 2], submit: &mut dyn FnMut(Task) -> u64) {
+        self.sync_atlas(r.space.atlas_epoch());
         self.frame += 1;
         let q = &SCOPES[tier.min(3)];
         self.learn(x, r);
@@ -195,6 +207,7 @@ impl Canvas {
     }
     /// The layers of this frame, farthest first.
     pub fn layers(&mut self, x: &Explorer, r: &mut Renderer, tier: usize, tan: [f64; 2], time: f64) -> (Vec<Layer<'_>>, Look) {
+        self.sync_atlas(r.space.atlas_epoch());
         let q = &SCOPES[tier.min(3)];
         let clock = (time % 3600.0) as f32;
         let cam = |eye: V3, axes: [V3; 3]| Camera { eye, axes, tan, time: clock };
@@ -460,3 +473,29 @@ fn nucleons(g: &Grain, time: f64, out: &mut Vec<Bead>) {
     }
 }
 #[allow(unused)] type _Keep = (_Land, space::Ready, Orbital);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn returning_chart_claims_first_slot_after_atlas_reclamation() {
+        let mut canvas = Canvas::new();
+        canvas.sky = Some((14, true));
+        canvas.terrain = Some(745);
+        assert_eq!(canvas.slot(8), 0);
+        assert_eq!(canvas.slot(9), 1);
+        canvas.busy.insert(70);
+        canvas.asked.insert(6, Ask::Chart(70));
+
+        canvas.sync_atlas(1);
+        assert!(canvas.sky.is_none());
+        assert_eq!(canvas.terrain, Some(745));
+        assert!(canvas.busy.contains(&70));
+        assert!(matches!(canvas.asked.remove(&6), Some(Ask::Chart(70))));
+        assert_eq!(canvas.slot(70), 0);
+        canvas.sync_atlas(1);
+        assert_eq!(canvas.slot(8), 1);
+        assert_eq!(canvas.slot(70), 0);
+    }
+}

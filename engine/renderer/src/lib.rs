@@ -89,7 +89,7 @@ impl Renderer {
         self.deep.clear();
         self.spectrum.clear();
         self.land.trim(0);
-        self.shared.trim(&self.gpu);
+        self.shared.trim(&self.gpu, self.space.drop_atlas());
     }
     /// Schedule the next eight rows before this frame's UI pass. No GPU
     /// handles cross into game logic, only the number of issued rows.

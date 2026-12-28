@@ -86,6 +86,7 @@ jobs:
             test "$(grep -c 'changed pixels 0$' "terrain-$api.log")" = 3
             test "$(grep -c '^space .* mismatches 0$' "terrain-$api.log")" = 3
             test "$(grep -c '^corona .* different pixels 0$' "terrain-$api.log")" = 4
+            grep -q '^atlas .* regenerated differences 0$' "terrain-$api.log"
             grep -q '^lens cache, auxiliary flush changed 0, payload .* -> 0, lens binding false,' "terrain-$api.log"
             test "$(grep -c '^lens crop .* maximum [01]$' "terrain-$api.log")" = 10
             grep -q '^lens idle frames 119, reset, 120,' "terrain-$api.log"
@@ -104,6 +105,8 @@ jobs:
               invisible_sky_matches_forced_draws -- --ignored --nocapture | tee -a "terrain-$api.log"
             test "$(grep -c '^Clash frame .* specks 602 .* changed 0$' "terrain-$api.log")" = 10
             test "$(grep -c '^Clash ocean chart .* different pixels ' "terrain-$api.log")" = 2
+            test "$(grep -c '^Clash pressure chart .* different pixels ' "terrain-$api.log")" = 2
+            grep -q '^Clash atlas restored 3 times without advancing the clock$' "terrain-$api.log"
           done
       # Failed attempts keep their logs without competing with a later
       # successful receipt under the same artifact name.

@@ -292,16 +292,23 @@ impl Shared {
         let v = Views { screen: screen.clone(), ..self.views.clone() };
         Self::bind(g, &self.layout, self.uni.buf(), &v, &self.linear, &self.clamp, &self.compare)
     }
-    pub(crate) fn trim(&mut self, g: &Gpu) {
+    pub(crate) fn trim(&mut self, g: &Gpu, dropped_atlas: bool) {
+        // Both a texture view and the group built from it keep an atlas
+        // alive. Reuse the type-correct fallback views of the plain pass.
+        if dropped_atlas {
+            self.views.sky = self.blank.sky.clone();
+            self.views.charts = self.blank.charts.clone();
+        }
         // Index buffers are rebuilt in prepare_* before their next draw.
         self.quads = None;
         // This stream may also have grown on a sky pass. Reduce both CPU
         // and device capacity only once everything has been submitted.
-        if self.uni.cpu.is_empty() && self.uni.cap > 1 << 16 {
+        let shrink = self.uni.cpu.is_empty() && self.uni.cap > 1 << 16;
+        if shrink {
             let u = &self.uni;
             self.uni = Stream::new(g, u.name, u.usage, 1 << 16, u.align, u.tail);
-            self.rebind(g);
         }
+        if shrink || dropped_atlas { self.rebind(g) }
         if self.stream.cpu.is_empty() && self.stream.cap > 1024 * 1024 {
             let s = &self.stream;
             self.stream = Stream::new(g, s.name, s.usage, 1024 * 1024, s.align, s.tail);

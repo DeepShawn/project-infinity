@@ -177,7 +177,9 @@ fn visit_new_planet(r: &mut Renderer, recipe: Recipe) {
         r.gpu.read(&canvas)
     };
     let mut last = None;
-    for id in [1, 2] {
+    let initial = (w.tick(), w.now().hash());
+    let epoch = r.space.atlas_epoch();
+    for id in 1..=4 {
         let mut request = None;
         painter.tend(&w, &eye, r, TAN, 7, &mut |task| {
             assert!(request.replace(task).is_none());
@@ -187,7 +189,19 @@ fn visit_new_planet(r: &mut Renderer, recipe: Recipe) {
         assert!(matches!(task, Task::Globe { look:13, kind, .. } if kind == BodyKind::Ocean as u8));
         let before = snapshot(&mut painter, r, false);
         let mut chart = crate::app::work::run(&task);
+        // Simulate a worker completing after the old atlas was evicted.
+        // No intermediate call to tend() or layers() is permitted here.
+        if id == 2 {
+            r.trim();
+            r.trim();
+            assert_eq!(r.space.atlas_size(), (0, 0));
+            assert_ne!(painter.atlas_epoch, r.space.atlas_epoch());
+            assert_eq!(painter.jobs.len(), 1);
+        }
         assert!(painter.done(r, id, &mut chart));
+        assert_eq!(painter.atlas_epoch, r.space.atlas_epoch());
+        assert!(painter.jobs.is_empty());
+        assert_eq!(painter.slots.len(), 1);
         painter.tend(&w, &eye, r, TAN, 7, &mut |_| panic!("duplicate map"));
         assert_eq!(r.deep.cached().1, 0);
         let after = snapshot(&mut painter, r, true);
@@ -196,11 +210,32 @@ fn visit_new_planet(r: &mut Renderer, recipe: Recipe) {
             .zip(after.chunks_exact(4))
             .filter(|(a, b)| a != b)
             .count();
-        println!("Clash ocean chart {id} different pixels {changed}");
+        assert_eq!((w.tick(), w.now().hash()), initial);
+        if id < 3 {
+            println!("Clash ocean chart {id} different pixels {changed}");
+        } else {
+            println!("Clash pressure chart {id} different pixels {changed}");
+        }
         assert!(changed > 1000);
         if let Some(previous) = last.replace(after) {
             assert!(last.as_ref() == Some(&previous), "recovered chart changed");
         }
-        painter.lost();
+        match id {
+            1 => painter.lost(), // switching scenes invalidates every index
+            2 | 3 => {
+                r.trim();
+                assert_eq!(r.space.atlas_size(), (0, 0));
+                assert_eq!(r.space.atlas_epoch(), epoch.wrapping_add(id));
+                // Layers can be requested before the next tend(). Both
+                // entry points must invalidate the dead layer number.
+                if id == 2 {
+                    assert!(snapshot(&mut painter, r, false) == before);
+                    assert!(painter.slots.is_empty());
+                }
+            }
+            _ => {}
+        }
     }
+    assert_eq!(r.space.atlas_size(), (0, space::CHARTS));
+    println!("Clash atlas restored 3 times without advancing the clock");
 }

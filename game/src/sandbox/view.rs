@@ -51,6 +51,7 @@ pub struct Plan { pub path: Vec<V3>, pub from: Option<V3>, pub to: Option<V3>, p
 
 #[derive(Default)]
 pub struct Painter {
+    atlas_epoch: u64,
     skins: HashMap<(u32, u8), Skin>, slots: Vec<((u32, u8), u64)>, jobs: HashMap<u64, (u32, u8)>, frame: u64,
     sky: Option<(u64, bool)>, lit: u64, galaxy: Option<Galaxy>, /** Turns directions here into directions in the galaxy. */ heaven: Quat,
     trails: Trails, flashes: Vec<Flash>, fed: f32, grains: usize,
@@ -71,11 +72,23 @@ fn heat(t: f64) -> f32 { smoothstep(900.0, 5000.0, t) as f32 }
 
 impl Painter {
     pub fn new() -> Painter { Painter { show_trails: true, show_ghost: true, ..Painter::default() } }
+    /// Discard only indices that referred to the old GPU array. Work
+    /// already in flight carries surface data and can fill the new one.
+    fn sync_atlas(&mut self, epoch: u64) {
+        if self.atlas_epoch == epoch { return }
+        self.atlas_epoch = epoch;
+        self.sky = None;
+        for (key, _) in self.slots.drain(..) {
+            if let Some(s) = self.skins.get_mut(&key) { (s.chart, s.asked) = (None, false) }
+        }
+    }
+
     /// Other screens have used the same pictures in the meantime.
     pub fn lost(&mut self) { for s in self.skins.values_mut() { (s.chart, s.asked) = (None, false) } self.slots.clear(); self.jobs.clear(); self.sky = None }
     /// Starts with a clean canvas, for another universe.
     pub fn clear(&mut self) { self.trails = Trails::default(); self.flashes.clear(); self.fed = 0.0; self.grains = 0 }
     pub fn done(&mut self, r: &mut Renderer, id: u64, d: &mut Done) -> bool {
+        self.sync_atlas(r.space.atlas_epoch());
         let Some(k) = self.jobs.remove(&id) else { return false };
         let Done::Chart(c) = d else { return true };
         let i = if self.slots.len() < CHART_SLOTS { self.slots.push((k, self.frame)); self.slots.len() - 1 } else {
@@ -149,6 +162,7 @@ impl Painter {
     /// of the home galaxy. Skip its cube and star buffer, even on a cold
     /// start or after device loss. Planets still need their own charts.
     pub fn tend(&mut self, w: &World, eye: &Eye, r: &mut Renderer, tan: [f64; 2], home: u64, submit: &mut dyn FnMut(Task) -> u64) {
+        self.sync_atlas(r.space.atlas_epoch());
         if w.unit != WIDE { self.tend_sky(w, r, home) }
         let c = w.now();
         // ---- faces ----
@@ -179,6 +193,7 @@ impl Painter {
     /// The layers of this frame. `pick` is the body that has been touched.
     #[allow(clippy::too_many_arguments)]
     pub fn layers(&mut self, w: &World, eye: &Eye, r: &Renderer, tan: [f64; 2], time: f64, pick: Option<u32>, plan: &Plan) -> (Vec<Layer<'_>>, Look) {
+        self.sync_atlas(r.space.atlas_epoch());
         let c = w.now();
         let (from, axes, d) = (eye.eye(c), eye.axes(), eye.d());
         let px = r.scene_size().1 as f64 * 0.5 / tan[1];
@@ -354,4 +369,35 @@ fn round(r: f64) -> usize { (r * 0.8).clamp(10.0, 72.0) as usize }
 fn circle(out: &mut Vec<Line>, p: V3, r: f64, axes: [V3; 3], color: [f32; 4], n: usize, width: f32) {
     let at = |i: usize| { let (s, c) = m::sincos(i as f64 * m::TAU / n as f64); p + (axes[0] * c + axes[1] * s) * r };
     for i in 0..n { out.push(Line { a: at(i), b: at(i + 1), width, fade: 1.0, color }) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn atlas_reclamation_preserves_pending_surfaces() {
+        let mut painter = Painter::new();
+        let done = (11, 0);
+        let pending = (14, 1);
+        painter.sky = Some((7, true));
+        painter.skins.insert(done, Skin { chart: Some(0), asked: true, ..PLAIN });
+        painter.slots.push((done, 3));
+        painter.skins.insert(pending, Skin { asked: true, ..PLAIN });
+        painter.jobs.insert(34, pending);
+
+        painter.sync_atlas(0);
+        assert_eq!(painter.skins[&done].chart, Some(0));
+        painter.sync_atlas(1);
+        assert!(painter.sky.is_none() && painter.slots.is_empty());
+        assert!(!painter.skins[&done].asked && painter.skins[&done].chart.is_none());
+        assert!(painter.skins[&pending].asked && painter.skins[&pending].chart.is_none());
+        assert_eq!(painter.jobs.get(&34), Some(&pending));
+
+        // The next pressure notification can precede the first re-upload.
+        painter.sync_atlas(2);
+        assert_eq!(painter.jobs.get(&34), Some(&pending));
+        painter.lost();
+        assert!(painter.jobs.is_empty() && !painter.skins[&pending].asked);
+    }
 }

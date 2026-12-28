@@ -12,6 +12,8 @@ pub(crate) mod images;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) mod corona;
 #[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) mod atlas;
+#[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) mod optics;
 
 const _: () = assert!(size_of::<Inst>() == batch::STRIDE as usize);
@@ -66,7 +68,7 @@ static LINE: [VertexAttribute; 3] = vertex_attr_array![0 => Float32x4, 1 => Floa
 static DUST: [VertexAttribute; 2] = vertex_attr_array![0 => Float32x3, 1 => Unorm8x4];
 
 struct Pipes { planet: RenderPipeline, star: RenderPipeline, ring: RenderPipeline, line: RenderPipeline, dust: RenderPipeline, sky: RenderPipeline, clear: RenderPipeline, lens: RenderPipeline, samples: u32 }
-pub struct Space { module: Option<ShaderModule>, pipes: Option<Pipes>, charts: Option<Charts>, sky: Option<SkyCube>, bind: Option<(u64, BindGroup)>,
+pub struct Space { atlas_epoch: u64, module: Option<ShaderModule>, pipes: Option<Pipes>, charts: Option<Charts>, sky: Option<SkyCube>, bind: Option<(u64, BindGroup)>,
     #[cfg(test)] reference: bool,
     #[cfg(test)] draws: std::sync::atomic::AtomicUsize,
 }
@@ -88,7 +90,24 @@ pub fn face_axes(i: usize) -> [V3; 3] {
 
 impl Space {
     pub(crate) fn forget_screen(&mut self) { self.bind = None }
-    pub fn new() -> Space { Space { module: None, pipes: None, charts: None, sky: None, bind: None,
+    /// The index of a planet chart is valid only for this lifetime of
+    /// the atlas. A shared-uniform rebind does not change this number.
+    pub fn atlas_epoch(&self) -> u64 { self.atlas_epoch }
+
+    /// Allocated cube face size and array layers. Zero means absent.
+    pub fn atlas_size(&self) -> (u32, u32) {
+        (self.sky.as_ref().map_or(0, |c| c.size), self.charts.as_ref().map_or(0, |c| c.layers))
+    }
+
+    pub(crate) fn drop_atlas(&mut self) -> bool {
+        if self.sky.is_none() && self.charts.is_none() { return false }
+        self.sky = None;
+        self.charts = None;
+        self.atlas_epoch = self.atlas_epoch.wrapping_add(1);
+        true
+    }
+
+    pub fn new() -> Space { Space { atlas_epoch: 0, module: None, pipes: None, charts: None, sky: None, bind: None,
         #[cfg(test)] reference: false,
         #[cfg(test)] draws: Default::default(),
     } }
