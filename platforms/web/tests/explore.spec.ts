@@ -402,3 +402,64 @@ test('地平线 · 直接落地，步行转身时土壤与草木共用工作线�
   await writeFile(info.outputPath('horizon.json'),JSON.stringify({from,peak,samples},null,2)+'\n')
   g.clean()
 })
+
+test('地表路标 · 城镇与金色引力目标都能单独点击 @layout @gpu',async({page},info)=>{
+  test.slow()
+  const g=await new Game(page,info).open('', '#w='+MEADOW)
+  await g.reaches('explore')
+  await expect.poll(async()=>Boolean((await g.peek()).solid),{timeout:130_000}).toBe(true)
+  const group=await g.fits(['core','ruler','city-road','time','annals-on'])
+  const [core,ruler,road]=group
+  expect(core!.x+core!.w).toBeLessThanOrEqual(ruler!.x)
+  expect(core!.y).toBeGreaterThan(road!.y+road!.h)
+  await info.attach('bearing.json',{body:JSON.stringify(group),contentType:'application/json'})
+  await g.capture('junction')
+  // Alternate the physical targets across layouts, including a narrow
+  // phone on the formerly obstructed route.
+  const follow=['small-phone','sideways','iphone-webgl','phone-webgpu'].includes(info.project.name)
+  // On this planet the target can already be at eye level. The pointer-up
+  // handler sets the correct flight goal synchronously in App::react, then
+  // the next step may finish it. Observe the actual event on the view after
+  // the game's listener, including the release point in CSS pixels.
+  const sample=await page.evaluateHandle(()=>{
+    const game=(window as unknown as {infinity:{game:{peek():string}}}).infinity.game
+    const state=()=>JSON.parse(game.peek()) as {flying:boolean;following:boolean;feet:boolean;lg:number}
+    const flight={before:state(),up:null as null|{x:number;y:number;after:ReturnType<typeof state>}}
+    document.querySelector<HTMLCanvasElement>('#view')!.addEventListener('pointerup',e=>{
+      flight.up={x:e.clientX,y:e.clientY,after:state()}
+    },{once:true})
+    return flight
+  })
+  await g.tap(follow?'core':'city-road')
+  const flight=await sample.jsonValue()
+  await sample.dispose()
+  await info.attach('takeoff.json',{body:JSON.stringify(flight),contentType:'application/json'})
+  expect(flight.before).toMatchObject({flying:false,following:false,feet:true})
+  const target=(follow?core:road)!
+  expect(Math.abs(flight.up!.x-target.x-target.w/2)).toBeLessThanOrEqual(1)
+  expect(Math.abs(flight.up!.y-target.y-target.h/2)).toBeLessThanOrEqual(1)
+  expect(flight.up!.after).toMatchObject({flying:true,following:follow})
+  // Do not accept a merely correct first frame. Finish the route and
+  // interact with the destination through the actual canvas. This address
+  // starts at the correct altitude, but the last walk and turn still run.
+  await expect.poll(()=>g.peek(),{timeout:150_000}).toMatchObject({
+    flying:false,following:false,landing:false,feet:true,solid:true,
+  })
+  if(follow){
+    // The interactive rings include an instruction beneath them. A diamond
+    // with a square hit area still points along the route.
+    const stone=await g.spot('core')
+    expect(stone.h).toBeGreaterThan(stone.w)
+    await g.capture('at-law')
+    await g.tap('core')
+    await g.reaches('chamber')
+    await g.spot('pause')
+  }else{
+    await g.spot('city-record')
+    expect(await g.peek()).toMatchObject({folk:{local:{here:true}}})
+    await g.tap('city-record')
+    await expect.poll(()=>g.peek()).toMatchObject({folk:{open:true}})
+  }
+  await g.capture(follow?'chamber':'chronicle')
+  g.clean()
+})

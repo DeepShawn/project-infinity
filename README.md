@@ -121,6 +121,8 @@
 
 ## 刚刚降落时
 
+[走到玄舟丙的岔路口](https://deepshawn.github.io/project-infinity/#w=4oieVwHcHPEtiQExAUFERFKCAQYAAAGAgAgBBlkBagEBAgAB94Iz8TUR6T-TdRxwokuWPwlk7y3b4OM_AAYBAdAICQAXAQnwP5N44XqnEUUJKAhYMS4UEOLjvwgQECscZ3m7Euk_AAAAQOF6lD8)。想看一座城怎样长大，点「往弥朗」，落地后再点「城史」。想去引力房间，点金色菱形，等镜头转过来后触碰圆环。菱形上的小箭头告诉你该往哪边转，细线连着被界面遮住的目标。[地表路标的测试方法](docs/research/bearing.md)
+
 从地址直达一颗星球，地表先由粗到细覆盖，脚下的物种和地块在本机算出。试试在[实验室](https://deepshawn.github.io/project-infinity/lab.html)运行「地平线」。两条曲线在相同请求上限下追踪最深的地形层。[测量方法](docs/research/horizon.md)解释了为什么请求轮数不能直接折算为帧率。
 
 ## 网速慢时

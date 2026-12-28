@@ -11,6 +11,9 @@ use inf_life::herd::Mood;
 use inf_renderer::{Align, Look};
 use inf_universe::{atom, galaxy::Form, planet::Climate, rules::Rules, system::{AU, Where}};
 
+mod bearing;
+mod waypoint;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sheet { None, Laws, Places, World }
 pub struct Explore {
@@ -24,7 +27,7 @@ pub struct Explore {
     pub(super) way: Option<Core>,
     /// How far the ruler is pulled, and turning that goes on after the finger has left.
     pull: f32, spin: [f64; 2], stick: Option<(i64, [f32; 2])>,
-    pub(super) stage: Stage, since: f32, open: f32, heard: bool, /** What is being told: words, seconds, and the stage they belong to. */ pub(super) said: Vec<(String, f32, Option<Stage>)>, ping: Option<([f32; 2], f32)>, /** Where the golden stone and its name are. */ gem: [f32; 2],
+    pub(super) stage: Stage, since: f32, open: f32, heard: bool, /** What is being told: words, seconds, and the stage they belong to. */ pub(super) said: Vec<(String, f32, Option<Stage>)>, ping: Option<([f32; 2], f32)>, /** Where the golden stone and its name are. */ gem: [[f32; 2]; 2],
     sheet: Sheet, page: usize, clock: bool, photo: bool, flash: f32,
     /// Seconds since the atom swallowed a photon.
     photon: Option<f32>, undone: bool, sing: f32, kept: f32, rules: Rules, loops: u32,
@@ -54,7 +57,7 @@ impl Explore {
         let cores = quest::cores(x.home, x.own);
         let rules = x.own.unwrap_or(Rules::home());
         let stage = x.stage();
-        Explore { delivery:None, survey:false, cores, rules, stage, dial: Dial::default(), ruled: [0.0; 4], guest: None, read: false, loops: x.loops, x, c: Canvas::new(), tan: [0.3, 0.62], way: None, pull: 0.0, spin: [0.0; 2], stick: None, since: 0.0, open: 0.0, heard: false, said: vec![], ping: None, gem: [-1e3; 2], sheet: Sheet::None, page: 0, clock: false, photo: false, flash: 0.0, photon: None, undone: false, will: Will::default(), sing: 0.0, kept: 0.0, pet: None, subject: None, around: Nature::default(), ears: 0.0 }
+        Explore { delivery:None, survey:false, cores, rules, stage, dial: Dial::default(), ruled: [0.0; 4], guest: None, read: false, loops: x.loops, x, c: Canvas::new(), tan: [0.3, 0.62], way: None, pull: 0.0, spin: [0.0; 2], stick: None, since: 0.0, open: 0.0, heard: false, said: vec![], ping: None, gem: [[-1e3; 2];2], sheet: Sheet::None, page: 0, clock: false, photo: false, flash: 0.0, photon: None, undone: false, will: Will::default(), sing: 0.0, kept: 0.0, pet: None, subject: None, around: Nature::default(), ears: 0.0 }
     }
     /// Goes on where one was last, or starts outside the universe that belongs to the player.
     pub fn new(seed: u64, last: Option<Vec<u8>>) -> Explore {
@@ -329,7 +332,7 @@ impl Explore {
     /// The way to the next law: a golden stone in the picture, or at its edge.
     fn guide(&mut self, p: &mut Pen, c: &Core) -> Option<Go> {
         let (w, h, u) = (p.w, p.h, p.u);
-        let [sl, st, sr, sb] = p.safe;
+        let sb = p.safe[3];
         let me = &self.x.here.path;
         let same = c.path.ring == self.x.ring();
         // Deeper than the place itself: the way is straight on.
@@ -348,15 +351,10 @@ impl Explore {
         let far = v.len();
         let (tx, ty) = (v.x / v.z.abs().max(1e-300) / self.tan[0], v.y / v.z.abs().max(1e-300) / self.tan[1]);
         let on = v.z > 0.0 && tx.abs() < 0.92 && ty.abs() < 0.9;
-        let (x, y) = if on { (0.5 * w * (1.0 + tx as f32), 0.5 * h * (1.0 - ty as f32)) } else {
-            let l = (v.x / self.tan[0]).hypot(v.y / self.tan[1]).max(1e-300);
-            let (dx, dy) = ((v.x / self.tan[0] / l) as f32, (-v.y / self.tan[1] / l) as f32);
-            let k = (0.5 * w - 34.0 * u).min(0.5 * w) / dx.abs().max(1e-3);
-            let k = k.min((0.5 * h - 110.0 * u) / dy.abs().max(1e-3));
-            ((0.5 * w + dx * k).clamp(sl + 30.0 * u, w - sr - 60.0 * u), (0.5 * h + dy * k).clamp(st + 96.0 * u, h - sb - 110.0 * u))
-        };
+        let projection = || [0.5 * w * (1.0 + tx as f32), 0.5 * h * (1.0 - ty as f32)];
         let t = p.time as f32;
         if there && on {
+            let [x,y] = projection();
             // The law itself: rings that turn around nothing.
             let size = if c.path.spot.is_some() && c.lg > 0.0 { (0.85 / far / self.tan[1] * 0.5 * h as f64) as f32 } else { 52.0 * u }.clamp(13.0 * u, 88.0 * u);
             p.core(x, y, size, 1.0, t * 0.7);
@@ -366,15 +364,15 @@ impl Explore {
             let q = p.press(id("core"), x - size, y - size, 2.0 * size, 2.0 * size + 40.0 * u);
             if q.clicked { p.play(Kind::Arrive, 1.0, 1.0); return Some(self.enter(c.law, &[])) }
         } else {
-            // Over land a thread of light stands above it.
-            if on && self.stage == Stage::Ground { p.ui.line2(x, y, x, y - 210.0 * u, 2.2, of([1.0, 0.86, 0.56], 0.75), of([1.0, 0.86, 0.56], 0.0)) }
-            gem(p, x, y, 5.0 * u, 0.95);
-            self.gem = [x, y];
-            let r = 9.0 * u + 9.0 * u * (t * 0.5).fract();
-            p.ui.ring(x, y, r, 1.0, of(BRASS, 0.6 * (1.0 - (t * 0.5).fract())));
-            let name = format!("{}之核", LAWS[c.law].name);
-            let left = x > w - 120.0 * u;
-            p.text(if left { x - 13.0 * u } else { x + 13.0 * u }, y + 4.0 * u, 12.0 * u, &name, if left { Align::Right } else { Align::Left }, of(BRASS, 0.92));
+            let visible = v.z > 0.0 && tx.abs() <= 1.0 && ty.abs() <= 1.0;
+            let world = visible.then(projection);
+            let toward = [v.x / self.tan[0] * w as f64, -v.y / self.tan[1] * h as f64];
+            let ground = self.stage == Stage::Ground;
+            let town = ground && self.c.wild.town.is_some();
+            let lane = bearing::Lane::new([w, h], p.safe, u, town);
+            let marker = lane.clear_scale(world, toward, self.ruled, u);
+            let [x, y] = marker.at;
+            self.gem = [marker.at, waypoint::paint(p, marker, world, ground, LAWS[c.law].name)];
             if p.press(id("core"), x - 22.0 * u, y - 22.0 * u, 44.0 * u, 44.0 * u).clicked { p.play(Kind::Choose, 1.0, 1.2); self.seek(c.clone()); self.x.landing = c.path.spot.is_some() }
         }
         None
@@ -388,7 +386,7 @@ impl Explore {
         // Names beside the bodies of a system.
         let Some(s) = self.x.here.system.as_ref().filter(|_| matches!(self.stage, Stage::System | Stage::Planet) && !self.dial.open) else { return };
         let (w, h, u) = (p.w, p.h, p.u);
-        let mut taken: Vec<[f32; 2]> = vec![self.gem, [self.gem[0] + 40.0 * u, self.gem[1]]];
+        let mut taken = self.gem.to_vec();
         let focus = self.x.here.path.body;
         let mut list = self.c.sights(&self.x);
         list.sort_by(|a, b| (b.path.body == focus).cmp(&(a.path.body == focus)).then(b.pull.total_cmp(&a.pull)));
@@ -628,7 +626,7 @@ impl Screen for Explore {
             [q.x, q.y, q.z, f.fwd.x, f.fwd.y, f.fwd.z]
         });
         let water = self.x.here.tide(self.x.years).zip(self.x.feet).map(|(t,f)| t.height(f.dir)).unwrap_or_default();
-        format!("{{\"surface\":\"{surface:016x}\",\"streaming\":{:?},\"stance\":{stance:?},\"tide\":{water:.5},\"beacon\":{},\"ring\":{},\"lg\":{:.4},\"stage\":\"{}\",\"name\":\"{}\",\"flying\":{},\"solid\":{},\"feet\":{},\"loops\":{},\"crossed\":{},\"knot\":{},\"star\":{},\"body\":{},\"years\":{:.6},{},{}}}", self.c.streaming(), self.c.beacon_lit, self.x.ring(), self.x.lg, self.stage.name(), self.about().0, self.x.goal.is_some(), self.c.solid, self.x.feet.is_some(), self.x.loops, self.x.crossed, p.knot.is_some(), p.star.is_some(), p.body.is_some(), self.x.years, self.about_beasts(), self.about_folk())
+        format!("{{\"surface\":\"{surface:016x}\",\"streaming\":{:?},\"stance\":{stance:?},\"tide\":{water:.5},\"beacon\":{},\"ring\":{},\"lg\":{:.4},\"stage\":\"{}\",\"name\":\"{}\",\"flying\":{},\"following\":{},\"landing\":{},\"solid\":{},\"feet\":{},\"loops\":{},\"crossed\":{},\"knot\":{},\"star\":{},\"body\":{},\"years\":{:.6},{},{}}}", self.c.streaming(), self.c.beacon_lit, self.x.ring(), self.x.lg, self.stage.name(), self.about().0, self.x.goal.is_some(), self.way.is_some(), self.x.landing, self.c.solid, self.x.feet.is_some(), self.x.loops, self.x.crossed, p.knot.is_some(), p.star.is_some(), p.body.is_some(), self.x.years, self.about_beasts(), self.about_folk())
     }
     fn hide(&mut self, cx: &mut Cx) { self.keep(cx) }
     fn probe(&mut self, cx: &mut Cx, what: &str) -> bool {
@@ -763,7 +761,7 @@ impl Screen for Explore {
             p.spaced(0.5 * w, st + 47.0 * u, 19.0 * u, 0.12, head, Align::Center, of(IVORY, 1.0));
             p.text(0.5 * w, st + 67.0 * u, 11.5 * u, under, Align::Center, of(IVORY, 0.68));
             if !riding { self.ruler(&mut p, next.as_ref()) }
-            self.gem = [-1e3; 2];
+            self.gem = [[-1e3;2];2];
             if let Some(c) = &next && !sheet && !riding && !self.dial.open && self.subject.is_none() && let Some(g) = self.guide(&mut p, c) { go = g }
             self.names(&mut p);
             self.annals(&mut p, sheet);
@@ -860,6 +858,30 @@ impl Screen for Explore {
 mod tests {
     use super::*;
     use inf_life::folk::Sign;
+
+    #[test]
+    fn approaching_a_law_at_eye_level_still_has_a_walk_and_a_turn() {
+        let target = quest::cores(6, None)[0].clone();
+        let mut address = Explorer::new(6, None).address();
+        address.path = target.path.clone();
+        address.lg = target.lg;
+        address.fwd = address.path.spot.unwrap().cross(V3::Y).norm();
+        for dt in [1. / 60., 1. / 30., 0.1] {
+            let mut scene = Explore::of(Explorer::at(&address));
+            scene.seek(target.clone());
+            let x = &mut scene.x;
+            x.step(dt, &Steer::default());
+            assert!(x.goal.is_none() && x.landing);
+            for _ in 0..300 {
+                if !x.landing { break }
+                x.step(dt, &Steer::default());
+            }
+            let v = x.toward(&target.path).unwrap();
+            assert!(!x.landing && x.feet.is_some());
+            assert!((8.0..9.0).contains(&v.len()) && v.z > 8.);
+            assert!(v.x.abs() < 0.25 * v.z && v.y.abs() < 0.25 * v.z);
+        }
+    }
 
     #[test]
     fn a_detour_keeps_its_save_boundary_across_jumps() {
