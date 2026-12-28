@@ -120,6 +120,8 @@ pub trait Screen {
     /// Numeric observations for cross-device testing; never include a
     /// room name, a player-authored title or any contents of a file.
     fn handoff_measure(&self) -> Option<String> { None }
+    /// A paused optical reading without world or script text.
+    fn optics_measure(&self) -> Option<String> { None }
     /// For drawing tools that need every sample, including corners and
     /// separate strokes that happen between two rendered frames.
     fn pointer(&mut self, _touch: &Touch, _e: &Event) {}
@@ -278,6 +280,7 @@ impl App {
     pub fn probe(&mut self, what: &str) -> bool { let mut done = false; self.each(|s, cx| done |= s.probe(cx, what)); done }
     pub fn peek(&self) -> String { self.stack.last().map_or("{}".into(), |s| s.peek()) }
     pub fn handoff_measure(&self) -> Option<String> { self.stack.last()?.handoff_measure() }
+    pub fn optics_measure(&self) -> Option<String> { self.stack.last()?.optics_measure() }
     pub fn screen(&self) -> &'static str { self.stack.last().map_or("", |s| s.name()) }
     pub fn checkpoint(&self) -> &'static str { self.stack.iter().rev().find_map(|s| s.checkpoint()).unwrap_or("home") }
     /// Opens what someone has shared.

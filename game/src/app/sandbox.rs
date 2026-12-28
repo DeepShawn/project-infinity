@@ -6,6 +6,7 @@
 
 mod ruled;
 mod compass;
+mod needle;
 
 use super::{Cx, Go, Reply, Screen, pen::*, scribe::{Order, Scribe}, touch::*, work::Done};
 use crate::{explore::path::{length, span}, sandbox::{*, book::Shelf, realm, scenes::{self, Recipe, SCENES, WIDE}, view::{Painter, Plan}}};
@@ -22,6 +23,7 @@ struct Drag { id: i64, from: V3, to: V3, body: Option<u32> }
 
 pub struct Sandbox {
     clock: Clock,
+    needle: needle::Needle,
     hunt: bool,
     transient: bool,
     experiment: bool,
@@ -49,7 +51,7 @@ impl Sandbox {
         let far = eye.d();
         let size = std::array::from_fn(|i| m::ln(TOOLS[i].range(far, &w.unit).1));
         let first = Recipe { grains: 0, ..w.recipe }.build().laws;
-        Sandbox { clock: Clock::default(), hunt:false, transient:false, experiment:false, spark:None, guest: false, w, eye, first, fit: false, art: Painter::new(), tan: [0.3, 0.62], win: [0.0, 0.0, 1.0, 1.0], open: 0.0, placed: false, part: 0.86, desk: None, stage: Stage::default(), shelf: None, pages: 0.0, lost_page: false, tool: None, size, pick: None, aim: false, drag: None, plan: Plan::default(), sheet: Sheet::None, said: vec![], heard: false, kept: 0.0, sing: 0.0, tray: 0.0, glide: 0.0, lean: false, compass: compass::Compass::default(), count: 0, notch: 1, buzz: 0, t: 0.0, taught: 0.0, loud: 0.0, spin: [0.0; 2] }
+        Sandbox { needle: needle::Needle::default(), clock: Clock::default(), hunt:false, transient:false, experiment:false, spark:None, guest: false, w, eye, first, fit: false, art: Painter::new(), tan: [0.3, 0.62], win: [0.0, 0.0, 1.0, 1.0], open: 0.0, placed: false, part: 0.86, desk: None, stage: Stage::default(), shelf: None, pages: 0.0, lost_page: false, tool: None, size, pick: None, aim: false, drag: None, plan: Plan::default(), sheet: Sheet::None, said: vec![], heard: false, kept: 0.0, sing: 0.0, tray: 0.0, glide: 0.0, lean: false, compass: compass::Compass::default(), count: 0, notch: 1, buzz: 0, t: 0.0, taught: 0.0, loud: 0.0, spin: [0.0; 2] }
     }
     /// Do not overwrite the player's world or the last received parcel.
     pub(super) fn crossing(w: &World, tier: usize) -> Option<Self> {
@@ -162,7 +164,8 @@ impl Sandbox {
         let one = free.len() == 1 && g.n <= 1;
         let grab = 30.0 * u as f64 * px[1];
         let heard = one && tool.is_none() && self.listen(&free[0], &at, grab);
-        if let Some(q) = free.first().filter(|_| one && !heard) {
+        let probing = self.gauge(free.first().filter(|_| one && !heard && cx.touch.list.len() == 1), at);
+        if let Some(q) = free.first().filter(|_| one && !heard && !probing) {
             let here = at(q.pos);
             let spot = self.eye.point(self.w.now(), here) - mid;
             // A quick touch may begin and end within one picture.
@@ -669,13 +672,19 @@ fn emblem(p: &mut Pen, s: &str, x: f32, y: f32, r: f32) {
 impl Screen for Sandbox {
     fn name(&self) -> &'static str { "sandbox" }
     fn checkpoint(&self) -> Option<&'static str> { (!self.hunt && !self.transient).then_some(self.slot()) }
+    fn optics_measure(&self) -> Option<String> {
+        if self.w.lever != 0. || self.sheet != Sheet::None || self.desk.is_some() { return None }
+        Some(format!(r#"{{"needle":{},"tick":{},"hash":"{:016x}","lg":{},"selected":{}}}"#,
+            self.needle.peek(),self.w.tick(),inf_spacetime::World::hash(self.w.now()),self.eye.lg,self.pick.is_some()))
+    }
     fn peek(&self) -> String {
         let c = self.w.now();
+        let needle = self.needle.peek();
         let signal = if self.lean { self.compass.signal.code() } else { "off" };
         let [gx,gy] = self.compass.shown;
         let power = c.laws.pull.len();
         let active = self.lean;
-        format!("{{\"compass\":{active},\"signal\":\"{signal}\",\"pad\":[{gx:.3},{gy:.3}],\"pull\":{power:.4},\"scene\":\"{}\",\"tick\":{},\"end\":{},\"years\":{:.6},\"bodies\":{},\"dust\":{},\"lines\":{},\"active\":{},\"twin\":{},\"lever\":{:.3},\"pick\":{},\"tool\":{},\"gate\":{},\"dim\":{},\"lg\":{:.3},\"hash\":\"{:016x}\",\"desk\":{},\"law\":{},\"over\":{},\"proof\":{}}}", SCENES[self.w.recipe.scene as usize].id, self.w.tick(), self.w.many.cur().end(), c.years, c.bodies.len(), c.dust.len(), self.w.many.lines.len(), self.w.many.active, self.w.twin.map_or(-1, |t| t as i64), self.w.lever, self.pick.map_or(-1, |t| t as i64), self.tool.map_or(-1, |t| t as i64), self.w.gate.is_some(), c.laws.dim, self.eye.lg, inf_spacetime::World::hash(c), self.desk.as_ref().map_or("null".into(), |d| d.peek()), self.w.mind().map_or("null".into(), |m| format!("{{\"name\":{},\"seconds\":{:.2},\"broken\":{}}}", inf_core::codec::quoted(realm::title(&m.law.program.source).0), m.time, m.machine.broken.is_some())), self.w.mind().and_then(|m| m.show.over.as_ref()).map_or("null", |o| if o.0 { "true" } else { "false" }), self.w.seal.and_then(|s| s.holds).map_or("null".into(), |b| b.to_string()))
+        format!("{{\"needle\":{needle},\"compass\":{active},\"signal\":\"{signal}\",\"pad\":[{gx:.3},{gy:.3}],\"pull\":{power:.4},\"scene\":\"{}\",\"tick\":{},\"end\":{},\"years\":{:.6},\"bodies\":{},\"dust\":{},\"lines\":{},\"active\":{},\"twin\":{},\"lever\":{:.3},\"pick\":{},\"tool\":{},\"gate\":{},\"dim\":{},\"lg\":{:.3},\"hash\":\"{:016x}\",\"desk\":{},\"law\":{},\"over\":{},\"proof\":{}}}", SCENES[self.w.recipe.scene as usize].id, self.w.tick(), self.w.many.cur().end(), c.years, c.bodies.len(), c.dust.len(), self.w.many.lines.len(), self.w.many.active, self.w.twin.map_or(-1, |t| t as i64), self.w.lever, self.pick.map_or(-1, |t| t as i64), self.tool.map_or(-1, |t| t as i64), self.w.gate.is_some(), c.laws.dim, self.eye.lg, inf_spacetime::World::hash(c), self.desk.as_ref().map_or("null".into(), |d| d.peek()), self.w.mind().map_or("null".into(), |m| format!("{{\"name\":{},\"seconds\":{:.2},\"broken\":{}}}", inf_core::codec::quoted(realm::title(&m.law.program.source).0), m.time, m.machine.broken.is_some())), self.w.mind().and_then(|m| m.show.over.as_ref()).map_or("null", |o| if o.0 { "true" } else { "false" }), self.w.seal.and_then(|s| s.holds).map_or("null".into(), |b| b.to_string()))
     }
     fn writing(&self) -> bool { self.desk.is_some() }
     fn hide(&mut self, cx: &mut Cx) { if self.desk.is_some() { self.shelve(cx) } self.keep(cx) }
@@ -734,7 +743,7 @@ impl Screen for Sandbox {
         if let Some(i) = self.pick && c.get(i).is_none() { self.pick = None }
         let (years, dim) = (c.years, c.laws.dim);
         // ---- hands ----
-        if self.sheet == Sheet::None { self.hands(cx) }
+        if self.sheet == Sheet::None { self.hands(cx) } else { self.needle = needle::Needle::default(); }
         if self.drag.is_some() || self.pick.is_none() || self.w.tick() % 6 == 0 || self.plan.path.is_empty() { self.foresee() }
         // ---- the table ----
         let mut go = Go::Stay;
@@ -810,7 +819,7 @@ impl Screen for Sandbox {
                 p.text(x + 15.0 * u, yy + 4.0 * u, 10.5 * u, "第四方向", Align::Left, of(IVORY, 0.7));
             }
             // ---- words ----
-            if let Some(q) = self.said.first_mut() {
+            if !self.needle.active() && let Some(q) = self.said.first_mut() {
                 q.1 += p.dt;
                 let long = 2.6 + q.0.chars().count() as f32 * 0.09;
                 let a = swell(q.1, 0.6, long, 0.9);
@@ -830,6 +839,7 @@ impl Screen for Sandbox {
         let room = if writing { [0.0, 0.0, 0.0, -400.0] } else { let p = cx.pen(); self.room(&p) };
         self.lean_pad(cx, room);
         if free { self.draw_compass(cx, room); }
+        if free && self.sheet == Sheet::None { self.needle.draw(&mut cx.pen(), room); }
         match order {
             Order::None => {}
             Order::Close => { self.shelve(cx); self.desk = None }

@@ -30,7 +30,7 @@ pub const SCENES: [Scene; 11] = [
     Scene { id: "system", name: "恒星系", line: "你的宇宙里的一颗恒星，和它的世界。", unit: HERE, rate: 0.12, far: 5.0, tilt: 0.6, watch: Some(0), build: system },
     Scene { id: "eight", name: "三体之舞", line: "三颗恒星，追着彼此走同一个「8」字。", unit: HERE, rate: 0.28, far: 3.4, tilt: 1.35, watch: None, build: eight },
     Scene { id: "clash", name: "星系相撞", line: "两座星系迎面而来。每一颗星都在计算。", unit: WIDE, rate: 0.5, far: 210.0, tilt: 0.95, watch: None, build: clash },
-    Scene { id: "feast", name: "黑洞之宴", line: "一颗恒星，走得太近了。", unit: HERE, rate: 0.024, far: 4.2, tilt: 0.32, watch: Some(0), build: feast },
+    Scene { id: "feast", name: "黑洞之宴", line: "长按天空，拖过暗环，追踪一束光。", unit: HERE, rate: 0.024, far: 4.2, tilt: 0.32, watch: Some(0), build: feast },
     Scene { id: "moon", name: "撞出月亮", line: "四十五亿年前的那一天，也许就是这样。", unit: HERE, rate: 1.6e-4, far: 5.2e-4, tilt: 0.25, watch: Some(1), build: moon },
     Scene { id: "birth", name: "行星诞生", line: "几百颗石子绕着一颗星，慢慢成为世界。", unit: HERE, rate: 4.2, far: 5.6, tilt: 0.85, watch: Some(0), build: birth },
     Scene { id: "rings", name: "环与牧者", line: "小小的卫星，在环上梳出缝隙。", unit: HERE, rate: 4.2e-4, far: 4.4e-3, tilt: 0.42, watch: Some(1), build: rings },

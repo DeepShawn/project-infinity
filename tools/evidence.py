@@ -18,12 +18,14 @@ if __package__:
     from .window_check import confirm
     from .tide_check import complete as confirm_tide
     from .sky_check import complete as confirm_sky
+    from .ray_check import complete as confirm_ray
 else:
     from trials import device, golden
     from ios_check import confirm_ios
     from window_check import confirm
     from tide_check import complete as confirm_tide
     from sky_check import complete as confirm_sky
+    from ray_check import complete as confirm_ray
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -496,6 +498,8 @@ def native(folder, out):
         if target == "linux-x64":
             confirm_tide(proof / "tide")
             shutil.copyfile(proof / "tide/voyage.json", out / "native-tide.json")
+            confirm_ray(proof / "ray")
+            shutil.copyfile(proof / "ray/optics.json", out / "native-ray.json")
             confirm_sky(proof / "sky")
             shutil.copyfile(proof / "sky/observed.json", out / "native-sky.json")
         if target in ("android", "linux-x64"):
@@ -518,6 +522,7 @@ def native(folder, out):
     unsigned = ["unsigned" in p.name for p in apks + aabs if "debug" not in p.name]
     require(len(set(unsigned)) == 1, "Android 签名状态不一致")
     rows += ["", "- Android 模拟器和 Linux 虚拟显示器均用系统输入完成取火、收集与转屏。Android 另验前后台恢复。",
+             "- Linux X11 窗口通过按住和移动鼠标测量临界角两侧的轨迹。松开后时间、选择、视距及世界摘要不变。",
              "- Android 8.0 最低版本的独立窗口测试还检查了系统版本、触控取火、后台切换和同进程返回。转屏和离屏自检在 API 34 测量。",
              "- 已核对 8 个 APK 与 1 个 AAB 内的引擎库及 ELF 目标架构。涵盖 ARM64、ARMv7 和 x86_64。",
              "- Android Release " + ("待签名" if unsigned[0] else "已验签")]

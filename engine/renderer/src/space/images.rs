@@ -135,3 +135,86 @@ pub(crate) fn compare_batches(r: &mut Renderer) {
         }
     }
 }
+
+/// A grain centered behind the hole is not pasted into the shadow.
+/// Moving the same grain between the eye and the hole must reveal it.
+pub(crate) fn compare_grains(r: &mut Renderer) {
+    let canvas = r.gpu.canvas();
+    let out = canvas.create_view(&Default::default());
+    let tan = [0.56, 0.42];
+    let hole = Hole {
+        pos: v3(0., 0., -10.),
+        horizon: 0.58,
+        axis: V3::Y,
+        glow: 0.,
+    };
+    let mut shot = |specks: &[Speck], lens: bool| {
+        let v = SpaceView {
+            cam: Camera {
+                eye: V3::ZERO,
+                axes: [V3::X, V3::Y, V3::Z],
+                tan,
+                time: 0.,
+            },
+            near: 0.01,
+            far: 1000.,
+            fade: 1.,
+            balls: &[],
+            suns: [None, None],
+            hole: lens.then_some(hole),
+            lines: &[],
+            specks,
+            speck_size: 9.,
+            sky: 0.,
+            sky_turn: Quat::ID,
+            stars: None,
+            living: None,
+            realm: 0.,
+        };
+        r.render_to(
+            &Frame {
+                layers: &[Layer::Space(v)],
+                mirror: false,
+                look: Look {
+                    grain: 0.,
+                    tan: tan.map(|v| v as f32),
+                    ..Default::default()
+                },
+            },
+            &out,
+        );
+        r.gpu.read(&canvas)
+    };
+    let point = |d: f32| Speck {
+        pos: [0., 0., -d],
+        tint: [254, 220, 126, 255],
+    };
+    let back = [point(18.)];
+    let front = [point(5.)];
+    let both = [point(5.), point(18.)];
+    let empty = shot(&[], true);
+    let peak = |pixels: &[u8]| {
+        let w = canvas.width() as usize;
+        let h = canvas.height() as usize;
+        let mut high = 0;
+        for y in h / 2 - 2..h / 2 + 2 {
+            for x in w / 2 - 2..w / 2 + 2 {
+                let i = (y * w + x) * 4;
+                high = high.max(pixels[i..i + 3].iter().map(|v| *v as u32).sum::<u32>());
+            }
+        }
+        high
+    };
+    let readings = [
+        peak(&empty),
+        peak(&shot(&back, false)),
+        peak(&shot(&back, true)),
+        peak(&shot(&front, true)),
+        peak(&shot(&both, true)),
+        peak(&shot(&[point(10.)], true)),
+    ];
+    println!("dust center, empty/unlensed/back/front/both/inside {readings:?}");
+    let [dark, clear, b, f, together, inside] = readings;
+    assert!(clear > dark + 150 && f > dark + 150 && together > dark + 150);
+    assert!(b + 150 < clear && inside <= dark + 4);
+}

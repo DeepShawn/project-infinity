@@ -1,0 +1,14 @@
+{
+  "rays": {
+    "horizon": 40,
+    "infinity": 40
+  },
+  "max_error_radians": {
+    "cone": 2.0397071086955468e-16,
+    "arc_from_binary64_angle": 6.427079158870467e-11,
+    "arc_at_fixed_offset": 6.476891323951242e-11,
+    "encoding_difference": 0.07389165221810028,
+    "arc_above_1e-7": 3.661875265209075e-11
+  },
+  "mismatches": []
+}

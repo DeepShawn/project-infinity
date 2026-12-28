@@ -7,6 +7,7 @@ pub(super) struct Survey {
     last: Option<Layout>,
     since: Option<f64>,
     travel: bool,
+    optics: bool,
     ferry: bool,
     loom: bool,
     imprint: bool,
@@ -27,6 +28,7 @@ impl Survey {
     pub(super) fn open(plan: &Plan) -> Option<Self> {
         (plan.stop.is_some() || std::env::var_os("INFINITY_SURVEY").is_some() || std::env::var_os("INFINITY_SELFTEST").is_some() || std::env::args().any(|v| v == "--selftest"))
             .then(|| Self {
+                optics: plan.stop.is_some() && std::env::var_os("INFINITY_OPTICS_TEST").is_some(),
                 travel: plan.stop.is_some() && std::env::var_os("INFINITY_TRAVEL_TEST").is_some(),
                 coast: plan.stop.is_some() && std::env::var_os("INFINITY_COAST_TEST").is_some(),
                 umbra: plan.stop.is_some() && std::env::var_os("INFINITY_UMBRA_TEST").is_some(),
@@ -45,6 +47,9 @@ impl Survey {
         crate::simulator::submitted(app.r.presented);
         let view = app.screen();
         let control = match view {
+            "home" if self.optics => "table",
+            "sandbox" if self.optics && app.spot("scene:4").is_some() => "scene:4",
+            "sandbox" if self.optics => "lever",
             "home" if self.coast || self.umbra => "rooms",
             "atlas" if self.umbra => "umbra",
             "umbra" if self.umbra && app.spot("sky-shot").is_some() => "sky-shot",
@@ -94,6 +99,7 @@ impl Survey {
         // The ferry observation contains only the numeric dial, time,
         // navigation and validation fields. It runs in timed checks only.
         let flight = match view {
+            "sandbox" if self.optics => app.optics_measure(),
             "reef" | "sling" if self.travel => Some(app.peek()),
             "beacon" if self.coast => Some(app.peek()),
             "umbra" if self.umbra => Some(app.peek()),
@@ -113,6 +119,9 @@ impl Survey {
             self.since = None;
             // Explicit timed travel checks report the numeric preview and
             // another touch target. Never print player text or file contents.
+            if self.optics && view == "sandbox" && let Some(value) = next.flight.as_ref() {
+                log::info!("PROBE ray {value}");
+            }
             if self.umbra && view == "umbra" {
                 if let Some(value) = next.flight.as_ref() {
                     log::info!("PROBE sky {value}");

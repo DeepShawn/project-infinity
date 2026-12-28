@@ -10,6 +10,7 @@ pub mod cosmos;
 pub mod force;
 pub mod membrane;
 pub mod orbit;
+pub mod photon;
 pub mod rigid;
 pub mod swarm;
 pub mod sling;

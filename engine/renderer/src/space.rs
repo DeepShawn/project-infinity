@@ -6,8 +6,11 @@ use inf_core::{Quat, V3};
 use wgpu::*;
 
 mod batch;
+mod dust;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) mod images;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) mod optics;
 
 const _: () = assert!(size_of::<Inst>() == batch::STRIDE as usize);
 
@@ -70,7 +73,7 @@ struct Charts { tex: Texture, layers: u32 }
 const TILE: u32 = 128;
 struct SkyCube { size: u32, faces: Vec<TextureView>, depth: TextureView, key: u64, todo: usize }
 /// Where things went in this frame's buffers.
-pub struct Ready { off: u32, items: Vec<batch::Item>, front: usize, lines: (u32, u32), dust: (u32, u32), sky: bool, lens: bool }
+pub struct Ready { off: u32, items: Vec<batch::Item>, front: usize, lines: (u32, u32), dust: [(u32, u32); 2], sky: bool, lens: bool }
 
 pub const CHART: usize = 384;
 pub const CHARTS: u32 = 24;
@@ -88,7 +91,7 @@ impl Space {
     } }
     fn pipes(&mut self, g: &Gpu, s: &Shared, samples: u32) {
         if self.pipes.as_ref().is_some_and(|p| p.samples == samples) { return }
-        let m = self.module.get_or_insert_with(|| g.modules("space", &[include_str!("../../../shaders/air.wgsl"), include_str!("../../../shaders/space.wgsl")]));
+        let m = self.module.get_or_insert_with(|| g.modules("space", &[include_str!("../../../shaders/air.wgsl"), include_str!("../../../shaders/photon.wgsl"), include_str!("../../../shaders/space.wgsl")]));
         let (ball, line, dust) = ([vertex(&BALL, batch::STRIDE as usize, true)], [vertex(&LINE, 48, true)], [vertex(&DUST, 16, true)]);
         let le = CompareFunction::LessEqual;
         let on = |name, vs, fs, buffers, blend, depth, strip| Pipe { buffers, format: Some(g.caps.hdr), samples, blend, depth: Some(depth), strip, ..Pipe::new(name, m, vs, fs) }.build(g, s);
@@ -187,7 +190,7 @@ impl Space {
             items.push((star, s.stream.push(&[one]), b.ring[3] > 0.0));
         }
         let lines: Vec<[f32; 12]> = v.lines.iter().map(|l| { let (a, b) = ((l.a - eye).f32(), (l.b - eye).f32()); [a[0], a[1], a[2], l.width, b[0], b[1], b[2], l.fade, l.color[0], l.color[1], l.color[2], l.color[3]] }).collect();
-        Ready { off, items, front, lines: (s.stream.push(&lines), lines.len() as u32), dust: (s.stream.push(v.specks), v.specks.len() as u32), sky: v.sky > 0.0 && self.sky.is_some(), lens }
+        Ready { off, items, front, lines: (s.stream.push(&lines), lines.len() as u32), dust: dust::upload(&mut s.stream, v, lens), sky: v.sky > 0.0 && self.sky.is_some(), lens }
     }
     /// Whether this view needs the scene drawn so far as a picture.
     pub fn needs_copy(r: &Ready) -> bool { r.lens }
@@ -204,7 +207,7 @@ impl Space {
         let Some(pp) = &self.pipes else { return };
         p.set_bind_group(0, &s.main, &[r.off]);
         self.balls(s, p, r, pp, 0..if r.lens { r.front } else { r.items.len() });
-        if !r.lens { self.rest(s, p, r, pp) }
+        if r.lens { self.dust(s, p, r.dust[0], pp) } else { self.rest(s, p, r, pp) }
     }
     fn balls(&self, s: &Shared, p: &mut RenderPass, r: &Ready, pp: &Pipes, range: std::ops::Range<usize>) {
         #[cfg(test)]
@@ -233,8 +236,11 @@ impl Space {
             self.draws.fetch_add(1 + usize::from(run.ring.is_some()), std::sync::atomic::Ordering::Relaxed);
         }
     }
+    fn dust(&self, s: &Shared, p: &mut RenderPass, (offset, n): (u32, u32), pp: &Pipes) {
+        if n > 0 { p.set_pipeline(&pp.dust); p.set_vertex_buffer(0, s.stream.at(offset)); p.draw(0..4, 0..n) }
+    }
     fn rest(&self, s: &Shared, p: &mut RenderPass, r: &Ready, pp: &Pipes) {
-        if r.dust.1 > 0 { p.set_pipeline(&pp.dust); p.set_vertex_buffer(0, s.stream.at(r.dust.0)); p.draw(0..4, 0..r.dust.1) }
+        self.dust(s, p, r.dust[1], pp);
         if r.lines.1 > 0 { p.set_pipeline(&pp.line); p.set_vertex_buffer(0, s.stream.at(r.lines.0)); p.draw(0..4, 0..r.lines.1) }
     }
     /// The hole itself, reading the copied scene, and whatever is in front of it.

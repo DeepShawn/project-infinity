@@ -8,6 +8,16 @@ use inf_renderer::{Layer, Look, Renderer, deep::{Camera, GalaxyView, in_disc}, s
 use inf_universe::{blackbody, galaxy::Galaxy, planet::{Air, Climate, Land}, rules::Rules};
 use std::collections::{HashMap, VecDeque};
 
+/// Pick a lens using the current rules. The collision radius stored on a body may
+/// still reflect the preceding tick when a player edits G or c with time stopped.
+pub fn lens(c: &Cosmos, eye: V3) -> Option<(f64, &Body)> {
+    let size = |(r, b): &(f64, &Body)| r / (b.pos.xyz() - eye).len().max(1e-300);
+    c.bodies.iter().filter(|b| b.kind == BodyKind::Hole)
+        .map(|b| (c.laws.schwarzschild(b.mass), b))
+        .filter(|(r, _)| r.is_finite() && *r > 0.)
+        .max_by(|a, b| size(a).total_cmp(&size(b)))
+}
+
 /// How a world made by hand looks from space: the same number always gives the same face.
 pub fn face(kind: BodyKind, look: u32) -> Land {
     let mut r = Rng::new(look as u64 ^ 0x9E37_79B9);
@@ -106,7 +116,7 @@ impl Painter {
         let lost = self.grains.saturating_sub(n) as f32;
         self.grains = n;
         if c.bodies.iter().any(|b| b.kind == BodyKind::Hole) { self.fed += (lost * 0.02).min(0.3) + w.happened.iter().filter(|e| matches!(e, Event::Absorb { .. })).count() as f32 * 0.5 }
-        self.fed = (self.fed * (-0.22 * dt).exp()).min(1.6);
+        if w.lever != 0. { self.fed = (self.fed * (-0.22 * dt).exp()).min(1.6); }
     }
     /// Fetches surfaces and paints the sky.
     pub fn tend(&mut self, w: &World, eye: &Eye, r: &mut Renderer, tan: [f64; 2], home: u64, submit: &mut dyn FnMut(Task) -> u64) {
@@ -178,8 +188,11 @@ impl Painter {
         // Without a sun a faint light falls over the shoulder.
         let suns = [sun(0).or(Some(Sun { pos: from + (axes[1] * 0.6 + axes[0] * 0.5) * d, color: [0.72, 0.82, 1.0], bright: 0.4 })), sun(1)];
         // ---- the black hole that looks largest bends the light ----
-        let lens = c.bodies.iter().filter(|b| b.kind == BodyKind::Hole).map(|b| (b.radius / (b.pos.xyz() - from).len().max(1e-300), b)).max_by(|a, b| a.0.total_cmp(&b.0));
-        let hole = lens.map(|(_, b)| Hole { pos: b.pos.xyz(), horizon: b.radius.max(1e-12), axis: v3(0.10, 1.0, 0.14).norm(), glow: 0.10 + 0.75 * self.fed.min(1.3) });
+        let lens = lens(c, from);
+        let hole = lens.map(|(radius, b)| {
+            let gas = flow::measure(&c.dust, b, radius);
+            Hole { pos: b.pos.xyz(), horizon: radius.max(1e-12), axis: gas.axis, glow: 0.78 * gas.strength + 0.75 * self.fed.min(1.3) }
+        });
         // ---- bodies ----
         // In a universe without edges everything is there again and again.
         let mut images = vec![V3::ZERO];
@@ -319,7 +332,10 @@ impl Painter {
         look.exposure *= if wide { 1.15 } else { 1.0 };
         let sky = match s.sky { Some((_, true)) => smoothstep(0.0, 40.0, (s.frame - s.lit) as f64) as f32 * if wide { 0.0 } else { 1.0 }, _ => 0.0 };
         let near = (d * 1e-3).clamp(1e-13, 10.0);
-        let cam = Camera { eye: from, axes, tan, time: clock };
+        // The texture is only a gas model, but its phase follows the world.
+        // Rewinding a paused lens should restore the same wisps.
+        let phase = if lens.is_some() { (c.years / w.rate).rem_euclid(3600.) as f32 } else { clock };
+        let cam = Camera { eye: from, axes, tan, time: phase };
         let turn = s.heaven;
         let skies = axes.map(|a| turn.rot(a));
         (vec![Layer::Space(SpaceView { cam, fade: 1.0, near, far: d * 4e3, balls: &s.balls, suns, hole, lines: &s.lines, specks: &s.specks, speck_size: (r.scene_size().1 as f32 / if wide { 500.0 } else { 420.0 }).clamp(1.5, 4.6), sky: sky * 0.10, sky_turn: turn, living: None, realm: 0.0, stars: s.galaxy.as_ref().filter(|g| sky > 0.0 && r.deep.has_galaxy(g.seed)).map(|g| GalaxyView { key: g.seed, cam: Camera { eye: in_disc(g, HERE), axes: skies, ..cam }, fade: sky * 0.42, time: 0.0, bright: 1.0, key_light: false, stars: 1.0 }) })], look)

@@ -337,13 +337,19 @@ struct H { @builtin(position) pos: vec4<f32>, @location(0) q: vec2<f32> };
     let reach = u.more.y;
     if (l < reach * 1.2) { o.pos = vec4(c, 0.5, 1.0); o.q = c; return o; }
     let f = u.hole.xyz / l;
-    let side = normalize(cross(f, u.c.top.xyz + u.c.right.xyz * 0.001));
+    let ref_axis = select(u.c.top.xyz, u.c.right.xyz, abs(dot(f,u.c.top.xyz)) > 0.95);
+    let side = normalize(cross(f,ref_axis));
+    let up = cross(side,f);
     let s = reach * l / sqrt(l * l - reach * reach);
-    let q = u.hole.xyz + (side * c.x + cross(side, f) * c.y) * s;
-    let p = project(u.c, q);
-    if (p.w <= 0.0) { o.pos = vec4(c, 0.5, 1.0); o.q = c; return o; }
-    o.pos = vec4(p.xy, 0.5 * p.w, p.w);
+    // All four vertices must agree on clipping. When the quad straddles
+    // the camera plane we conservatively rasterize the complete viewport.
+    let edge = s*(abs(dot(side,u.c.back.xyz)) + abs(dot(up,u.c.back.xyz)));
+    if (-dot(u.hole.xyz,u.c.back.xyz) <= edge) { o.pos = vec4(c,0.5,1.0); o.q = c; return o; }
+    let p = project(u.c, u.hole.xyz + (side*c.x + up*c.y)*s);
+    // q is already in screen space. Keep w constant so it is not
+    // perspective-corrected a second time when the lens is off axis.
     o.q = p.xy / p.w;
+    o.pos = vec4(o.q, 0.5, 1.0);
     return o;
 }
 /// Light of the disc at `p` for a photon travelling along `v`.
@@ -351,7 +357,8 @@ fn disc(p: vec3<f32>, v: vec3<f32>) -> vec4<f32> {
     let r = length(p);
     if (r < 2.7 || r > 13.0) { return vec4(0.0); }
     let e = u.disc.xyz;
-    let x = normalize(cross(e, vec3(0.3, 0.1, 0.9)));
+    let axis = select(normalize(vec3(0.3, 0.1, 0.9)), vec3(0.0,1.0,0.0), abs(e.z) > 0.92);
+    let x = normalize(cross(e,axis));
     let y = cross(e, x);
     let a = atan2(dot(p, y), dot(p, x));
     // Inner gas overtakes outer gas; two patterns take turns so that neither winds up for ever.
@@ -367,60 +374,64 @@ fn disc(p: vec3<f32>, v: vec3<f32>) -> vec4<f32> {
     let beta = sqrt(0.5 / (r - 1.0));
     let m = normalize(cross(e, p));
     // Red shift from the pull of the hole, blue or red shift from the orbit.
-    let s = sqrt(1.0 - 1.0 / r) * sqrt(1.0 - beta * beta) / (1.0 + beta * dot(m, v));
+    let lapse = sqrt(max(1.0 - 1.0/length(u.hole.xyz),0.0001));
+    let s = min(4.0, sqrt(1.0 - 1.0 / r) * sqrt(1.0 - beta * beta) / ((1.0 + beta * dot(m, v))*lapse));
     let heat = pow(3.0 / r, 0.75) * (1.0 - sqrt(2.7 / r) * 0.85) * 2.4;
-    let edge = smoothstep(2.7, 3.3, r) * smoothstep(13.0, 7.5, r);
+    let edge = smoothstep(2.7, 3.3, r) * (1.0 - smoothstep(7.5, 13.0, r));
     let k = edge * smoothstep(0.22, 0.78, n);
     let c = blackbody(5200.0 * heat * s) * pow(s, 3.5) * heat * 2.6;
     return vec4(c * k * u.disc.w, sat(k * 0.9));
 }
+fn disc_hit(hit: vec4<f32>, radial: vec3<f32>, across: vec3<f32>) -> vec4<f32> {
+    let c = cos(hit.w);
+    let s = sin(hit.w);
+    let p = c*radial + s*across;
+    let v = (c*across - s*radial)*hit.z - p*hit.y;
+    return disc(p*hit.x,normalize(v));
+}
 @fragment fn fs_lens(i: H) -> Out {
     let d0 = ray(u.c, i.q);
-    var p = -u.hole.xyz;
-    var v = d0;
-    let l0 = length(p);
-    let b = length(cross(p, v));
-    let e = u.disc.xyz;
+    let r = length(u.hole.xyz);
+    var o: Out;
+    o.color = vec4(0.0,0.0,0.0,1.0);
+    if (r <= 1.0) { return o; }
+    let radial = -u.hole.xyz/r;
+    let axis = cross(radial,d0);
+    let sine = length(axis);
+    let cosine = -dot(radial,d0);
+    let b = r*sine;
+    if ((b >= u.more.y) || ((cosine <= 0.0) && (r >= u.more.y))) { discard; }
+    let across = cross(axis,radial)/max(1.0e-12,sine);
+    let n0 = dot(u.disc.xyz,radial);
+    let n1 = dot(u.disc.xyz,across);
+    var plane = 32.0;
+    if ((u.disc.w > 0.0) && (abs(n0)+abs(n1) > 1.0e-6)) {
+        plane = atan2(-n0,n1);
+        if (plane <= 0.0) { plane += 3.14159265359; }
+        if (plane <= 0.0) { plane = 3.14159265359; }
+    }
+    let path = photon(r,sine,cosine,plane,u.more.x);
     var c = vec3(0.0);
     var pass_ = 1.0;
-    // Skip the nearly straight part of the way.
-    let far = 34.0;
-    if (l0 > far) {
-        let m = dot(p, v);
-        let k = b * b < far * far && m < 0.0;
-        if (k) { p += v * (-m - sqrt(max(far * far - b * b, 0.0))); } else { p += v * max(-m - far * 0.5, 0.0); }
+    if (path.near_hit.x > 0.0) {
+        let g = disc_hit(path.near_hit,radial,across);
+        c += g.rgb;
+        pass_ *= 1.0 - g.a;
     }
-    let hv = cross(p, v);
-    let h2 = dot(hv, hv);
-    var gone = false;
-    let n = i32(u.more.x);
-    for (var k = 0; k < 220; k++) {
-        if (k >= n) { break; }
-        let r2 = dot(p, p);
-        let r = sqrt(r2);
-        if (r < 1.0) { gone = true; break; }
-        if (r > far && dot(p, v) > 0.0) { break; }
-        let dt = clamp(0.13 * r, 0.02, 4.0) * select(1.0, 0.55, r < 4.0);
-        v += -1.5 * h2 * p / (r2 * r2 * r) * dt;
-        let q = p + v * dt;
-        let s0 = dot(p, e);
-        let s1 = dot(q, e);
-        if (s0 * s1 < 0.0 && u.disc.w > 0.0) {
-            let g = disc(mix(p, q, s0 / (s0 - s1)), normalize(v));
-            c += pass_ * g.rgb;
-            pass_ *= 1.0 - g.a;
-        }
-        p = q;
+    if (path.far_hit.x > 0.0) {
+        let g = disc_hit(path.far_hit,radial,across);
+        c += pass_ * g.rgb;
+        pass_ *= 1.0 - g.a;
     }
-    var o: Out;
-    if (!gone) {
-        var w = normalize(v);
-        // Beyond the reach of this pass light goes straight.
-        w = normalize(mix(w, d0, smoothstep(0.55, 1.0, b / u.more.y)));
+    if (path.arc >= 0.0) {
+        let exit_ray = radial*cos(path.arc) + across*sin(path.arc);
+        // Fade into the finite screen copy at the edge of the pass.
+        let fade = smoothstep(0.55,1.0,b/u.more.y);
+        let w = normalize(mix(exit_ray,d0,fade));
         let z = -dot(w, u.c.back.xyz);
         let s = vec2(dot(w, u.c.right.xyz) / u.c.right.w, dot(w, u.c.top.xyz) / u.c.top.w) / max(z, 1e-4);
         let edge = max(abs(s.x), abs(s.y));
-        let on = select(0.0, smoothstep(1.0, 0.92, edge), z > 0.0);
+        let on = select(0.0, 1.0 - smoothstep(0.92, 1.0, edge), z > 0.0);
         var bg = vec3(0.0);
         if (on < 1.0) { bg = heaven(w) * u.more.z * u.c.eye.w; }
         if (on > 0.0) { bg = mix(bg, textureSampleLevel(t_screen, s_clamp, vec2(s.x * 0.5 + 0.5, 0.5 - s.y * 0.5) * u.extra.xy, 0.0).rgb, on); }

@@ -14,12 +14,32 @@ const browser = await chromium.launch({
   channel: 'chromium',
   args: ['--headless=new', '--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
 })
-const result = { address: url.href, revision, browser: browser.version(), steps: [], errors: [] }
+const result = { address: url.href, revision, browser: browser.version(), steps: [], errors: [], transport: [] }
 const context = await browser.newContext({ ...devices['Pixel 7'], viewport: { width: 360, height: 720 }, deviceScaleFactor: 1 })
 const page = await context.newPage()
 page.setDefaultTimeout(90000)
 page.on('pageerror', (e) => result.errors.push(e.message))
-page.on('console', (m) => { if (m.type() === 'error') result.errors.push(m.text().slice(0, 340)) })
+// Chromium restores the page's network state when an attached CDP session
+// goes away. Reuse one session and keep it offline through the final reload.
+const checks=new Set()
+const unreachable=async key=>{
+  const probe=new URL(url)
+  probe.searchParams.set('offline-check',key)
+  checks.add(probe.href)
+  assert.equal(await page.evaluate(()=>navigator.onLine),false)
+  const failure=page.waitForEvent('requestfailed',r=>r.method()==='HEAD'&&r.url()===probe.href)
+  // The service worker only serves GET. HEAD must reach the network stack.
+  const responded=await page.evaluate(href=>fetch(href,{method:'HEAD',cache:'no-store'}).then(()=>true,()=>false),probe.href)
+  assert.equal(responded,false)
+  const reason=(await failure).failure().errorText
+  assert.equal(reason,'net::ERR_INTERNET_DISCONNECTED')
+  result.transport.push({key,reason})
+}
+page.on('console',m=>{
+  if(m.type()!=='error') return
+  if(checks.has(m.location().url)&&m.text().includes('net::ERR_INTERNET_DISCONNECTED')) return
+  result.errors.push(m.text().slice(0,340))
+})
 page.on('request', (r) => {
   if (!r.url().startsWith(url.origin + url.pathname) && !/^(data|blob):/.test(r.url())) result.errors.push('跨域或跨目录请求 ' + r.url())
 })
@@ -39,6 +59,7 @@ const picture = async (name) => {
     transitioning: window.infinity && JSON.parse(window.infinity.game.stats()).transitioning,
     frames: window.infinity?.frames, online: navigator.onLine, time: performance.now(),
   }))
+  if(name.startsWith('offline')) assert.equal(state.online,false,name)
   result.steps.push({ name, ...state })
   console.log(name, state)
   await page.screenshot({ path: join(out, name + '.png') })
@@ -328,6 +349,9 @@ try {
   await tap('ruler-stamp')
   await watch('meter', null)
   const pad = await context.newCDPSession(page)
+  await pad.send('Network.enable')
+  await pad.send('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0})
+  await unreachable('touch')
   const stick = (type, y) => pad.send('Input.dispatchTouchEvent', {
     type, touchPoints: type === 'touchEnd' ? [] : [{id:1, x:76, y}],
   })
@@ -337,7 +361,6 @@ try {
     await watch('done', true)
   } finally {
     await stick('touchEnd',0)
-    await pad.detach()
   }
   await tap('next')
   await enter('loom')
@@ -785,14 +808,14 @@ try {
     // Half a cell of scatter can all be white even when a full-cell
     // nudge misses. Finish the measurement offline before taking a shot.
     const [bx,by,bw,bh]=await page.evaluate(()=>[...window.infinity.game.spot('shot-fire')])
-    const hold=await context.newCDPSession(page)
+    const hold=pad
+    await unreachable('before-rain')
     await hold.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:bx+bw/2,y:by+bh/2,id:1}]})
     try {
       const t=await page.evaluate(()=>JSON.parse(window.infinity.game.stats()).time)
       await page.waitForFunction(t=>JSON.parse(window.infinity.game.stats()).time>t+0.54,t)
     } finally {
       await hold.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
-      await hold.detach()
     }
     await watch('rain',true)
     await watch('flying',false)
@@ -803,6 +826,7 @@ try {
     assert.equal(rain.ready,81)
     assert.deepEqual(rain.counts,[81,81,81])
     assert.equal(rain.solved,false)
+    await unreachable('after-rain')
     await picture('offline-rain')
     await tap('shot-nudge:3')
     await watch('solved',true)
@@ -830,6 +854,57 @@ try {
     assert.equal(saved.rain,false)
     result.shot={edge,rain,shot,saved}
   }
+  {
+    // A ray through the very same paused universe on both sides of
+    // the critical cone. All touch coordinates are in CSS pixels.
+    await page.goto('about:blank')
+    const home=await page.goto(url.href,{waitUntil:'domcontentloaded'})
+    assert.equal(home?.fromServiceWorker(),true)
+    await enter('home')
+    await tap('table')
+    await enter('sandbox')
+    const choosing=await page.evaluate(()=>!!window.infinity.game.spot('scene:4'))
+    if(!choosing){
+      await tap('menu')
+      await tap('tab:0')
+    }
+    await tap('scene:4')
+    await page.waitForFunction(()=>{
+      const p=JSON.parse(window.infinity.game.peek())
+      return p.scene==='feast' && p.tick>5 && !window.infinity.game.spot('scene:4')
+    })
+    await tap('lever')
+    await watch('lever',0)
+    const before=await read()
+    assert.equal(before.needle,null)
+    const probe=pad
+    await probe.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:180,y:360,id:1}]})
+    const ray=async (state)=>{
+      await page.waitForFunction(to=>JSON.parse(window.infinity.game.peek()).needle?.state===to,state)
+      return (await read()).needle
+    }
+    const radial=await ray('horizon')
+    assert.equal(radial.inverse,1)
+    assert.ok(radial.angle<1e-6)
+    const r=radial.observer
+    const shadow=Math.asin(1.5*Math.sqrt(3*(1-1/r))/r)
+    assert.ok(Math.abs(shadow-radial.shadow)<1e-10)
+    const d=Math.ceil(Math.tan(shadow)*360/.62*1.07)+1
+    assert.ok(d>=8 && d<120)
+    await probe.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:180+d,y:360,id:1}]})
+    const escape=await ray('infinity')
+    assert.equal(escape.inverse,0)
+    assert.ok(Math.abs(escape.angle-Math.atan(d*.62/360))<1e-6)
+    assert.ok(escape.phi>Math.PI && escape.points>40)
+    await picture('offline-ray')
+    await probe.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]})
+    await unreachable('ray')
+    await watch('needle',null)
+    const after=await read()
+    for(const key of ['hash','lg','lines','tick','pick','lever']) assert.equal(after[key],before[key])
+    result.photon={radial,escape,tick:after.tick,hash:after.hash,afterCancel:after.needle}
+  }
+  await pad.detach()
   await context.setOffline(false)
   const lab = await page.goto(new URL('lab.html', url).href)
   assert.equal(lab?.status(), 200)
@@ -848,11 +923,12 @@ try {
   assert.equal(result.trials.find(t=>t.id==='reef')?.hash,'03223a6a8702e737')
   assert.equal(result.trials.find(t=>t.id==='sling')?.hash,'65f3b31dcb73ff8d')
   assert.equal(result.trials.find(t=>t.id==='rain')?.hash,'789d4beb7d43ec34')
-  assert.ok(result.trials.length >= 46 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t=>t.id==='photon')?.hash,'9c286bdb6ab662e7')
+  assert.ok(result.trials.length >= 47 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])
-  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯、三城同刻、指星、拓印、合唱时钟、星路、相位海、绘海、一箭双界与星雨通过')
+  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯、三城同刻、指星、拓印、合唱时钟、星路、相位海、绘海、一箭双界、星雨与指尖测光通过')
   result.complete = true
 } catch (e) {
   result.errors.push(String(e))

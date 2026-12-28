@@ -23,7 +23,7 @@ const ALL: [(&str, &[&str]); 8] = [
     ("post", &[include_str!("../../../shaders/post.wgsl")]),
     ("chamber", &[include_str!("../../../shaders/chamber.wgsl")]),
     ("deep", &[include_str!("../../../shaders/deep.wgsl")]),
-    ("space", &[AIR, include_str!("../../../shaders/space.wgsl")]),
+    ("space", &[AIR, include_str!("../../../shaders/photon.wgsl"), include_str!("../../../shaders/space.wgsl")]),
     ("land", &[AIR, GROUND, include_str!("../../../shaders/land.wgsl")]),
     ("wild", &[AIR, GROUND, include_str!("../../../shaders/wild.wgsl")]),
     ("micro", &[include_str!("../../../shaders/micro.wgsl")]),

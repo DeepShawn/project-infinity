@@ -83,6 +83,9 @@ jobs:
       - name: X11 跨历史观测、合拍与进城
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/sky_check.py target/release/infinity proof/sky
+      - name: X11 黑洞之宴与指尖测光
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/ray_check.py target/release/infinity proof/ray
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "proof-${{ matrix.pack }}", path: proof, if-no-files-found: ignore }
