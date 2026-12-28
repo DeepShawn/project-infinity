@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
 pub struct Voice { queue: Arc<Mutex<Vec<Cmd>>>, stream: Option<cpal::Stream>, broken: Arc<AtomicBool>, /** What lasts, to begin with after a change of the device. */ last: Vec<Cmd>, pub name: String }
 impl Voice {
     pub fn send(&mut self, cmds: Vec<Cmd>) {
-        for c in &cmds { if !matches!(c, Cmd::Hit(_)) { let k = std::mem::discriminant(c); self.last.retain(|l| std::mem::discriminant(l) != k); self.last.push(c.clone()) } }
+        for c in &cmds { if !c.transient() { let k = std::mem::discriminant(c); self.last.retain(|l| std::mem::discriminant(l) != k); self.last.push(c.clone()) } }
         if self.stream.is_some() && let Ok(mut q) = self.queue.lock() { q.extend(cmds) }
     }
     /// Starts to sound, or goes on. Without a loudspeaker the game is silent and nothing else.

@@ -50,7 +50,7 @@ impl Host for Browser {
     fn write_disk(&mut self, key: &str, data: Option<&[u8]>) { self.page.save(key, data.map(Uint8Array::from)) }
     fn sound(&mut self, cmds: Vec<inf_audio::Cmd>) {
         // Before the first touch nothing can sound; then only what lasts is worth keeping.
-        let (hits, lasting): (Vec<_>, Vec<_>) = cmds.into_iter().partition(|c| matches!(c, inf_audio::Cmd::Hit(_)));
+        let (hits, lasting): (Vec<_>, Vec<_>) = cmds.into_iter().partition(inf_audio::Cmd::transient);
         if !lasting.is_empty() { self.page.sound(Uint8Array::from(&lasting.to_bytes()[..]), true) }
         if !hits.is_empty() { self.page.sound(Uint8Array::from(&hits.to_bytes()[..]), false) }
     }

@@ -9,12 +9,14 @@ use inf_physics::rigid::{
 };
 
 mod panel;
+mod knock;
 type Eye = (u16, V4, M4, f64);
 use crate::app::strand::MARKS;
 
 #[derive(Default)]
 pub(super) struct Meter {
     station: Option<usize>,
+    acoustic: Option<knock::Scope>,
     origin: [f64; 2],
     laps: u32,
     selected: Option<u16>,
@@ -163,8 +165,9 @@ impl Meter {
         let station = self.station.map_or(-1, |v| v as i32);
         let selected = self.selected.map_or(-1, i32::from);
         let met = self.mounted(s).is_some_and(|t| t.goal.holds(&r));
+        let ear=self.acoustic.as_ref().map_or_else(||"null".into(),|p|p.peek());
         format!(
-            r#"{{"station":{station},"kind":"{kind}","ratio":{ratio},"period":{period},"horizon":{},"laps":{},"after":{},"parts":[{parts}],"path":[{order}],"stamped":{},"count":{count},"met":{met},"links":{links:?},"selected":{selected},"help":{}}}"#,
+            r#"{{"station":{station},"kind":"{kind}","ratio":{ratio},"period":{period},"horizon":{},"laps":{},"after":{},"parts":[{parts}],"path":[{order}],"stamped":{},"count":{count},"met":{met},"links":{links:?},"selected":{selected},"ear":{ear},"help":{}}}"#,
             number(horizon),
             self.laps,
             number(projected),

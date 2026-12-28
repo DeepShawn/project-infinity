@@ -123,6 +123,8 @@ pub trait Screen {
     fn handoff_measure(&self) -> Option<String> { None }
     /// A paused optical reading without world or script text.
     fn optics_measure(&self) -> Option<String> { None }
+    /// Numeric meter data only, for an opt-in native run.
+    fn acoustic_measure(&self) -> Option<String> { None }
     /// For drawing tools that need every sample, including corners and
     /// separate strokes that happen between two rendered frames.
     fn pointer(&mut self, _touch: &Touch, _e: &Event) {}
@@ -282,6 +284,7 @@ impl App {
     pub fn peek(&self) -> String { self.stack.last().map_or("{}".into(), |s| s.peek()) }
     pub fn handoff_measure(&self) -> Option<String> { self.stack.last()?.handoff_measure() }
     pub fn optics_measure(&self) -> Option<String> { self.stack.last()?.optics_measure() }
+    pub fn acoustic_measure(&self) -> Option<String> { self.stack.last()?.acoustic_measure() }
     pub fn screen(&self) -> &'static str { self.stack.last().map_or("", |s| s.name()) }
     pub fn checkpoint(&self) -> &'static str { self.stack.iter().rev().find_map(|s| s.checkpoint()).unwrap_or("home") }
     /// Opens what someone has shared.
@@ -431,6 +434,7 @@ impl App {
         self.r.ui.begin(w, h, dpr);
         self.r.window = [0.0, 0.0, 1.0, 1.0];
         if self.next.is_some() && self.veil >= 1.0 {
+            if self.screen() == "chamber" { self.sound.push(Cmd::CancelPending); }
             self.touch.list.iter_mut().for_each(|p| { p.owner = touch::id("nobody") });
             match self.next.take() {
                 Some(Go::Push(s)) => {

@@ -8,6 +8,7 @@ pub(super) struct Survey {
     since: Option<f64>,
     travel: bool,
     optics: bool,
+    acoustic: bool,
     ferry: bool,
     loom: bool,
     imprint: bool,
@@ -28,6 +29,7 @@ impl Survey {
     pub(super) fn open(plan: &Plan) -> Option<Self> {
         (plan.stop.is_some() || std::env::var_os("INFINITY_SURVEY").is_some() || std::env::var_os("INFINITY_SELFTEST").is_some() || std::env::args().any(|v| v == "--selftest"))
             .then(|| Self {
+                acoustic: plan.stop.is_some() && std::env::var_os("INFINITY_ACOUSTIC_TEST").is_some(),
                 optics: plan.stop.is_some() && std::env::var_os("INFINITY_OPTICS_TEST").is_some(),
                 travel: plan.stop.is_some() && std::env::var_os("INFINITY_TRAVEL_TEST").is_some(),
                 coast: plan.stop.is_some() && std::env::var_os("INFINITY_COAST_TEST").is_some(),
@@ -47,6 +49,11 @@ impl Survey {
         crate::simulator::submitted(app.r.presented);
         let view = app.screen();
         let control = match view {
+            "home" if self.acoustic => "rooms",
+            "atlas" if self.acoustic => "room:17",
+            "chamber" if self.acoustic && app.spot("knock-rows").is_some() => "knock-rows",
+            "chamber" if self.acoustic && app.spot("ruler-knock").is_some() => "ruler-knock",
+            "chamber" if self.acoustic => "ruler",
             "home" if self.optics => "table",
             "sandbox" if self.optics && app.spot("scene:4").is_some() => "scene:4",
             "sandbox" if self.optics => "lever",
@@ -100,6 +107,7 @@ impl Survey {
         // The ferry observation contains only the numeric dial, time,
         // navigation and validation fields. It runs in timed checks only.
         let flight = match view {
+            "chamber" if self.acoustic && control!="ruler" => app.acoustic_measure(),
             "sandbox" if self.optics => app.optics_measure(),
             "bezel" if self.optics => Some(app.peek()),
             "reef" | "sling" if self.travel => Some(app.peek()),
@@ -121,6 +129,19 @@ impl Survey {
             self.since = None;
             // Explicit timed travel checks report the numeric preview and
             // another touch target. Never print player text or file contents.
+            if self.acoustic && view == "chamber" && let Some(value) = next.flight.as_ref() {
+                log::info!("PROBE acoustic {value}");
+                if let Some([x,y,w,h])=app.spot("knock-map") {
+                    for (name,fraction) in [("ear-start",0.25),("ear-end",0.75)] {
+                        if let Some([a,b])=center([x+w*fraction-0.5,y,1.,h],size,scale) {
+                            log::info!("PROBE hit {view} {name} {a} {b} {} {}",size.0,size.1);
+                        }
+                    }
+                }
+                if let Some([a,b])=app.spot("knock-back").and_then(|r|center(r,size,scale)) {
+                    log::info!("PROBE hit {view} knock-back {a} {b} {} {}",size.0,size.1);
+                }
+            }
             if self.optics && view == "sandbox" && let Some(value) = next.flight.as_ref() {
                 log::info!("PROBE ray {value}");
             }

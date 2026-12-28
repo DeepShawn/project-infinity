@@ -539,6 +539,7 @@ fn ray_box(o: V4, d: V4, c: V4, h: V4, r: &M4) -> Option<(f64, V4)> {
     }
     (t0 <= t1 && t0 > 0.0).then_some((t0, n))
 }
+pub mod acoustics;
 pub mod ruler;
 
 struct RayPart {

@@ -16,6 +16,7 @@ impl Origin { /** The built-in chamber this is, if it is one. */ pub fn stage(&s
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sheet { None, Menu, Laws, Meter, Chimes }
 mod meter;
+pub(crate) mod sound;
 mod chimes;
 /// A future self that shows the way.
 struct Guide { s: Session, deeds: VecDeque<Deed>, acc: f32, start: Level, all: Vec<Deed> }
@@ -133,20 +134,15 @@ impl Play {
         }
         exact
     }
-    fn hear(&mut self, cx: &mut Cx) {
+    fn hear(&mut self, cx: &mut Cx, budget:&mut usize) {
+        use inf_physics::rigid::acoustics::{Point,listen};
         let c = self.s.now();
         let Some(a) = self.s.me() else { return };
-        let (e, right, sp, me) = (a.eye(), a.frame.c[0], a.space, a.life);
-        let _ = me;
+        let (e, right, sp) = (a.eye(), a.frame.c[0], a.space);
         let mut buzz = 0;
         for ev in &c.events {
-            let d = ev.pos - e;
-            let l = d.len() / a.size;
-            let near = ev.space == sp;
-            let gain = (1.0 / (1.0 + (l / 5.0).powi(2))) as f32 * if near { 1.0 } else { 0.35 };
-            let pan = if near && l > 0.3 { (d.norm().dot(right) * 0.8) as f32 } else { 0.0 };
             let f = ev.force as f32;
-            let own = l < 2.2 && near;
+            let own = ev.space==sp && (ev.pos-e).len() < 2.2*a.size;
             let (kind, g, p) = match ev.kind {
                 What2::Step => (Kind::Step, 0.30, 1.0 / (f.max(0.05)).sqrt()),
                 What2::Land => { self.shake = (f * 0.012).min(0.25); (Kind::Land, (f * 0.12).clamp(0.2, 1.0), 1.0) }
@@ -171,8 +167,16 @@ impl Play {
                 What2::Pick => { buzz = buzz.max(10); (Kind::Choose, 0.8, 1.0) }
                 What2::Hop => { self.flash = 0.6; (Kind::Turn, 0.8, 1.4) }
             };
-            let g = if matches!(ev.kind, What2::Goal | What2::Paradox | What2::Fall | What2::Sew | What2::Pick | What2::Hop) { g } else { g * gain };
-            if g > 0.01 { cx.sound.push(Snd::Hit(Hit { kind, gain: g, pan, pitch: p })) }
+            if matches!(ev.kind, What2::Goal | What2::Paradox | What2::Fall | What2::Sew | What2::Pick | What2::Hop | What2::Deny) {
+                // Feedback for the player is immediate, even in a disconnected sheet.
+                cx.sound.push(Snd::Hit(Hit { kind, gain: g, pan:0., pitch: p }));
+            } else if *budget>0 {
+                *budget-=1;
+                let paths=listen(&c.ar,Point{space:sp,pos:e},Point{space:ev.space,pos:ev.pos});
+                if let Some(sound)=sound::strike(&paths,right,a.size,kind,g,p,1.) {
+                    cx.sound.push(sound)
+                }
+            }
         }
         if buzz > 0 && cx.profile.buzz { cx.host.buzz(buzz) }
     }
@@ -650,6 +654,12 @@ impl Play {
 impl Screen for Play {
     fn name(&self) -> &'static str { "chamber" }
     fn guest_attempt(&self) -> bool { self.visitor }
+    fn acoustic_measure(&self) -> Option<String> {
+        (self.sheet == Sheet::Meter).then(|| {
+            let c = self.s.now();
+            format!(r#"{{"tick":{},"hash":"{:016x}","meter":{}}}"#,c.tick,inf_spacetime::World::hash(c),self.meter.peek(&self.s))
+        })
+    }
     fn handoff_measure(&self) -> Option<String> {
         if matches!(self.origin, Origin::Weft { .. }) {
             return (self.sheet == Sheet::Meter).then(|| self.meter.peek(&self.s))
@@ -751,6 +761,7 @@ impl Screen for Play {
         let paused = over || timing || self.sheet == Sheet::Menu || self.s.outside.is_some() || cx.dt == 0.0 || measuring;
         if !paused || (measuring && !over && !self.cmds.is_empty()) || (timing && !over && self.chimes.busy() && cx.dt > 0.) {
             let steps = if timing { self.chimes.take_ticks() } else if measuring {1} else {self.clock.advance(cx.dt as f64)};
+            let mut acoustic_budget = 8;
             for _ in 0..steps {
                 let q = |v: &mut f64, lim: f64| { let k = (v.clamp(-lim, lim) / ANGLE).round(); *v -= k * ANGLE; if v.abs() > 0.5 { *v = 0.0 } k as i16 };
                 let look = [q(&mut self.look[0], 0.35), q(&mut self.look[1], 0.35)];
@@ -761,7 +772,7 @@ impl Screen for Play {
                 let i = Input { walk: if over { [0; 2] } else { walk.map(small) }, look, turn, tilt: self.tilt.map(small), act, tap, cmds: std::mem::take(&mut self.cmds) };
                 if self.s.now().tick % 60 == 0 { self.still = 0.0 }
                 self.s.step(i);
-                self.hear(cx);
+                self.hear(cx, &mut acoustic_budget);
                 if self.s.now().done { break }
             }
             if self.s.now().done && self.over.is_none() {

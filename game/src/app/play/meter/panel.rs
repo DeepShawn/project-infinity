@@ -534,6 +534,13 @@ impl Meter {
             && (2..=6).contains(&c.level.portals.len())
             && c.level.portals.iter().all(|q| q.free);
         let mut p = cx.pen();
+        if let Some(listening)=self.acoustic.as_mut(){
+            if listening.draw(&mut p,s){
+                p.sound.push(Snd::CancelPending);
+                self.acoustic=None;
+            }
+            return false;
+        }
         if self.help {
             self.help_sheet(&mut p);
             return false;
@@ -580,16 +587,16 @@ impl Meter {
             (Some(t), Some(i)) => format!("测站 {} · 目标 {}", MARKS[i], extent(t.goal)),
             _ => "随身尺 · 画面已暂停".into(),
         };
-        text(
-            &mut p,
-            left + wide * 0.5,
-            head,
-            wide - 105. * u,
-            16.5 * u,
-            &label,
-            of(IVORY, 1.),
-        );
+        let mid = left+wide*0.5;
+        let span = (wide-110.*u).max(16.*u);
+        let knock = p.press(id("ruler-knock"), mid-span*0.5, head-22.*u, span, 44.*u);
+        text(&mut p,mid,head-8.*u,span,14.5*u,&label,of(IVORY,1.));
+        text(&mut p,mid,head+12.*u,span,12.*u,"叩门  ·  听声路  〉",of(if knock.down {IVORY}else{BRASS},1.));
         let Some(r) = self.read(s) else { return false };
+        if knock.clicked {
+            self.acoustic=Some(knock::Scope::new(s,self.eye(s),r));
+            return false;
+        }
         let (_, w, mid) = l.inner();
         let scale = self.eye(s).3;
         let (caption, explanation, tone) = match r.end {

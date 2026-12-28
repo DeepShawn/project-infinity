@@ -19,6 +19,7 @@ if __package__:
     from .tide_check import complete as confirm_tide
     from .sky_check import complete as confirm_sky
     from .ray_check import complete as confirm_ray
+    from .acoustic_check import complete as confirm_ears
 else:
     from trials import device, golden
     from ios_check import confirm_ios, screen as capture_size
@@ -26,6 +27,7 @@ else:
     from tide_check import complete as confirm_tide
     from sky_check import complete as confirm_sky
     from ray_check import complete as confirm_ray
+    from acoustic_check import complete as confirm_ears
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -560,6 +562,8 @@ def native(folder, out):
         if target == "linux-x64":
             confirm_tide(proof / "tide")
             shutil.copyfile(proof / "tide/voyage.json", out / "native-tide.json")
+            confirm_ears(proof / "ears")
+            shutil.copyfile(proof / "ears/ears.json", out / "native-ears.json")
             confirm_ray(proof / "ray")
             shutil.copyfile(proof / "ray/optics.json", out / "native-ray.json")
             confirm_sky(proof / "sky")

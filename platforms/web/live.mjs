@@ -160,7 +160,10 @@ try {
   result.joules = collected.joules
   await page.waitForFunction(() => !!window.infinity.game.spot('add-layer'))
   await picture('filter')
+  const pad = await context.newCDPSession(page)
+  await pad.send('Network.enable')
   await context.setOffline(true)
+  await pad.send('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0})
   const cached = await page.reload()
   assert.equal(cached?.fromServiceWorker(), true, '未由离线缓存响应')
   await enter('home')
@@ -287,12 +290,65 @@ try {
   assert.equal(first.level, '换尺')
   assert.equal(first.meter.horizon, 12)
   assert.equal(first.meter.met, false)
+  const soundings=async (frame,expected,shot)=>{
+    await tap('ruler-knock')
+    await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).meter?.ear?.mark===0)
+    const a=(await read()).meter.ear
+    assert.deepEqual(a.length.map(d=>Math.round(d*1e5)/1e5),expected)
+    a.time.forEach((t,i)=>assert.ok(Math.abs(t*343-expected[i])<1e-5))
+    if(shot){
+      await tap('knock-speed')
+      await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).meter?.ear?.stretch>1)
+      assert.ok(Math.abs((await read()).meter.ear.stretch-Math.min(24,1.45/a.time.at(-1)))<1e-7)
+      await tap('knock-fire')
+      await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).meter?.ear?.pulses===1)
+      await picture(shot)
+    }
+    if (shot === 'offline-short') {
+      // Keep one route and turn the receiver on the stopped ruler.
+      await tap('knock-speed')
+      await tap('knock-rows')
+      await page.waitForFunction(()=>{
+        const ear=JSON.parse(window.infinity.game.peek()).meter?.ear
+        return ear?.solo===3 && ear.yaw===0 && ear.pulses===2 && ear.stretch===1
+      })
+      const [x,y,w,h]=await page.evaluate(()=>[...window.infinity.game.spot('knock-map')])
+      await unreachable('ear-start')
+      const finger=async(type,u)=>pad.send('Input.dispatchTouchEvent',{type,touchPoints:
+        u===null?[]:[{x:x+w*u,y:y+.5*h,id:1}]})
+      await finger('touchStart',.25)
+      await finger('touchMove',.75)
+      await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).meter?.ear?.yaw===90)
+      await finger('touchEnd',null)
+      await unreachable('ear-end')
+      await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).meter?.ear?.pulses===3)
+      const side=(await read()).meter.ear
+      assert.deepEqual(side.length,a.length)
+      assert.deepEqual(side.time,a.time)
+      assert.deepEqual(side.image,a.image)
+      assert.equal(side.yaw,90)
+      assert.equal(side.solo,3)
+      assert.equal(side.pan[1],-1)
+      assert.equal(side.pan[2],1)
+      await picture('offline-turned')
+    }
+    const ear=(await read()).meter.ear
+    await tap('knock-back')
+    await survey('ear',null)
+    const original=await read()
+    assert.equal(original.hash,frame.hash)
+    assert.equal(original.tick,frame.tick)
+    return ear
+  }
+  const short=await soundings(first,[0,8,8,16,16],'offline-short')
+  assert.deepEqual(short.image.slice(1,3).sort((a,b)=>a-b),[6,12])
   await tap('ruler-port:0')
   await survey('selected', 0)
   await tap('ruler-port:3')
   await survey('kind', 'wall')
   const cut = await read()
   assert.deepEqual(cut.meter.links, [3, -1, -1, 0])
+  const broken=await soundings(cut,[0],null)
   await tap('ruler-port:2')
   await survey('selected', 2)
   await tap('ruler-port:1')
@@ -302,6 +358,8 @@ try {
   assert.equal(closed.meter.horizon, 16)
   assert.equal(closed.meter.ratio, 4)
   assert.equal(closed.meter.met, true)
+  const long=await soundings(closed,[0,22,22,44,44],'offline-long')
+  result.knock={short,broken,long}
   await tap('ruler-stamp')
   await survey('stamped', true)
   const stamped = await read()
@@ -348,9 +406,6 @@ try {
   await survey('stamped', true)
   await tap('ruler-stamp')
   await watch('meter', null)
-  const pad = await context.newCDPSession(page)
-  await pad.send('Network.enable')
-  await pad.send('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0})
   await unreachable('touch')
   const stick = (type, y) => pad.send('Input.dispatchTouchEvent', {
     type, touchPoints: type === 'touchEnd' ? [] : [{id:1, x:76, y}],
@@ -1001,11 +1056,12 @@ try {
   assert.equal(result.trials.find(t=>t.id==='rain')?.hash,'789d4beb7d43ec34')
   assert.equal(result.trials.find(t=>t.id==='photon')?.hash,'9c286bdb6ab662e7')
   assert.equal(result.trials.find(t=>t.id==='bezel')?.hash,'f13b36f2f189ccd1')
-  assert.ok(result.trials.length >= 48 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t=>t.id==='aural')?.hash,'a43a1fc9c2bc7451')
+  assert.ok(result.trials.length >= 49 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])
-  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯、三城同刻、指星、拓印、合唱时钟、星路、相位海、绘海、一箭双界、星雨、指尖测光、归光钟与悬钟通过')
+  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯、三城同刻、指星、拓印、合唱时钟、星路、相位海、绘海、一箭双界、星雨、指尖测光、归光钟、悬钟与叩门通过')
   result.complete = true
 } catch (e) {
   result.errors.push(String(e))

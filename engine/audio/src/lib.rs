@@ -7,7 +7,9 @@
 //! * Rewinding plays the last seconds that were really heard, backwards.
 //! * Animals speak through a tube as long as their necks, and the weather makes the noise it would.
 
+mod arrival;
 mod nature;
+pub use arrival::{PATHS,Strike,Tap,ear_delay};
 mod room;
 mod throat;
 mod voice;
@@ -42,6 +44,13 @@ pub enum Cmd {
     Call(Call),
     /// Wind, leaves, waves and what sings at night.
     Nature(Nature),
+    /// A single event with one or more geometric paths through a chamber.
+    Strike(Strike),
+    /// Discard sounds still in flight when leaving the chamber.
+    CancelPending,
+}
+impl Cmd {
+    pub fn transient(&self) -> bool { matches!(self, Self::Hit(_) | Self::Strike(_) | Self::Call(_) | Self::CancelPending) }
 }
 impl Codec for Cmd {
     fn enc(&self, w: &mut Writer) {
@@ -55,6 +64,8 @@ impl Codec for Cmd {
             Cmd::Space(v) => { w.u8(6); v.enc(w) }
             Cmd::Call(c) => { w.u8(7); c.enc(w) }
             Cmd::Nature(n) => { w.u8(8); n.enc(w) }
+            Cmd::Strike(s) => { w.u8(9); s.enc(w) }
+            Cmd::CancelPending => w.u8(10),
         }
     }
     fn dec(r: &mut Reader) -> Result<Self, DecodeError> {
@@ -68,6 +79,8 @@ impl Codec for Cmd {
             6 => Cmd::Space(Codec::dec(r)?),
             7 => Cmd::Call(Codec::dec(r)?),
             8 => Cmd::Nature(Codec::dec(r)?),
+            9 => Cmd::Strike(Codec::dec(r)?),
+            10 => Cmd::CancelPending,
             _ => return Err(DecodeError::BadValue("声音")),
         })
     }
@@ -96,7 +109,7 @@ struct Drone { phase: [f32; 2], cents: f32, want: f32, gain: f32, goal: f32, pan
 struct Held { tone: [f32; 3], want: [f32; 3], phase: f32 }
 
 pub struct Synth {
-    rate: f32, sine: Sine, voices: Vec<Voice>, rng: Rng, room: Room,
+    rate: f32, sine: Sine, voices: Vec<arrival::Playing>, rng: Rng, room: Room,
     pad: [Drone; 6], root: f32, root_want: f32, scale: u8, bright: [f32; 2], pad_gain: [f32; 2], low: [f32; 4],
     dive: [f32; 2], dive_gain: [f32; 2], glide: [f32; 9],
     choir: Vec<Held>,
@@ -122,18 +135,17 @@ impl Synth {
     pub fn apply(&mut self, c: Cmd) {
         let ok = |v: f32, lo: f32, hi: f32| if v.is_finite() { v.clamp(lo, hi) } else { lo };
         match c {
-            Cmd::Hit(h) => {
-                if self.voices.len() >= VOICES { let k = (0..self.voices.len()).min_by(|a, b| self.voices[*a].left().total_cmp(&self.voices[*b].left())).unwrap(); self.voices.swap_remove(k); }
-                self.voices.push(Voice::new(Hit { gain: ok(h.gain, 0.0, 2.0), pan: ok(h.pan, -1.0, 1.0), pitch: ok(h.pitch, 0.05, 16.0), ..h }, self.rate, &mut self.rng));
-            }
+            Cmd::Hit(h) => self.instant(Hit { gain: ok(h.gain, 0.0, 2.0), pan: ok(h.pan, -1.0, 1.0), pitch: ok(h.pitch, 0.05, 16.0), ..h }),
+            Cmd::Strike(s) => self.strike(s),
+            Cmd::CancelPending => self.cancel_pending(),
             Cmd::Pad { root, scale, bright, gain } => { self.root_want = ok(root, 20.0, 400.0); if scale != self.scale { self.scale = scale; for d in &mut self.pad { d.wait = 0.0 } } self.bright[1] = ok(bright, 0.0, 1.0); self.pad_gain[1] = ok(gain, 0.0, 1.0) }
             Cmd::Dive { at, gain } => { self.dive[1] = ok(at, -1e6, 1e6); self.dive_gain[1] = ok(gain, 0.0, 1.0) }
             Cmd::Choir(t) => {
                 for (i, x) in t.iter().take(16).enumerate() { if i >= self.choir.len() { self.choir.push(Held { tone: [ok(x.freq, 20.0, 8000.0), 0.0, 0.0], ..Held::default() }) } self.choir[i].want = [ok(x.freq, 20.0, 8000.0), ok(x.gain, 0.0, 1.0), ok(x.pan, -1.0, 1.0)] }
                 for h in self.choir.iter_mut().skip(t.len()) { h.want[1] = 0.0 }
             }
-            Cmd::Back(v) => { let v = ok(v, 0.0, 1.0); if v > 0.0 && self.back_want == 0.0 { self.tail = 0.0 } self.back_want = v }
-            Cmd::Level(a, b) => self.level_want = [ok(a, 0.0, 1.0), ok(b, 0.0, 1.0)],
+            Cmd::Back(v) => { let v = ok(v, 0.0, 1.0); if v > 0.0 && self.back_want == 0.0 { self.cancel_pending(); self.tail = 0.0 } self.back_want = v }
+            Cmd::Level(a, b) => { if a <= 0. { self.cancel_pending() } self.level_want = [ok(a, 0.0, 1.0), ok(b, 0.0, 1.0)] },
             Cmd::Space(v) => self.space[1] = ok(v, 0.0, 1.0),
             Cmd::Call(c) => { if self.throats.len() >= THROATS { let k = (0..THROATS).min_by(|a, b| self.throats[*a].left().total_cmp(&self.throats[*b].left())).unwrap(); self.throats.swap_remove(k); } self.throats.push(Throat::new(c, self.rate, self.rng.next_u32())) }
             Cmd::Nature(n) => self.weather.set(n),
@@ -199,7 +211,7 @@ impl Synth {
                 for (p, (w, g)) in self.glide.iter_mut().zip(glide) { *p = (*p + w * dt).fract(); let v = self.sine.at(*p) * g * self.dive_gain[0] * 0.11; put(&mut dry, v * 0.6, 0.0); put(&mut wet, v, 0.0) }
             }
             for h in &mut self.choir { h.phase = (h.phase + h.tone[0] * dt).fract(); let a = self.sine.at(h.phase); let v = (a + 0.25 * self.sine.at((h.phase * 2.0).fract())) * h.tone[1] * music * 0.16; put(&mut dry, v * 0.5, h.tone[2]); put(&mut wet, v * 0.7, h.tone[2]) }
-            for v in &mut self.voices { let (s, send) = v.next(&self.sine, dt); put(&mut dry, s, v.pan()); put(&mut wet, s * send, v.pan()) }
+            for v in &mut self.voices { v.mix(&self.sine,dt,&mut dry,&mut wet) }
             for v in &mut self.throats { let (s, send) = v.next(dt); for c in 0..2 { dry[c] += s[c]; wet[c] += s[c] * send } }
             if !calm { let s = self.weather.next(dt); for c in 0..2 { dry[c] += s[c]; wet[c] += s[c] * 0.10 } }
             let r = self.room.next(wet);
