@@ -19,7 +19,8 @@ struct V {
     // The first three corners of the strip are the three vertices of a
     // facet. Collapsing corner 3 onto 2 removes the second triangle.
     let triangle = select(c, vec2(-1.0, 1.0), i == 3u);
-    let k = select(c * (1.0 + grow / max(half, vec2(0.01))), triangle, a.p.w > 6.5);
+    let closed = select(triangle, c, a.p.w > 7.5);
+    let k = select(c * (1.0 + grow / max(half, vec2(0.01))), closed, a.p.w > 6.5);
     let p = a.pos + a.ax * k.x + a.ay * k.y;
     o.at = p;
     o.pos = vec4(p.x / u.size.x * 2.0 - 1.0, 1.0 - p.y / u.size.y * 2.0, 0.0, 1.0);
@@ -79,6 +80,23 @@ fn dots(uv: vec2<f32>, wide: f32) -> vec3<f32> {
     } else if (kind < 3.5) {
         a = sat(0.5 - round_box(i.q, i.half, i.p.x));
         c = shot * i.color.rgb;
+    } else if (kind > 7.5) {
+        // Surface and gradient from the same four displacement samples.
+        // No time parameter here. A node stays dark at every frame.
+        let xy = 0.5 * (i.q / max(i.half, vec2(0.01)) + 1.0);
+        let rim = mix(i.r.xz, i.r.yw, xy.x);
+        let wave = mix(rim.x, rim.y, xy.y);
+        let slope = vec2(mix(i.r.y-i.r.x, i.r.w-i.r.z, xy.y), rim.y-rim.x);
+        let h = abs(wave);
+        let ink = vec3(0.016, 0.041, 0.073);
+        let tone = select(vec3(0.096, 0.674, 0.851), vec3(1.0, 0.619, 0.239), wave > 0.0);
+        let n = normalize(vec3(-slope * 17.0, 1.0));
+        let glint = pow(max(0.0, dot(n, vec3(-0.34,-0.5,0.796))), 14.0);
+        let contrast = h / (h + 0.026);
+        let contours = 1.0 - smoothstep(0.015, 0.165, abs(fract(2.6 * log2(1.0 + 17.0*h)) - 0.5));
+        c = mix(ink, tone * (0.68 + 0.24 * n.z), contrast);
+        c += vec3(0.94,0.98,1.0) * (0.17 * contours + 0.59 * glint) * contrast;
+        a = 1.0;
     } else if (kind > 6.5) {
         a = 1.0;
     } else if (kind > 5.5) {

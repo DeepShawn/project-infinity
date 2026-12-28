@@ -17,6 +17,7 @@ const GLOW: f32 = 4.0;
 const DOTS: f32 = 5.0;
 const ECLIPSE: f32 = 6.0;
 const FACET: f32 = 7.0;
+const RIPPLE: f32 = 8.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Align { Left, Center, Right }
@@ -37,6 +38,13 @@ impl Ui {
     fn k(&self) -> f32 { self.dpr * self.zoom }
     /// Forgets everything drawn so far in this picture.
     pub fn clear(&mut self) { self.quads.clear() }
+    /// One cell of a signed wave surface. Heights are in row-major
+    /// order. Adjacent cells share the exact samples on their boundary.
+    pub fn ripple(&mut self, x: f32, y: f32, w: f32, h: f32, corners: [f32;4]) {
+        // put() applies both display density and transition zoom once.
+        self.put(x + w*0.5, y + h*0.5, [w*0.5,0.], [0.,h*0.5],
+            [0.,0.,0.,RIPPLE], corners, [1.;4], [1.;4]);
+    }
     pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, c: Rgba) { self.grad(x, y, w, h, r, c, c) }
     /// Filled box whose colour changes from top to bottom.
     pub fn grad(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, top: Rgba, bottom: Rgba) { let k = self.k(); self.put(x + w * 0.5, y + h * 0.5, [w * 0.5, 0.0], [0.0, h * 0.5], [r * k, 0.0, 0.0, BOX], [0.0; 4], top, bottom) }

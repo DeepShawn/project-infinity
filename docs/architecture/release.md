@@ -5,7 +5,7 @@
 ## Web
 
 1. 根目录用 `tools/build-web.sh` 编译同源游戏和音频工作线程。在 `platforms/web` 运行 `npm ci` 和 `npm run build`。Vite 生成相对资源路径、离线清单、字体与两个页面。校验脚本检查静态引用和体积预算。
-2. Playwright 使用 `/project-infinity/` 子路径运行 Chromium 的四个 WebGL 分片、两个 WebGPU 分片、单独一份全程触控任务及 WebKit，每台虚拟机运行一个浏览器工作进程以避免软件渲染互相争用。各 JSON 与 JUnit 报告随对应任务保存。构建时还分别对两个浏览器家族执行不带筛选条件的 Playwright 列表命令。发行前按项目名、文件、源码位置、嵌套组名和条目名逐项对照。任何遗漏或重复都会阻止发布。WebGPU 测试在 Xvfb 提供的完整 Chromium 窗口运行，ANGLE 和 Dawn 使用浏览器自带的 SwiftShader。渡星逐张检查合成窗口与 GPU 纹理读回，文件名分别为 `*.png` 和 `*.webgpu.png`。缩小后的像素会吞掉细笔画，检查点使用原始分辨率。脚本按报告分别列出首过、重试后通过、跳过与失败。
+2. Playwright 使用 `/project-infinity/` 子路径运行 Chromium 的八个 WebGL 分片、两个 WebGPU 分片、两组长流程触控任务，以及两个 WebKit 分片，每台虚拟机运行一个浏览器工作进程以避免软件渲染互相争用。各 JSON 与 JUnit 报告随对应任务保存。构建时还分别对两个浏览器家族执行不带筛选条件的 Playwright 列表命令。发行前按项目名、文件、源码位置、嵌套组名和条目名逐项对照。任何遗漏或重复都会阻止发布。WebGPU 测试在 Xvfb 提供的完整 Chromium 窗口运行，ANGLE 和 Dawn 使用浏览器自带的 SwiftShader。渡星逐张检查合成窗口与 GPU 纹理读回，文件名分别为 `*.png` 和 `*.webgpu.png`。缩小后的像素会吞掉细笔画，检查点使用原始分辨率。脚本按报告分别列出首过、重试后通过、跳过与失败。
 3. 默认分支还会检查 Pages 是否启用且源为 GitHub Actions。条件满足时部署实际通过测试的工件。未启用时会标注跳过，不能用整个工作流的绿色状态判断是否上线。
 4. 发布后运行 `node tools/verify-pages.mjs dist https://站点/项目路径/` 核对实际响应。Service Worker 使用部署范围及内容版本标记缓存，同源多个仓库互不清理。重要内容不要只放在浏览器缓存里。
 

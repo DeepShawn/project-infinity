@@ -116,6 +116,7 @@ enum Act {
     Back,
     Seek(usize),
     Enter,
+    Sea,
     Help,
     Orbit(f32, f32),
     ResetView,
@@ -176,6 +177,7 @@ impl Voyage {
         if !self.inside {
             match a {
                 Act::Seek(i) => return self.seek(i, cx.host),
+                Act::Sea => return Go::Push(Box::new(super::ripple::Coast::open(cx.host))),
                 Act::Enter => {
                     if let Some(i) = self.findings.next() {
                         return self.seek(i, cx.host);

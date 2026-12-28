@@ -43,6 +43,7 @@ jobs:
             grep -q 'test result: ok. 1 passed' "terrain-$api.log"
             test "$(grep -c 'changed pixels 0$' "terrain-$api.log")" = 3
             test "$(grep -c '^space .* mismatches 0$' "terrain-$api.log")" = 3
+            grep -q '^wave surface .* wrong signs 0$' "terrain-$api.log"
           done
       - if: matrix.terrain && always()
         uses: actions/upload-artifact@v4
@@ -60,6 +61,10 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo clippy --locked -p inf-web -p inf-worklet --target wasm32-unknown-unknown -- -D warnings
       - run: python3 -m unittest discover -s tests -v
+      - name: 逐相位独立积分并核对两座灯塔的参考读数
+        run: |
+          python3 benchmarks/phase_sea.py > phase-sea.csv
+          diff -u tests/phase-sea.csv phase-sea.csv
       - run: shellcheck tools/*.sh
 
   web:
@@ -111,9 +116,10 @@ jobs:
           - { browser: chromium, suite: WebGL, part: 8/8, filter: '--project=phone-webgl --project=small-phone --project=sideways --project=tablet --project=desktop --grep-invert @expedition' }
           - { browser: chromium, suite: WebGPU, part: 1/2, filter: '--project=phone-webgpu' }
           - { browser: chromium, suite: WebGPU, part: 2/2, filter: '--project=phone-webgpu' }
-          # Group the sustained WebGL flights separately. The animal test also
-          # runs on WebGPU in the GPU shards, exactly once per backend.
-          - { browser: chromium, suite: Expedition, part: 1/1, filter: '--project=phone-webgl --grep @expedition' }
+          # Split long trips by test, not by source file. --workers=1 still
+          # serializes the GPU work on each runner.
+          - { browser: chromium, suite: Expedition, part: 1/2, filter: '--fully-parallel --project=phone-webgl --grep @expedition' }
+          - { browser: chromium, suite: Expedition, part: 2/2, filter: '--fully-parallel --project=phone-webgl --grep @expedition' }
           - { browser: webkit, suite: WebKit, part: 1/2, filter: '' }
           - { browser: webkit, suite: WebKit, part: 2/2, filter: '' }
     steps:

@@ -72,7 +72,7 @@ impl Screen for Passage {
         let empty = Summary::default();
         let s = self.pack.as_ref().map_or(&empty, |p| &p.info);
         format!(
-            r#"{{"preview":{},"confirm":{},"exportable":{},"tick":{},"bodies":{},"hash":"{:016x}","rooms":{},"marks":{},"drafts":{},"scripts":{},"charts":{},"coast":{},"plate":{},"casts":{},"claims":{},"pins":{},"courier":{},"cities":{},"visit":{},"omitted":{}}}"#,
+            r#"{{"preview":{},"confirm":{},"exportable":{},"tick":{},"bodies":{},"hash":"{:016x}","rooms":{},"marks":{},"drafts":{},"scripts":{},"charts":{},"coast":{},"plate":{},"casts":{},"claims":{},"pins":{},"shores":{},"courier":{},"cities":{},"visit":{},"omitted":{}}}"#,
             self.incoming,
             self.confirm,
             self.pack.is_some(),
@@ -89,6 +89,7 @@ impl Screen for Passage {
             s.casts.unwrap_or(0),
             s.claims.unwrap_or(0),
             s.pins.unwrap_or(0),
+            s.shores.unwrap_or(0),
             s.courier,
             s.cities,
             s.visit.as_ref().map_or(0, |v| v.1),
@@ -246,6 +247,9 @@ impl Screen for Passage {
                     vec![]
                 };
                 let mut detail = detail;
+                if let Some(n) = s.shores {
+                    detail.push(("相位海", format!("已通过 {n} 座海岸 · 共三座")));
+                }
                 if let Some(n) = s.pins {
                     detail.push(("星路", format!("截面已固定 {n} 个信号")));
                 }

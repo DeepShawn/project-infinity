@@ -545,3 +545,26 @@ fn a_pinned_plane_in_transit_has_to_touch_the_actual_stars() {
     assert!(switch(&mut host, &mut player, None));
     assert!(host.load(SLOT).is_none());
 }
+
+#[test]
+fn the_wave_page_carries_four_bytes_and_checks_each_shore(){
+    use crate::ripple::SLOT;
+    let mut host=Quiet::default();
+    let mut player=Profile::default();
+    let d=[1,12,6,92];
+    host.save(SLOT,Some(&d));
+    let pack=Pack::collect(&host,&player).unwrap();
+    assert_eq!(pack.info.shores,Some(3));
+    assert_eq!(pack.base.get::<u16>(PASS),Ok(Some(WITH_WAVES)));
+    let mut old=pack.base.clone();
+    old.put(PASS,&WITH_CUT);
+    assert!(Pack::inspect(old).is_none());
+    let mut forged=pack.base.clone();
+    forged.put(b"WAVE",&[1u8,12,6,20]);
+    assert!(Pack::inspect(forged).is_none());
+    host.save(SLOT,None);
+    assert!(switch(&mut host,&mut player,Some(pack)));
+    assert_eq!(host.load(SLOT).unwrap(),d);
+    assert!(switch(&mut host,&mut player,None));
+    assert!(host.load(SLOT).is_none());
+}

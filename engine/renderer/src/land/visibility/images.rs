@@ -139,6 +139,9 @@ fn terrain_matches_all_draws() {
     }
     check_tidal_coast(&mut r);
     crate::space::images::compare_batches(&mut r);
+    for dpr in [1., 1.5, 2., 3.] {
+        check_wave_surface(&mut r, dpr);
+    }
 }
 
 /// At the same real coast, compare GPU flooding with a second copy where
@@ -272,4 +275,62 @@ fn check_tidal_coast(r: &mut Renderer) {
         .count();
     println!("tide high vs low: {changed} changed pixels");
     assert!(changed > (SIZE.0 * SIZE.1 / 10) as usize);
+}
+
+/// Verify both positive and negative samples against a CPU interpolation.
+/// A fourth, quiet cell catches geometry leaks at the two shared edges.
+fn check_wave_surface(r: &mut Renderer, dpr: f32) {
+    let canvas = r.gpu.canvas();
+    let out = canvas.create_view(&Default::default());
+    let (w, h) = (SIZE.0 as usize / 2, SIZE.1 as usize / 2);
+    let heights = [
+        [0.14, -0.17, -0.25, 0.08],
+        [-0.17, -0.22, 0.08, 0.23],
+        [-0.25, 0.08, 0.27, -0.12],
+        [0.; 4],
+    ];
+    r.ui.begin(SIZE.0 as f32 / dpr, SIZE.1 as f32 / dpr, dpr);
+    for (i, &corners) in heights.iter().enumerate() {
+        r.ui.ripple(
+            (i % 2 * w) as f32 / dpr,
+            (i / 2 * h) as f32 / dpr,
+            w as f32 / dpr,
+            h as f32 / dpr,
+            corners,
+        );
+    }
+    r.render_to(
+        &Frame {
+            layers: &[],
+            look: Look::default(),
+            mirror: false,
+        },
+        &out,
+    );
+    let bytes = r.gpu.read(&canvas);
+    let mut signs = [0; 3];
+    let mut wrong = 0;
+    for (i, pixel) in bytes.chunks_exact(4).enumerate() {
+        let x = i % (2 * w);
+        let y = i / (2 * w);
+        let cell = x / w + 2 * (y / h);
+        let [a, b, c, d] = heights[cell];
+        let s = ((x % w) as f32 + 0.5) / w as f32;
+        let t = ((y % h) as f32 + 0.5) / h as f32;
+        let z = (a * (1. - s) + b * s) * (1. - t) + (c * (1. - s) + d * s) * t;
+        let (red, blue) = (i32::from(pixel[0]), i32::from(pixel[2]));
+        if z > 0.04 {
+            signs[0] += 1;
+            wrong += usize::from(red - blue < 14);
+        } else if z < -0.04 {
+            signs[1] += 1;
+            wrong += usize::from(blue - red < 14);
+        } else if cell == 3 {
+            signs[2] += 1;
+            wrong += usize::from(blue <= red || blue > 30);
+        }
+    }
+    println!("wave surface {signs:?} dpr {dpr} wrong signs {wrong}");
+    assert!(signs[0] > 5000 && signs[1] > 5000 && signs[2] == w * h);
+    assert_eq!(wrong, 0);
 }

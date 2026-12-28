@@ -86,10 +86,10 @@ def web(folder, out):
         require((folder / "web" / name).is_file(), "缺少 " + name)
     require(any((folder / "web/assets").glob("*.wasm")), "缺少主程序")
     reports = sorted(folder.glob("browser-*/report.json"))
-    # 8 WebGL + 2 WebGPU + 1 expedition, then 2 WebKit runs. Keep
+    # 8 WebGL + 2 WebGPU + 2 expedition, then 2 WebKit runs. Keep
     # this independent of the matrix so a dropped job cannot pass unnoticed.
     tasks = {p.parent.name for p in reports}
-    required = {f"browser-chromium-{i}" for i in range(11)} | {"browser-webkit-11", "browser-webkit-12"}
+    required = {f"browser-chromium-{i}" for i in range(12)} | {"browser-webkit-12", "browser-webkit-13"}
     require(tasks == required, f"浏览器分片不匹配 {sorted(tasks ^ required)}")
     entries = {"chromium": Counter(), "webkit": Counter()}
     rows = ["| 浏览器任务 | 首次通过 | 重试后通过 | 跳过 | 失败 |", "|---|---:|---:|---:|---:|"]

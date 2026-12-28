@@ -277,8 +277,21 @@ impl Voyage {
         } else {
             "进入同一刻".into()
         };
-        if p.pill(id("seam-go"), x, y + h - button, w, button, &label, true) {
+        let left = 0.61 * w;
+        let foot = y + h - button;
+        if p.pill(id("seam-go"), x, foot, left, button, &label, true) {
             *act = Act::Enter
+        }
+        if p.pill(
+            id("phase-sea"),
+            x + left + 9. * u,
+            foot,
+            w - left - 9. * u,
+            button,
+            "相位海",
+            false,
+        ) {
+            *act = Act::Sea
         }
     }
     fn instructions(&self, p: &mut Pen, f: Field, u: f32) -> Act {
