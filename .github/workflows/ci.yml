@@ -62,6 +62,11 @@ jobs:
         run: |
           set -eo pipefail
           cargo run --locked --quiet -p inf-game --example meridian | python3 benchmarks/dither.py
+      - name: 用独立的四阶积分对比暗星照片和镜像读数
+        if: matrix.sling
+        run: |
+          set -eo pipefail
+          cargo run --locked --quiet -p inf-game --example dark_star | python3 benchmarks/dark_star.py
       - name: 从三关实测星历核对三档星谱与角度明暗
         if: matrix.sling
         run: |

@@ -150,6 +150,9 @@ impl Voyage {
             art::compass(p, plot, self.findings.marks(), time, u);
             self.itinerary(p, desk, u, &mut act);
             let span = 113. * u;
+            if p.pill(id("dark-star"), plot.x + 5.*u, plot.y + 3.*u, 99.*u, 39.*u, "暗星天平", false) {
+                act = Act::Dark
+            }
             if p.pill(id("seventh"), plot.x + plot.w - span - 5.*u, plot.y + 3.*u, span, 39.*u, "六站 · 第七星", false) {
                 act = Act::Survey
             }

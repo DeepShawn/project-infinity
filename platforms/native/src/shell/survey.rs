@@ -11,6 +11,7 @@ pub(super) struct Survey {
     acoustic: bool,
     undertow: bool,
     meridian: bool,
+    balance: bool,
     documents: bool,
     ferry: bool,
     loom: bool,
@@ -33,6 +34,7 @@ impl Survey {
         (plan.stop.is_some() || std::env::var_os("INFINITY_SURVEY").is_some() || std::env::var_os("INFINITY_SELFTEST").is_some() || std::env::args().any(|v| v == "--selftest"))
             .then(|| Self {
                 documents: plan.stop.is_some() && std::env::var_os("INFINITY_DOCUMENT_TEST").is_some(),
+                balance: plan.stop.is_some() && std::env::var_os("INFINITY_BALANCE_TEST").is_some(),
                 meridian: plan.stop.is_some() && std::env::var_os("INFINITY_MERIDIAN_TEST").is_some(),
                 undertow: plan.stop.is_some() && std::env::var_os("INFINITY_UNDERTOW_TEST").is_some(),
                 acoustic: plan.stop.is_some() && std::env::var_os("INFINITY_ACOUSTIC_TEST").is_some(),
@@ -58,6 +60,10 @@ impl Survey {
             "home" if self.documents && app.spot("open-file").is_some() => "open-file",
             "home" if self.documents => "inbox",
             "axiom" if self.documents => "proof-back",
+            "home" if self.balance => "braid",
+            "braid" if self.balance => "dark-star",
+            "dark-star" if self.balance => "dark-back",
+            "sandbox" if self.balance => "back",
             "home" if self.meridian => "braid",
             "braid" if self.meridian => "seventh",
             "ripple" if self.meridian => "wave-back",
@@ -130,6 +136,8 @@ impl Survey {
             "chamber" if self.acoustic && control!="ruler" => app.acoustic_measure(),
             "sonar" if self.acoustic => Some(app.peek()),
             "axiom" if self.documents => app.handoff_measure(),
+            "dark-star" if self.balance => Some(app.peek()),
+            "sandbox" if self.balance => app.optics_measure(),
             "undertow" if self.undertow => Some(app.peek()),
             "meridian" | "ripple" | "sonar" if self.meridian => Some(app.peek()),
             "sandbox" if self.optics => app.optics_measure(),
@@ -188,6 +196,18 @@ impl Survey {
                     && let Some(pt) = app.spot("close-inbox").and_then(|r| center(r, size, scale))
                 {
                     log::info!("PROBE hit home close-inbox {} {} {} {}", pt[0], pt[1], size.0, size.1);
+                }
+            }
+            if self.balance && let Some(value) = next.flight.as_ref() {
+                log::info!("PROBE measure {view} {value}");
+                if view == "dark-star" {
+                    for name in ["dark-stage:2", "dark-step:0", "dark-step:3", "dark-aim:2",
+                                 "dark-push:0", "dark-push:1", "dark-read", "dark-flip",
+                                 "dark-enter", "dark-recall"] {
+                        if let Some([x,y]) = app.spot(name).and_then(|r| center(r,size,scale)) {
+                            log::info!("PROBE hit {view} {name} {x} {y} {} {}",size.0,size.1);
+                        }
+                    }
                 }
             }
             if self.meridian && let Some(value)=next.flight.as_ref() {

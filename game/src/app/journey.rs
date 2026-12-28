@@ -19,7 +19,7 @@ mod view;
 pub(super) use view::Passage;
 
 // These names are private to the engine. No untrusted file chooses a storage key.
-const FILES: [(&str, &[u8; 4]); 25] = [
+const FILES: [(&str, &[u8; 4]); 26] = [
     ("profile", b"PROF"),
     ("explore", b"EXPL"),
     ("annals", b"ANNA"),
@@ -45,6 +45,7 @@ const FILES: [(&str, &[u8; 4]); 25] = [
     (crate::sonar::SLOT, b"EARS"),
     (crate::undertow::SLOT, b"TAPE"),
     (crate::meridian::SLOT, b"STAR"),
+    (crate::dark_star::SLOT, b"DARK"),
 ];
 const PASS: &[u8; 4] = b"PASS";
 const V1: u16 = 1;
@@ -63,6 +64,7 @@ const WITH_RAYS: u16 = 13;
 const WITH_EARS: u16 = 14;
 const WITH_TAPE: u16 = 15;
 const WITH_STAR: u16 = 16;
+const WITH_DARK: u16 = 17;
 const LIMIT: usize = 24 << 20;
 const INDEX: &str = "transfer_index";
 const BASE: &str = "transfer_base";
@@ -108,6 +110,7 @@ struct Summary {
     tapes: Option<usize>,
     duets: usize,
     depth: Option<u8>,
+    dark: Option<usize>,
     second: Option<u8>,
     scripts: usize,
     courier: usize,
@@ -301,6 +304,9 @@ impl Pack {
         if s.raw(b"STAR").is_some() {
             s.put(PASS, &WITH_STAR);
         }
+        if s.raw(b"DARK").is_some() {
+            s.put(PASS, &WITH_DARK);
+        }
         let mut pack = Self::inspect(s)?;
         pack.info.omitted = omitted;
         Some(pack)
@@ -316,7 +322,9 @@ impl Pack {
     fn inspect(mut s: Save) -> Option<Self> {
         if s.kind != Kind::Profile
             || s.get::<u16>(PASS).ok()??
-                != if s.raw(b"STAR").is_some() {
+                != if s.raw(b"DARK").is_some() {
+                    WITH_DARK
+                } else if s.raw(b"STAR").is_some() {
                     WITH_STAR
                 } else if s.raw(b"TAPE").is_some() {
                     WITH_TAPE
@@ -404,6 +412,9 @@ impl Pack {
                     info.cities = eras.len()
                 }
             }
+        }
+        if let Some(d) = s.raw(b"DARK") {
+            info.dark = Some(crate::dark_star::Log::read(d)?.count());
         }
         if let Some(d) = s.raw(b"STAR") {
             let record = crate::meridian::Sighting::read(d)?;

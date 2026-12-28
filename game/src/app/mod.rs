@@ -13,6 +13,7 @@ mod kin;
 mod imprint;
 mod axiom;
 mod braid;
+mod dark_star;
 mod meridian;
 mod ripple;
 mod reef;
@@ -324,6 +325,7 @@ impl App {
             crate::ripple::SLOT => Box::new(ripple::Coast::open(self.host.as_ref())),
             crate::sonar::SLOT => Box::new(sonar::Bank::open(self.host.as_ref())),
             crate::undertow::SLOT => Box::new(undertow::Harbour::open(self.host.as_ref(), self.profile.seed)),
+            crate::dark_star::SLOT => Box::new(dark_star::Watch::open(self.host.as_ref())),
             crate::meridian::SLOT => Box::new(meridian::Bridge::new(self.profile.seed, self.host.as_ref())),
             crate::sling::SLOT => Box::new(sling::Range::open(self.host.as_ref())),
             crate::reef::SLOT => Box::new(reef::Artist::new(self.host.as_ref())),

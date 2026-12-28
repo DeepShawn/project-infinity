@@ -40,6 +40,7 @@ pub const TRIALS: &[Trial] = &[
     Trial { id: "gates", group: SPACE, name: "穿门再穿回来", about: "三千扇大小不一、朝向任意的门。走过去再走回来，必须站在原处；也不能把人变成镜像。", run: gates },
     Trial { id: "fall", group: SPACE, name: "永远下落", about: "地上一扇门，天上一扇门，连在一起。小球落了十秒还没落地，速度正好是 g 乘以十秒。", run: fall },
     Trial { id: "stack", group: SPACE, name: "四维积木", about: "五块超立方体叠在四维的地面上，五秒后还要立着；墙在我们这一层挡得住球，隔壁那一层挡不住。", run: stack },
+    Trial { id: "dark-star", group: SPACE, name: "暗星天平", about: "从三颗星的弯曲轨道称出暗星。把一颗亮星推向第四维，比较两条镜像历史。", run: dark_star::trial },
     Trial { id: "meridian", group: SPACE, name: "第七星", about: "借两座远方观测台排除近星。再移动相机，比较同排与对角线补拍的误差，重测另一颗星。", run: meridian::trial },
     Trial { id: "undertow", group: SPACE, name: "逆潮", about: "倒放两只水听器的录音。跨海峡找灯塔，再试着消去更响的一声。最后一名会升到第一名吗？", run: undertow::trial },
     Trial { id: "sonar", group: SPACE, name: "听见第四维", about: "在普通空间安放两只听筒。给一扇门的出口转向，能听出八十一个四维位置的差别吗？", run: sonar::trial },
@@ -583,6 +584,7 @@ mod postlight;
 mod aural;
 mod sonar;
 mod undertow;
+mod dark_star;
 mod meridian;
 mod ruler;
 mod tide;

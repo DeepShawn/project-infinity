@@ -772,3 +772,35 @@ fn carry_both_observations_after_the_original_island_changes() {
     assert!(switch(&mut h, &mut p, None));
     assert_eq!(h.load(SLOT), None);
 }
+
+#[test]
+fn dark_receipts_are_recomputed_before_switching_journeys() {
+    use crate::dark_star::{Balance, Log, SLOT, Stage};
+    let mut h = Quiet::default();
+    let mut p = Profile::default();
+    let mut balance = Balance::open(Log::new(0));
+    while let Some((step, _)) = balance.hint() {
+        assert!(balance.step(step));
+    }
+    balance.visit(Stage::Fourth);
+    balance.aim(2);
+    let bytes = balance.log().write();
+    h.save(SLOT, Some(&bytes));
+    let pack = Pack::collect(&h, &p).unwrap();
+    assert_eq!(pack.base.get::<u16>(PASS), Ok(Some(WITH_DARK)));
+    assert_eq!(pack.info.dark, Some(1));
+    let mut wrong = pack.base.clone();
+    wrong.put(PASS, &WITH_STAR);
+    assert!(Pack::inspect(wrong).is_none());
+    let mut forged = bytes.clone();
+    forged[27] += 1;
+    let mut corrupt = pack.base.clone();
+    let (_, data) = corrupt.chunks.iter_mut().find(|(k, _)| *k == tag(b"DARK")).unwrap();
+    *data = forged;
+    assert!(Pack::read(&corrupt.encode()).is_none());
+    h.save(SLOT, None);
+    assert!(switch(&mut h, &mut p, Some(pack)));
+    assert_eq!(h.load(SLOT), Some(bytes));
+    assert!(switch(&mut h, &mut p, None));
+    assert_eq!(h.load(SLOT), None);
+}

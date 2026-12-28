@@ -24,6 +24,7 @@ if __package__:
     from .acoustic_check import complete as confirm_ears
     from .undertow_check import complete as confirm_tape
     from .meridian_check import complete as confirm_stars
+    from .dark_check import complete as confirm_dark
     from .document_check import complete as confirm_inbox, validate_bridges
 else:
     from trials import device, golden
@@ -35,6 +36,7 @@ else:
     from acoustic_check import complete as confirm_ears
     from undertow_check import complete as confirm_tape
     from meridian_check import complete as confirm_stars
+    from dark_check import complete as confirm_dark
     from document_check import complete as confirm_inbox, validate_bridges
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -209,6 +211,14 @@ def round_trip(folder, out):
                 "逆潮书签未随行囊往返")
     require(all((d[k].get("depth"), d[k].get("second")) == (48, 54) for k in ("imported", "exported", "preview"))
             and (d["empty"].get("depth"), d["empty"].get("second")) == (-1, -1), "定星记录未随行囊往返")
+    require(all(d[k].get("dark")==1 for k in ("imported","exported","preview"))
+            and d["empty"].get("dark")==-1, "暗星天平记录未随行囊往返")
+    observation = d.get("sentBalance")
+    require(isinstance(observation, dict) and observation == d.get("returnedBalance")
+            and all(observation.get(k)==v for k,v in dict(
+                stage=2, x=-2, z=4, mass=2, side=-1, aim=2, day=60, instrument=7, stars=1,
+                pixels=0, passive=0, mirrorPixels=43, signal=[5,2,1,990,990,947], state="Resolved").items()),
+            "暗星天平的干预或底片改变")
     # Seed 8, stations 4 and 5. The ship sees seven ranges. Each of the
     # two outer stations has one additional alignment with the ship.
     plate = d.get("sentStar")
@@ -279,6 +289,7 @@ def round_trip(folder, out):
             f"三体世界在第 {snapshot['tick']} 拍暂停。手机视口导出、Linux 窗口读入、按原速度再次发射、新建回声图纸并导出。"
             f"空白手机视口用带回的归光钟刻度 (292, 35, 116) 重算两束光的抵达时刻，读数从零开始。"
             "折声阵带回两只斜向听筒和出口方向，两处镜像的第一声分别在 28 与 22.25 毫秒抵达。"
+            "暗星天平仍在第四维。沿 W 推第三颗亮星后，模型和镜像在第 60 天分别为 990 和 947 像素。"
             "第七星的 16 天文单位及补拍的 14.63 天文单位保留，七档三镜的 21 个判断一致。"
             "逆潮在第二声重新计算 35 座塔的混合相关，离开和返回网页的读数逐项一致。"
             f"同一视口还复核第三关初速 (21, 35) 与四邻判定，世界摘要均为 `{snapshot['hash']}`。详见 [状态记录](round-trip.json)。"]
@@ -655,6 +666,8 @@ def native(folder, out):
             shutil.copyfile(bridges, out / "document-bridges.txt")
             confirm_inbox(proof / "documents")
             shutil.copyfile(proof / "documents/documents.json", out / "native-documents.json")
+            confirm_dark(proof / "dark")
+            shutil.copyfile(proof / "dark/balance.json", out / "native-dark.json")
             confirm_stars(proof / "meridian")
             shutil.copyfile(proof / "meridian/stars.json", out / "native-stars.json")
             confirm_tape(proof / "undertow")

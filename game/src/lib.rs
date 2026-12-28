@@ -10,6 +10,7 @@ pub mod braid;
 pub mod chamber;
 pub mod chime;
 pub mod courier;
+pub mod dark_star;
 pub mod draft;
 pub mod explore;
 pub mod harbor;

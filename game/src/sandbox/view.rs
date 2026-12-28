@@ -2,6 +2,7 @@
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod sky_test;
+mod dark_trails;
 
 use super::{scenes::WIDE, *};
 use crate::{app::work::{Done, Task}, explore::{galaxy_seed, view::sunlight}};
@@ -54,6 +55,7 @@ pub struct Painter {
     atlas_epoch: u64,
     skins: HashMap<(u32, u8), Skin>, slots: Vec<((u32, u8), u64)>, jobs: HashMap<u64, (u32, u8)>, frame: u64,
     sky: Option<(u64, bool)>, lit: u64, galaxy: Option<Galaxy>, /** Turns directions here into directions in the galaxy. */ heaven: Quat,
+    register: Option<dark_trails::Register>,
     trails: Trails, flashes: Vec<Flash>, fed: f32, grains: usize,
     balls: Vec<Ball>, lines: Vec<Line>, specks: Vec<Speck>, crowd: Vec<u16>,
     pub show_trails: bool, pub show_ghost: bool, pub grid: bool,
@@ -86,7 +88,7 @@ impl Painter {
     /// Other screens have used the same pictures in the meantime.
     pub fn lost(&mut self) { for s in self.skins.values_mut() { (s.chart, s.asked) = (None, false) } self.slots.clear(); self.jobs.clear(); self.sky = None }
     /// Starts with a clean canvas, for another universe.
-    pub fn clear(&mut self) { self.trails = Trails::default(); self.flashes.clear(); self.fed = 0.0; self.grains = 0 }
+    pub fn clear(&mut self) { self.register=None; self.trails = Trails::default(); self.flashes.clear(); self.fed = 0.0; self.grains = 0 }
     pub fn done(&mut self, r: &mut Renderer, id: u64, d: &mut Done) -> bool {
         self.sync_atlas(r.space.atlas_epoch());
         let Some(k) = self.jobs.remove(&id) else { return false };
@@ -103,6 +105,7 @@ impl Painter {
     }
     /// Remembers where things are and what has happened to them.
     pub fn watch(&mut self, w: &World, dt: f32) {
+        self.retire_changed(w);
         self.frame += 1;
         let (c, t) = (w.now(), w.tick());
         if self.trails.line != w.many.active { self.trails.line = w.many.active; let born = w.many.lines[w.many.active].born; let p = w.many.lines[w.many.active].parent; if p.is_none_or(|p| p != self.trails.line) { while self.trails.at.back().is_some_and(|a| a.0 > born.max(t)) { self.trails.at.pop_back(); } } }
@@ -294,7 +297,7 @@ impl Painter {
             }
         }
         // ---- the lines behind things, as seen from the body in the middle ----
-        if self.show_trails && self.trails.at.len() > 2 {
+        if self.show_trails && !self.draw_register(w,eye) && self.trails.at.len() > 2 {
             let len = [70, 110, 160, 240][w.tier];
             let list = &self.trails.at;
             let stop = list.len();

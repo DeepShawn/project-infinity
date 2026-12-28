@@ -21,12 +21,26 @@ enum Sheet { None, Laws, Scenes, Keep, Book }
 /// A finger that is making or throwing something. Places count from the middle of the picture.
 struct Drag { id: i64, from: V3, to: V3, body: Option<u32> }
 
+/// Additional experiments can never claim a persistent sandbox slot.
+#[derive(Clone, Copy)]
+enum Visit { Crossing, Trial, Dark }
+impl Visit {
+    fn name(self) -> &'static str {
+        match self { Self::Crossing => "渡星沙盒", Self::Trial => "校样沙盒", Self::Dark => "暗星沙盒" }
+    }
+    fn file(self) -> &'static str {
+        match self {
+            Self::Crossing => "infinity-orbits.infinity",
+            Self::Trial => "infinity-trial.infinity",
+            Self::Dark => "infinity-dark.infinity",
+        }
+    }
+}
 pub struct Sandbox {
     clock: Clock,
     needle: needle::Needle,
     hunt: bool,
-    transient: bool,
-    experiment: bool,
+    visit: Option<Visit>,
     spark: Option<crate::courier::Spark>,
     guest: bool,
     pub w: World, eye: Eye, art: Painter, tan: [f64; 2], /** The part of the screen in which the universe is seen, and how far the desk is open. */ win: [f32; 4], open: f32, placed: bool, /** How much of the height is free of names. */ part: f64,
@@ -51,7 +65,7 @@ impl Sandbox {
         let far = eye.d();
         let size = std::array::from_fn(|i| m::ln(TOOLS[i].range(far, &w.unit).1));
         let first = Recipe { grains: 0, ..w.recipe }.build().laws;
-        Sandbox { needle: needle::Needle::default(), clock: Clock::default(), hunt:false, transient:false, experiment:false, spark:None, guest: false, w, eye, first, fit: false, art: Painter::new(), tan: [0.3, 0.62], win: [0.0, 0.0, 1.0, 1.0], open: 0.0, placed: false, part: 0.86, desk: None, stage: Stage::default(), shelf: None, pages: 0.0, lost_page: false, tool: None, size, pick: None, aim: false, drag: None, plan: Plan::default(), sheet: Sheet::None, said: vec![], heard: false, kept: 0.0, sing: 0.0, tray: 0.0, glide: 0.0, lean: false, compass: compass::Compass::default(), count: 0, notch: 1, buzz: 0, t: 0.0, taught: 0.0, loud: 0.0, spin: [0.0; 2] }
+        Sandbox { needle: needle::Needle::default(), clock: Clock::default(), hunt:false, visit:None, spark:None, guest: false, w, eye, first, fit: false, art: Painter::new(), tan: [0.3, 0.62], win: [0.0, 0.0, 1.0, 1.0], open: 0.0, placed: false, part: 0.86, desk: None, stage: Stage::default(), shelf: None, pages: 0.0, lost_page: false, tool: None, size, pick: None, aim: false, drag: None, plan: Plan::default(), sheet: Sheet::None, said: vec![], heard: false, kept: 0.0, sing: 0.0, tray: 0.0, glide: 0.0, lean: false, compass: compass::Compass::default(), count: 0, notch: 1, buzz: 0, t: 0.0, taught: 0.0, loud: 0.0, spin: [0.0; 2] }
     }
     /// Do not overwrite the player's world or the last received parcel.
     pub(super) fn crossing(w: &World, tier: usize) -> Option<Self> {
@@ -60,18 +74,32 @@ impl Sandbox {
         eye.lg = m::log10(w.now().bodies.iter().map(|b| b.pos.xyz().len()).fold(1., f64::max)*3.15);
         let (w, eye) = World::load(&w.save(&eye), tier).ok()?;
         let mut s = Self::of(w, eye);
-        s.transient = true;
+        s.visit = Some(Visit::Crossing);
         s.fit = true;
         s.taught = 9.;
         s.say("临时沙盒 · 时间已停。可拨动时间杆，想留住两条历史请导出文件。");
+        Some(s)
+    }
+    /// The observation used an orthographic camera. Once inside, the
+    /// ordinary perspective camera can orbit the mass and both histories.
+    pub(super) fn dark(w:&World, tier:usize) -> Option<Self> {
+        let mut s=Self::crossing(w,tier)?;
+        s.visit=Some(Visit::Dark);
+        s.art.remember_dark(&s.w);
+        s.eye.rot=inf_core::Quat::axis_angle(V3::X,std::f64::consts::FRAC_PI_2);
+        s.said.clear();
+        s.say(if s.w.twin.is_some() {
+            "第 60 天 · 下方两条时间线从第 16 天分开。拖动时间轴比较它们。"
+        } else {
+            "第 60 天 · 拖动视角看暗星。想带走这个宇宙，请导出文件。"
+        });
         Some(s)
     }
     pub(super) fn experiment(mut w:World) -> Self {
         w.lever = 0.;
         let eye=Eye::new(&w.recipe, w.now());
         let mut s=Self::of(w,eye);
-        s.transient=true;
-        s.experiment=true;
+        s.visit=Some(Visit::Trial);
         s.fit = true;
         s.taught=9.;
         s.say("校样起点 · 拨动时间杆继续。临时沙盒需要手动导出。");
@@ -129,11 +157,11 @@ impl Sandbox {
     }
     fn slot(&self) -> &'static str { if self.guest { "parcel" } else { "sandbox" } }
     fn say(&mut self, s: &str) { if self.said.last().is_none_or(|t| t.0 != s) { self.said.push((s.into(), 0.0)); if self.said.len() > 3 { self.said.remove(0); } } }
-    fn keep(&mut self, cx: &mut Cx) { if self.hunt || self.transient {return} let b = self.w.save(&self.eye); cx.host.save(self.slot(), Some(&b)); self.kept = 0.0 }
+    fn keep(&mut self, cx: &mut Cx) { if self.hunt || self.visit.is_some() {return} let b = self.w.save(&self.eye); cx.host.save(self.slot(), Some(&b)); self.kept = 0.0 }
     fn act(&mut self, c: Cmd) -> bool {
         match self.w.act(c) { Acted::Done => true, Acted::Forked => { self.say("过去变了。旧的未来还在，它成了另一条时间线。"); true } Acted::Full => { self.say("时间线已经太多。先在「存取」里放下一条。"); false } }
     }
-    fn swap(&mut self, mut s: Sandbox) { s.guest = self.guest; s.hunt=self.hunt; s.transient=self.transient; s.experiment=self.experiment; let art = std::mem::take(&mut self.art); let (t, shelf, pages, open) = (self.taught, self.shelf.take(), self.pages, self.open); *self = s; self.art = art; self.art.clear(); (self.taught, self.pages, self.open, self.heard) = (t, pages, open, false); self.shelf = shelf.or(self.shelf.take()) }
+    fn swap(&mut self, mut s: Sandbox) { s.guest = self.guest; s.hunt=self.hunt; s.visit=self.visit; let art = std::mem::take(&mut self.art); let (t, shelf, pages, open) = (self.taught, self.shelf.take(), self.pages, self.open); *self = s; self.art = art; self.art.clear(); (self.taught, self.pages, self.open, self.heard) = (t, pages, open, false); self.shelf = shelf.or(self.shelf.take()) }
 
     // ---- hands -----------------------------------------------------------------------------------------
     fn hands(&mut self, cx: &mut Cx) {
@@ -288,6 +316,20 @@ impl Sandbox {
         let k = smooth(self.open);
         if p.portrait() { [sl, st, r, b + (y - b) * k] } else { [sl, st, r + (x - r) * k, b] }
     }
+    /// The observation begins after the zero-duration setup. The lever
+    /// must stop at the same initial conditions as the draggable ruler.
+    fn advance_clock(&mut self, dt: f64) {
+        self.clock.advance(&mut self.w, dt);
+        if self.w.lever < 0. && self.art.registered() {
+            let first = self.w.many.cur().start().max(1);
+            if self.w.tick() <= first {
+                self.w.lever = 0.;
+                if self.w.tick() < first {
+                    self.w.look_at(first);
+                }
+            }
+        }
+    }
     /// The lever of time.
     fn lever(&mut self, p: &mut Pen, y0: f32, y1: f32) {
         let (u, x) = (p.u, self.room(p)[2] - 22.0 * p.u);
@@ -327,13 +369,29 @@ impl Sandbox {
         let mid = 0.5 * (l + r);
         let (l, r) = ((l + 26.0 * u).max(mid - 330.0 * u), (r - 26.0 * u).min(mid + 330.0 * u));
         let n = self.w.many.lines.len();
-        let gap = 10.0 * u;
+        // A 60-day observation would occupy only 20 px on the usual
+        // 900-step ruler. Show the initial conditions at tick one and
+        // keep both histories independently reachable with a finger.
+        let measured = self.art.registered() && n <= 2;
+        let gap = if measured { 24.0 } else { 10.0 } * u;
         let tall = (n - 1) as f32 * gap;
-        let end = self.w.many.lines.iter().map(|l| l.time.end()).max().unwrap_or(0).max(900) as f32;
-        let at = |t: u64| l + (r - l) * t as f32 / end;
+        let (first, minimum) = if measured { (1, crate::dark_star::DAYS as u64 + 1) } else { (0, 900) };
+        let end = self.w.many.lines.iter().map(|l| l.time.end()).max().unwrap_or(0).max(minimum);
+        let span = (end - first) as f32;
+        let at = |t: u64| l + (r - l) * t.saturating_sub(first) as f32 / span;
         let lane = |i: usize| y - i as f32 * gap;
         p.ui.shade(l - 12.0 * u, y - tall - 9.0 * u, r - l + 24.0 * u, tall + 18.0 * u, 9.0 * u, 14.0 * u, of(INK, 0.72));
         let q = p.press(id("time"), l - 14.0 * u, y - tall - 16.0 * u, r - l + 28.0 * u, tall + 32.0 * u);
+        if measured && end == minimum {
+            for day in (0..=crate::dark_star::DAYS).step_by(10) {
+                let x = at(day as u64 + 1);
+                p.ui.line(x, y - tall - 5.0 * u, x, y + 5.0 * u, 0.9 * u, of(IVORY, 0.28));
+            }
+            if n == 2 {
+                let x = at(self.w.many.lines[1].born);
+                p.ui.line(x, y - tall - 9.0 * u, x, y + 9.0 * u, 1.2 * u, of(BRASS, 0.95));
+            }
+        }
         for (i, h) in self.w.many.lines.iter().enumerate() {
             let me = i == self.w.many.active;
             let c = if me { of(BRASS, 0.95) } else if self.w.twin == Some(i) { of([0.42, 0.66, 1.0], 0.8) } else { of(IVORY, 0.38) };
@@ -355,7 +413,12 @@ impl Sandbox {
                 let i = ((y - q.at[1]) / gap).round().clamp(0.0, n as f32 - 1.0) as usize;
                 if i != self.w.many.active && n > 1 { self.w.enter(i); self.pick = self.pick.filter(|i| self.w.now().get(*i).is_some()); p.play(Kind::Cross, 0.9, 1.0); self.said.clear(); self.said.push((format!("你走进了第 {} 条时间线。", i + 1), 0.0)) } else { p.play(Kind::Grab, 0.4, 1.0) }
             }
-            if q.age > 0.1 || q.by != [0.0; 2] { let t = ((q.at[0] - l) / (r - l)).clamp(0.0, 1.0) * end; self.w.lever = 0.0; let e = self.w.many.cur().end(); self.w.look_at((t as u64).min(e)) }
+            if q.age > 0.1 || q.by != [0.0; 2] {
+                let t = ((q.at[0] - l) / (r - l)).clamp(0.0, 1.0) * span;
+                let tick = if measured { first + t.round() as u64 } else { t as u64 };
+                self.w.lever = 0.0;
+                self.w.look_at(tick.min(self.w.many.cur().end()));
+            }
         }
         tall
     }
@@ -471,7 +534,7 @@ impl Sandbox {
         match self.sheet {
             Sheet::Book => if let Some(s) = self.shelves(&mut p, [l, top, r, y + bh - 14.0 * u], tier) { next = Some(s) },
             Sheet::Scenes => {
-                let desk = !self.transient && !self.hunt && !self.guest;
+                let desk = self.visit.is_none() && !self.hunt && !self.guest;
                 let count = SCENES.len()+usize::from(desk);
                 let cols = if flat || bh-72.*u < count as f32*34. { 2 } else { 1 };
                 let rows = count.div_ceil(cols);
@@ -586,7 +649,7 @@ impl Sandbox {
             self.sheet = Sheet::None;
             self.say(match (ok, told) { (true, true) => "整段历史都装进了一条链接。谁拿着它，都能看着它重演。", (true, false) => "历史太长，链接里只有此刻。完整的历史可以存成文件。", _ => "这台设备不让我把地址交出去。" });
         }
-        if export { let b = self.w.save(&self.eye); let n = if self.experiment { "infinity-trial.infinity".to_owned() } else if self.transient { "infinity-orbits.infinity".to_owned() } else { format!("掌中无限-{}.infinity", SCENES[self.w.recipe.scene as usize].name) }; if cx.host.export(&n, &b) { self.say("这个宇宙和它所有的时间线都在文件里了。") } self.sheet = Sheet::None }
+        if export { let b = self.w.save(&self.eye); let n = if let Some(v) = self.visit { v.file().to_owned() } else { format!("掌中无限-{}.infinity", SCENES[self.w.recipe.scene as usize].name) }; if cx.host.export(&n, &b) { self.say("这个宇宙和它所有的时间线都在文件里了。") } self.sheet = Sheet::None }
         if import { cx.host.import() }
         if motion { self.start_compass(cx) }
         if let Some(s) = next { self.swap(s) }
@@ -671,7 +734,7 @@ fn emblem(p: &mut Pen, s: &str, x: f32, y: f32, r: f32) {
 
 impl Screen for Sandbox {
     fn name(&self) -> &'static str { "sandbox" }
-    fn checkpoint(&self) -> Option<&'static str> { (!self.hunt && !self.transient).then_some(self.slot()) }
+    fn checkpoint(&self) -> Option<&'static str> { (!self.hunt && self.visit.is_none()).then_some(self.slot()) }
     fn optics_measure(&self) -> Option<String> {
         if self.w.lever != 0. || self.sheet != Sheet::None || self.desk.is_some() { return None }
         Some(format!(r#"{{"needle":{},"tick":{},"hash":"{:016x}","lg":{},"selected":{}}}"#,
@@ -683,8 +746,12 @@ impl Screen for Sandbox {
         let signal = if self.lean { self.compass.signal.code() } else { "off" };
         let [gx,gy] = self.compass.shown;
         let power = c.laws.pull.len();
+        let observation = if self.art.registered() {
+            let d = self.art.detector_gap(&self.w).map_or(-1, i32::from);
+            format!(r#""lineGap":{d},"tracks":{},"twinPath":{},"#,self.art.show_trails,self.art.show_ghost)
+        } else {String::new()};
         let active = self.lean;
-        format!("{{\"needle\":{needle},\"compass\":{active},\"signal\":\"{signal}\",\"pad\":[{gx:.3},{gy:.3}],\"pull\":{power:.4},\"scene\":\"{}\",\"tick\":{},\"end\":{},\"years\":{:.6},\"bodies\":{},\"dust\":{},\"lines\":{},\"active\":{},\"twin\":{},\"lever\":{:.3},\"pick\":{},\"tool\":{},\"gate\":{},\"dim\":{},\"lg\":{:.3},\"hash\":\"{:016x}\",\"desk\":{},\"law\":{},\"over\":{},\"proof\":{}}}", SCENES[self.w.recipe.scene as usize].id, self.w.tick(), self.w.many.cur().end(), c.years, c.bodies.len(), c.dust.len(), self.w.many.lines.len(), self.w.many.active, self.w.twin.map_or(-1, |t| t as i64), self.w.lever, self.pick.map_or(-1, |t| t as i64), self.tool.map_or(-1, |t| t as i64), self.w.gate.is_some(), c.laws.dim, self.eye.lg, inf_spacetime::World::hash(c), self.desk.as_ref().map_or("null".into(), |d| d.peek()), self.w.mind().map_or("null".into(), |m| format!("{{\"name\":{},\"seconds\":{:.2},\"broken\":{}}}", inf_core::codec::quoted(realm::title(&m.law.program.source).0), m.time, m.machine.broken.is_some())), self.w.mind().and_then(|m| m.show.over.as_ref()).map_or("null", |o| if o.0 { "true" } else { "false" }), self.w.seal.and_then(|s| s.holds).map_or("null".into(), |b| b.to_string()))
+        format!("{{{observation}\"needle\":{needle},\"compass\":{active},\"signal\":\"{signal}\",\"pad\":[{gx:.3},{gy:.3}],\"pull\":{power:.4},\"scene\":\"{}\",\"tick\":{},\"end\":{},\"years\":{:.6},\"bodies\":{},\"dust\":{},\"lines\":{},\"active\":{},\"twin\":{},\"lever\":{:.3},\"pick\":{},\"tool\":{},\"gate\":{},\"dim\":{},\"lg\":{:.3},\"hash\":\"{:016x}\",\"desk\":{},\"law\":{},\"over\":{},\"proof\":{}}}", SCENES[self.w.recipe.scene as usize].id, self.w.tick(), self.w.many.cur().end(), c.years, c.bodies.len(), c.dust.len(), self.w.many.lines.len(), self.w.many.active, self.w.twin.map_or(-1, |t| t as i64), self.w.lever, self.pick.map_or(-1, |t| t as i64), self.tool.map_or(-1, |t| t as i64), self.w.gate.is_some(), c.laws.dim, self.eye.lg, inf_spacetime::World::hash(c), self.desk.as_ref().map_or("null".into(), |d| d.peek()), self.w.mind().map_or("null".into(), |m| format!("{{\"name\":{},\"seconds\":{:.2},\"broken\":{}}}", inf_core::codec::quoted(realm::title(&m.law.program.source).0), m.time, m.machine.broken.is_some())), self.w.mind().and_then(|m| m.show.over.as_ref()).map_or("null", |o| if o.0 { "true" } else { "false" }), self.w.seal.and_then(|s| s.holds).map_or("null".into(), |b| b.to_string()))
     }
     fn writing(&self) -> bool { self.desk.is_some() }
     fn hide(&mut self, cx: &mut Cx) { if self.desk.is_some() { self.shelve(cx) } self.keep(cx) }
@@ -727,7 +794,7 @@ impl Screen for Sandbox {
         // ---- time ----
         let before = self.eye.middle(self.w.now());
         let open = self.w.seal.is_some_and(|s| s.holds.is_none());
-        self.clock.advance(&mut self.w, dt);
+        self.advance_clock(dt);
         if self.hunt && self.spark.is_none() && let Some(hit)=crate::courier::Spark::best(&self.w.happened,self.w.unit) {
             self.spark=Some(hit);
             cx.play(Kind::Bell,0.95,1.1);
@@ -772,7 +839,7 @@ impl Screen for Sandbox {
             // ---- names ----
             let s = &SCENES[self.w.recipe.scene as usize];
             let ruled = self.w.mind().map(|m| (realm::title(&m.law.program.source).0.to_string(), m.show.title.clone()));
-            let name = ruled.as_ref().map_or(if self.experiment { "校样沙盒" } else if self.transient { "渡星沙盒" } else { s.name }, |n| if n.0.is_empty() { "律文" } else { &n.0 });
+            let name = ruled.as_ref().map_or(self.visit.map_or(s.name, Visit::name), |n| if n.0.is_empty() { "律文" } else { &n.0 });
             p.spaced(mid, t + 26.0 * u, 14.0 * u, 0.3, name, Align::Center, of(IVORY, 0.92));
             let mut line = t + 44.0 * u;
             if let Some(s) = ruled.as_ref().and_then(|n| n.1.as_ref()) {
@@ -780,7 +847,16 @@ impl Screen for Sandbox {
                 p.text(mid, line + 3.0 * u, px.max(9.0 * u), s, Align::Center, of(BRASS, 1.0));
                 line += 4.0 * u;
             } else { p.text(mid, line, 11.0 * u, &format!("第 {}", span((years * self.w.unit.year).max(0.0))), Align::Center, of(BRASS, 0.85)); }
-            if self.w.many.lines.len() > 1 { p.text(mid, line + 16.0 * u, 10.5 * u, &format!("时间线 {} / {}", self.w.many.active + 1, self.w.many.lines.len()), Align::Center, of([0.55, 0.76, 1.0], 0.85)); }
+            if self.w.many.lines.len() > 1 {
+                let label = if let Some(diff) = self.art.detector_gap(&self.w) {
+                    let mode=if self.w.tick()<=crate::dark_star::PULSE_DAY as u64+1{"施力前"}
+                        else if self.w.many.active==0{"已施力"}else{"未施力"};
+                    format!("{mode}   ·   两线相差 {diff} px")
+                } else {
+                    format!("时间线 {} / {}", self.w.many.active+1, self.w.many.lines.len())
+                };
+                p.text(mid, line + 16.0 * u, 11.7 * u, &label, Align::Center, of([0.61, 0.82, 1.0], 0.98));
+            }
             if free && self.sheet==Sheet::None && !self.hunt && !self.lean && ruled.is_none()
                 && !self.needle.active() && dim==3 && let Some(clock) = super::bezel::Source::at(&self.w, &self.eye)
             {
@@ -898,3 +974,39 @@ impl Screen for Sandbox {
     }
 }
 type Event2 = super::touch::Event;
+
+#[cfg(test)]
+mod observation_tests {
+    use super::Sandbox;
+    use crate::dark_star::{Guess, Instrument, Stage, sandbox};
+    use inf_spacetime::World as _;
+
+    #[test]
+    fn the_lever_stops_at_the_first_exposed_day_on_either_line() {
+        let k = Guess { x: -2, z: 4, mass: 2, side: -1 };
+        let universe = sandbox(Stage::Fourth, k, Instrument::PushW(2), 0).unwrap();
+        for (index, first) in [(0, 1), (1, 17)] {
+            for delta in [1. / 120., 1. / 30., 0.1] {
+                let mut s = Sandbox::dark(&universe, 0).unwrap();
+                if index == 1 {
+                    s.w.enter(1)
+                }
+                let last = s.w.now().hash();
+                s.w.lever = -1.;
+                for _ in 0..36 {
+                    s.advance_clock(delta);
+                    s.art.watch(&s.w, delta as f32);
+                    assert!(s.art.registered());
+                    assert!(s.w.tick() >= first);
+                }
+                assert_eq!(s.w.tick(), first);
+                assert_eq!(s.w.lever, 0.);
+                assert_eq!(s.w.now().bodies.len(), 4);
+                assert_eq!(s.art.detector_gap(&s.w), Some(0));
+                s.w.look_at(61);
+                assert_eq!(s.w.now().hash(), last);
+                assert_eq!(s.art.detector_gap(&s.w), Some(19));
+            }
+        }
+    }
+}

@@ -1290,6 +1290,61 @@ try {
     result.meridian={board,seen,coarse,sharp,sample,both,restored,opened}
   }
   await unreachable('parallax')
+  {
+    // Let the observer try the wrong axis, then choose a different star.
+    // All motion is delivered as regular touch input while still offline.
+    const fromHome=async()=>{
+      await page.goto('about:blank')
+      const home=await page.goto(url.href,{waitUntil:'domcontentloaded'})
+      assert.equal(home?.fromServiceWorker(),true)
+      await enter('home')
+      await tap('braid')
+      await enter('braid')
+      await tap('dark-star')
+      await enter('dark-star')
+    }
+    const act=async (key,field,value)=>{
+      await tap('dark-'+key)
+      await watch(field,value)
+      return read()
+    }
+    await fromHome()
+    const chart=await read()
+    assert.equal(chart.miss,42)
+    await picture('offline-dark-chart')
+    await act('stage:2','stage',2)
+    for(let i=1;i<=2;i++)await act('step:0','x',-i)
+    for(let i=1;i<=4;i++)await act('step:3','z',i)
+    const flat=await read()
+    assert.deepEqual([flat.passive,flat.stars,flat.state],[0,0,'Ambiguous'])
+    const perpendicular=await act('push:0','instrument',2)
+    const weak=await act('push:1','instrument',5)
+    assert.equal(perpendicular.mirrorPixels,0)
+    assert.deepEqual([weak.mirrorPixels,weak.state,weak.stars],[1,'Ambiguous',0])
+    await picture('offline-dark-weak')
+    await act('aim:2','aim',2)
+    const split=await act('push:1','instrument',7)
+    assert.deepEqual(split.signal,[5,2,1,990,947,990])
+    await act('read','inspect',true)
+    await picture('offline-dark-split')
+    const locked=await act('flip','state','Resolved')
+    assert.deepEqual(locked.signal,[5,2,1,990,990,947])
+    await tap('dark-enter')
+    await enter('sandbox')
+    const cosmos=await read()
+    assert.deepEqual([cosmos.dim,cosmos.tick,cosmos.bodies,cosmos.lines,cosmos.lever],[4,61,4,2,0])
+    assert.equal(cosmos.lineGap,19)
+    assert.equal(cosmos.tracks,true)
+    assert.equal(cosmos.twinPath,true)
+    await picture('offline-dark-lines')
+    await fromHome()
+    const restored=await read()
+    assert.deepEqual(restored,{...locked,inspect:false})
+    await picture('offline-dark-restored')
+    result.darkStar={chart,flat,perpendicular,weak,split,locked,cosmos,restored}
+  }
+  await unreachable('dark-star')
+
   await pad.detach()
   await context.setOffline(false)
   const lab = await page.goto(new URL('lab.html', url).href)
@@ -1315,11 +1370,12 @@ try {
   assert.equal(result.trials.find(t=>t.id==='sonar')?.hash,'0ade34b2a8cb16cf')
   assert.equal(result.trials.find(t=>t.id==='undertow')?.hash,'0f9c200b449aa2ff')
   assert.equal(result.trials.find(t=>t.id==='meridian')?.hash,'d756dfa2fd4229b8')
-  assert.ok(result.trials.length >= 52 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t=>t.id==='dark-star')?.hash,'c9fb339f920435bd')
+  assert.ok(result.trials.length >= 53 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])
-  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯、三城同刻、指星、拓印、合唱时钟、星路、相位海、绘海、一箭双界、星雨、指尖测光、归光钟、悬钟、叩门、听见第四维、盲听寻址、逆潮、双灯求救、第七星与四次补拍通过')
+  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯、三城同刻、指星、拓印、合唱时钟、星路、相位海、绘海、一箭双界、星雨、指尖测光、归光钟、悬钟、叩门、听见第四维、盲听寻址、逆潮、双灯求救、第七星、四次补拍与暗星天平通过')
   result.complete = true
 } catch (e) {
   result.errors.push(String(e))

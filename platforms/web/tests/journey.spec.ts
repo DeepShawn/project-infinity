@@ -231,6 +231,38 @@ if (binary) {
     return proof
   }
 
+  async function solveBalance(g: Game, depart: boolean) {
+    await g.tap('braid')
+    await g.reaches('braid')
+    await g.tap('dark-star')
+    await g.reaches('dark-star')
+    if(depart){
+      await g.tap('dark-stage:2')
+      await expect.poll(()=>g.peek()).toMatchObject({stage:2,x:0,z:0,stars:0})
+      const a=await g.spot('dark-grid')
+      const x=a.x+a.w/2, y=a.y+a.h/2
+      await g.drag([x,y],[x-a.w*.4/2.16,y-a.h*.8/2.16],180)
+      await expect.poll(()=>g.peek()).toMatchObject({x:-2,z:4,state:'Ambiguous',stars:0})
+      await g.tap('dark-aim:2')
+      await g.tap('dark-push:1')
+      await expect.poll(()=>g.peek()).toMatchObject({instrument:7,mirrorPixels:43,state:'OtherSide'})
+      await g.tap('dark-flip')
+    }
+    await expect.poll(()=>g.peek()).toMatchObject({
+      stage:2,aim:2,x:-2,z:4,mass:2,side:-1,instrument:7,state:'Resolved',day:60,stars:1,
+      pixels:0,passive:0,mirrorPixels:43,signal:[5,2,1,990,990,947],
+    })
+    const state=await g.peek()
+    // The lock flash and orbit reveal both end before the board is compared.
+    await g.settle(0.8)
+    await g.capture(depart?'sent-balance':'returned-balance')
+    await g.tap('dark-back')
+    await g.reaches('braid')
+    await g.tap('seam-back')
+    await g.reaches('home')
+    return state
+  }
+
   async function thirdRoom(g: Game) {
     await g.tap('braid')
     await g.reaches('braid')
@@ -252,6 +284,7 @@ if (binary) {
     const sentArray=await listen(origin,true)
     const sentTape=await calibratedCoast(origin,true)
     const sentStar=await starPrint(origin,true)
+    const sentBalance=await solveBalance(origin,true)
     await thirdRoom(origin)
     const r = await origin.spot('shot-map')
     await page.touchscreen.tap(r.x + r.w * 21.5 / 41, r.y + r.h * 5.5 / 41)
@@ -284,7 +317,7 @@ if (binary) {
     await promisify(execFile)('xvfb-run', script, { timeout: 190_000 })
     const record = JSON.parse(await readFile(join(output, 'travel.json'), 'utf8'))
     const expected = { tick: frozen.tick, hash: frozen.hash, bodies: 3 }
-    const transfer = { ...expected, bows: 1, rays: 1, ears: 1, tapes: 1, duets: 1, depth: 48, second: 54 }
+    const transfer = { ...expected, bows: 1, rays: 1, ears: 1, tapes: 1, duets: 1, dark: 1, depth: 48, second: 54 }
     expect(record.nativeRain).toMatchObject({ ...cloud, done: 1, marked: true })
     expect(record.nativeRain.duration).toBeCloseTo(Number(webRain.duration), 7)
     expect(record.imported).toMatchObject({ ...transfer, drafts: 0, preview: true })
@@ -296,7 +329,7 @@ if (binary) {
     const g = await new Game(await destination.newPage(), info).open()
     await review(g)
     const empty = await g.peek()
-    expect(empty).toMatchObject({ preview: false, bows: 0, rays: 0, ears: 0, tapes: 0, duets: 0, depth: -1, second: -1, bodies: 0, drafts: 0 })
+    expect(empty).toMatchObject({ preview: false, bows: 0, rays: 0, ears: 0, tapes: 0, duets: 0, dark: -1, depth: -1, second: -1, bodies: 0, drafts: 0 })
     await g.tap('back')
     await g.reaches('home')
     await openFile(g, join(output, 'infinity-journey.infinity'))
@@ -319,8 +352,8 @@ if (binary) {
       const bytes = await readFile(file)
       return { bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
     }
-    expect(proof.pass).toBeGreaterThanOrEqual(15)
-    expect(proof.chunks).toBeGreaterThanOrEqual(9)
+    expect(proof.pass).toBe(17)
+    expect(proof.chunks).toBe(11)
     expect(proof.played[1]).toBeGreaterThanOrEqual(proof.played[0])
     await writeFile(info.outputPath('reexport.json'), JSON.stringify({
       ...proof, before: await describe(original), after: await describe(again),
@@ -333,6 +366,8 @@ if (binary) {
     expect(returnedTape).toEqual(sentTape)
     const returnedStar=await starPrint(g,false)
     expect(returnedStar).toEqual(sentStar)
+    const returnedBalance=await solveBalance(g,false)
+    expect(returnedBalance).toEqual(sentBalance)
     await thirdRoom(g)
     const returned = await g.peek()
     expect(returned).toMatchObject({ ...solution, marked: true, done: 1, delivered: false, clock: 0 })
@@ -358,7 +393,7 @@ if (binary) {
       expect(returnedClock[k]).toEqual(sentClock[k])
     g.clean()
     await destination.close()
-    const evidence = { web: frozen, ...record, empty, preview, drawing, reopened, webRain, shot, returned, sentClock, returnedClock, sentArray, returnedArray, sentTape, returnedTape, sentStar, returnedStar }
+    const evidence = { web: frozen, sentBalance, returnedBalance, ...record, empty, preview, drawing, reopened, webRain, shot, returned, sentClock, returnedClock, sentArray, returnedArray, sentTape, returnedTape, sentStar, returnedStar }
     await writeFile(info.outputPath('round-trip.json'), JSON.stringify(evidence, null, 2) + '\n')
   })
 }
