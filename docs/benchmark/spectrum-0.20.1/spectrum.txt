@@ -1,0 +1,10 @@
+spectrum room 0 side 81 probes 13122 both 497 discrepancies [0, 0] total level error 1
+spectrum room 1 side 81 probes 13122 both 161 discrepancies [0, 0] total level error 0
+spectrum room 2 side 81 probes 13122 both 140 discrepancies [0, 0] total level error 0
+spectrum room 0 side 161 probes 51842 both 1965 discrepancies [0, 0] total level error 5
+spectrum room 1 side 161 probes 51842 both 641 discrepancies [0, 0] total level error 0
+spectrum room 2 side 161 probes 51842 both 539 discrepancies [0, 0] total level error 0
+spectrum room 0 side 321 probes 206082 both 7815 discrepancies [0, 0] total level error 7
+spectrum room 1 side 321 probes 206082 both 2557 discrepancies [0, 0] total level error 1
+spectrum room 2 side 321 probes 206082 both 2117 discrepancies [0, 0] total level error 3
+spectrum compared 813138 real launches

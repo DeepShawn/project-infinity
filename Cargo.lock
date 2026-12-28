@@ -669,14 +669,14 @@ dependencies = [
 
 [[package]]
 name = "inf-audio"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "inf-core",
 ]
 
 [[package]]
 name = "inf-core"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "bytemuck",
  "libm",
@@ -684,14 +684,14 @@ dependencies = [
 
 [[package]]
 name = "inf-dimension"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "inf-core",
 ]
 
 [[package]]
 name = "inf-game"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "bytemuck",
  "inf-audio",
@@ -710,7 +710,7 @@ dependencies = [
 
 [[package]]
 name = "inf-life"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "bytemuck",
  "inf-core",
@@ -719,7 +719,7 @@ dependencies = [
 
 [[package]]
 name = "inf-native"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "arboard",
  "cpal",
@@ -739,7 +739,7 @@ dependencies = [
 
 [[package]]
 name = "inf-physics"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "inf-core",
  "inf-spacetime",
@@ -747,7 +747,7 @@ dependencies = [
 
 [[package]]
 name = "inf-renderer"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "bytemuck",
  "fontdue",
@@ -764,21 +764,21 @@ dependencies = [
 
 [[package]]
 name = "inf-script"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "inf-core",
 ]
 
 [[package]]
 name = "inf-spacetime"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "inf-core",
 ]
 
 [[package]]
 name = "inf-universe"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "bytemuck",
  "inf-core",
@@ -787,7 +787,7 @@ dependencies = [
 
 [[package]]
 name = "inf-web"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "inf-audio",
  "inf-core",
@@ -802,7 +802,7 @@ dependencies = [
 
 [[package]]
 name = "inf-worklet"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "inf-audio",
  "inf-core",

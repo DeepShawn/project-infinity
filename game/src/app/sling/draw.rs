@@ -3,7 +3,7 @@ use crate::app::{
     pen::*,
     touch::{id, nth},
 };
-use crate::sling::{Aim, DELAYS, EDGES, LAST, ROOMS, SIDE};
+use crate::sling::{Aim, Burst, DELAYS, EDGES, LAST, ROOMS, SIDE, stars_at};
 use inf_physics::sling::{EDGE, End, LIMIT, Xz};
 use inf_renderer::Align::{Center, Left, Right};
 use std::f32::consts::{FRAC_PI_2, TAU};
@@ -213,7 +213,7 @@ impl Range {
             let start = x - radius;
             let end = x + radius;
             let ruler = f.y + plot + 1.5 * u;
-            let phase = (self.clock / self.shot.duration().max(f64::EPSILON)) as f32;
+            let phase = (self.clock / self.duration().max(f64::EPSILON)) as f32;
             let thumb = start + (end - start) * phase;
             p.ui.line(start, ruler, end, ruler, u, of(IVORY, 0.26));
             p.ui.line(start, ruler, thumb, ruler, 1.7 * u, of(BOTH, 0.88));
@@ -242,10 +242,15 @@ impl Range {
                 continue;
             }
             let view = views[i];
-            let at = view.tick.floor() as usize;
+            let (tick, stars) = if self.rain.is_some() {
+                (self.clock, stars_at(pair.sky[i], self.clock))
+            } else {
+                (view.tick, view.stars)
+            };
+            let at = tick.floor() as usize;
             // Both stars and probe occupy the same instant. Between
             // samples use the same straight drift as the collision test.
-            for j in 0..3 {
+            for (j, star) in stars.into_iter().enumerate() {
                 let recent = at.saturating_sub(18);
                 let mut point = conv(pair.sky[i][recent][j]);
                 for k in recent + 1..=at {
@@ -260,11 +265,49 @@ impl Range {
                     );
                     point = next;
                 }
-                let [sx, sy] = conv(view.stars[j]);
+                let [sx, sy] = conv(star);
                 let danger = radius * (LIMIT / EDGE) as f32;
                 p.ui.ring(sx, sy, danger, 0.75 * u, of(color, 0.36));
                 p.ui.glow(sx, sy, danger * 1.72, of(color, 0.63));
                 p.ui.disc(sx, sy, 2.5 * u, of(mix(color, IVORY, 0.66), 1.))
+            }
+            if let Some(b) = &self.rain {
+                if b.ready() {
+                    for d in b.drops() {
+                        let l = &d.lines[i];
+                        let t = self.clock.min(l.impact.tick);
+                        let [px, py] = conv(l.at(t));
+                        let arrived = self.clock >= l.impact.tick;
+                        let hit = d.mask_at(self.clock) & (1 << i) != 0;
+                        let terminal = if hit {
+                            mix(color, IVORY, 0.55)
+                        } else if matches!(l.impact.end, End::Hot(_)) {
+                            RED
+                        } else {
+                            color
+                        };
+                        // Each miniature tail follows the measured drift. Faint
+                        // terminal tails let us see where the fan spread out.
+                        let mut from = [px, py];
+                        for k in 1..=4 {
+                            let to = conv(l.at(t - k as f64));
+                            let alpha = (5 - k) as f32 * if arrived { 0.035 } else { 0.085 };
+                            p.ui.line(from[0], from[1], to[0], to[1], 0.88 * u, of(color, alpha));
+                            from = to;
+                        }
+                        if hit {
+                            p.ui.glow(px, py, 7.5 * u, of(color, 0.21));
+                        }
+                        let alpha = if arrived && !hit { 0.58 } else { 0.93 };
+                        p.ui.disc(
+                            px,
+                            py,
+                            if hit { 1.88 * u } else { 1.32 * u },
+                            of(if arrived { terminal } else { color }, alpha),
+                        );
+                    }
+                }
+                continue;
             }
             for (j, s) in trace.trail.windows(2).enumerate() {
                 let [lx, ly] = conv(s[0]);
@@ -311,7 +354,14 @@ impl Range {
                 End::Drifting => "滞留".into(),
             };
             let name = if i == 0 { "甲" } else { "乙" };
-            let text = if self.inspecting {
+            let text = if let Some(b) = &self.rain {
+                format!(
+                    "{name}  {} 点  ·  命中 {} / {}",
+                    gate(pair.goals[i]),
+                    b.counts(self.clock)[i],
+                    b.total()
+                )
+            } else if self.inspecting {
                 let t = views[i].tick + if i == 1 { DELAYS[self.room] as f64 } else { 0. };
                 format!("{name}  {t:.1} 步  ·  {:.3} AU", views[i].distance)
             } else {
@@ -342,7 +392,15 @@ impl Range {
     fn pad(&self, p: &mut Pen, f: Box2, u: f32, act: &mut Act) {
         let [vx, vz] = self.shot.aim.velocity();
         let active = self.shot.solved;
-        let hint = if self.flying {
+        let rain_label;
+        let hint = if let Some(b) = &self.rain {
+            rain_label = if b.ready() {
+                format!("试射  ·  双中 {} / {}", b.counts(self.clock)[2], b.total())
+            } else {
+                format!("计算中  {} / {}", b.drops().len(), b.total())
+            };
+            &rain_label
+        } else if self.flying {
             "正在飞行"
         } else if self.delivered && active {
             "两界均已抵达"
@@ -360,7 +418,11 @@ impl Range {
             "在图上找白点"
         };
         let px = 11.7 * u;
-        let left = format!("初速  {vx:+.2}   {vz:+.3}");
+        let left = if self.rain.is_some() {
+            format!("星雨  {:.1} 步", self.clock)
+        } else {
+            format!("初速  {vx:+.2}   {vz:+.3}")
+        };
         p.text(f.x + 3. * u, f.y + 15. * u, px, &left, Left, of(IVORY, 0.9));
         p.text(
             f.x + f.w - 3. * u,
@@ -379,6 +441,9 @@ impl Range {
         let h = (row - y - 7. * u).max(1.);
         let pitch = [w / SIDE as f32, h / SIDE as f32];
         p.ui.rect(x, y, w, h, 7. * u, of([0.012, 0.024, 0.04], 1.));
+        if self.scan.is_some() {
+            p.ui.spectrum(x, y, w, h, SIDE);
+        }
         for i in 1..8 {
             let dx = w * (i as f32 * 0.125);
             let dy = h * (i as f32 * 0.125);
@@ -432,6 +497,19 @@ impl Range {
                 of(ICE, 0.22),
             );
         }
+        if let Some((rows, size)) = self.scan {
+            let progress = rows as f32 / size as f32;
+            // The finely sampled field and the coarser proof map finish
+            // independently. Keep this gauge out of the tappable grid.
+            p.ui.line(
+                x,
+                y + h + 2.5 * u,
+                x + w * progress,
+                y + h + 2.5 * u,
+                1.2 * u,
+                of(HONEY, 0.76),
+            );
+        }
         p.ui.stroke(x, y, w, h, 7. * u, 0.9 * u, of(IVORY, 0.26));
         let hit = p.press(id("shot-map"), x, y, w, h);
         if hit.down || hit.clicked {
@@ -457,7 +535,9 @@ impl Range {
             }
         }
         if hit.down {
-            self.loupe(p, Box2 { x, y, w, h }, u);
+            self.loupe(p, Box2 { x, y, w, h }, u, None);
+        } else if let Some(b) = self.rain.as_ref().filter(|b| b.ready()) {
+            self.loupe(p, Box2 { x, y, w, h }, u, Some(b));
         }
         let gap = 6. * u;
         let step = (w + gap) / 4.;
@@ -502,29 +582,40 @@ impl Range {
                 );
             }
         }
-        let send = if self.flying {
+        let fire = id("shot-fire");
+        let finger = p.touch.on(fire).copied().filter(|f| !f.lost && !f.moved);
+        let held = finger.is_some_and(|f| f.age >= 0.45);
+        let send = if held {
+            "松手试射星雨"
+        } else if self.rain.is_some() {
+            "轻点正式发射"
+        } else if self.flying {
             "重新发射"
         } else if self.delivered && active {
-            "重飞"
+            "重飞 · 长按星雨"
         } else {
-            "发射"
+            "发射 · 长按星雨"
         };
-        if p.pill(
-            id("shot-fire"),
-            x + select,
-            bottom,
-            w - select,
-            bh,
-            send,
-            true,
-        ) {
-            *act = Act::Shoot
+        if p.pill(fire, x + select, bottom, w - select, bh, send, true)
+            && let Some(finger) = finger.filter(|f| f.up)
+        {
+            *act = if finger.tapped() {
+                Act::Shoot
+            } else {
+                Act::Rain
+            }
+        }
+        if let Some(f) = finger.filter(|f| !f.up) {
+            let cx = x + (w + select) * 0.5;
+            let half = (w - select - bh).max(1.) * 0.5 * (f.age / 0.45).clamp(0., 1.);
+            let y = bottom + bh * 0.84;
+            p.ui.line(cx - half, y, cx + half, y, 1.65 * u, of(ICE, 1.));
         }
     }
     /// A thumb can cover ten rows of the smallest map. Draw the current
     /// 5 × 5 patch on the other side without introducing another hit box.
     /// Only the live shot and already measured cells may light up.
-    fn loupe(&self, p: &mut Pen, map: Box2, unit: f32) {
+    fn loupe(&self, p: &mut Pen, map: Box2, unit: f32, burst: Option<&Burst>) {
         let u = unit.min(map.h / 108.).min(map.w / 234.);
         let aim = self.shot.aim;
         let [i, j] = aim.at();
@@ -537,6 +628,24 @@ impl Range {
         let (l, t) = (x - 44. * u, y - 42. * u);
         p.ui.rect(l, t, 88. * u, 100. * u, 10. * u, of(SKY, 0.99));
         p.ui.stroke(l, t, 88. * u, 100. * u, 10. * u, 1.1 * u, of(IVORY, 0.58));
+        if let Some(b) = burst {
+            for drop in b.drops() {
+                let [dx, dy] = drop.offset;
+                let a = x + 8.15 * f32::from(dx) * u;
+                let q = y - 8.15 * f32::from(dy) * u;
+                match drop.mask_at(self.clock) {
+                    3 => p.ui.disc(a, q, 3.16 * u, of(BOTH, 1.)),
+                    m @ 1..=2 => p.ui.disc(a, q, 2.53 * u, of(TINTS[(m - 1) as usize], 0.98)),
+                    _ if drop.lines.iter().any(|l| l.impact.tick > self.clock) => {
+                        p.ui.ring(a, q, 1.8 * u, 0.85 * u, of(IVORY, 0.52))
+                    }
+                    _ => p.ui.disc(a, q, 1.1 * u, of(IVORY, 0.35)),
+                }
+            }
+            p.ui.ring(x, y, 4.56 * u, u, of(IVORY, 0.90));
+            p.text(x, y + 51. * u, 11.8 * u, "试射不计分", Center, of(BOTH, 1.));
+            return;
+        }
         for k in -2..=2 {
             let d = k as f32 * 15. * u;
             let tint = of(ICE, if k == 0 { 0.44 } else { 0.12 });
@@ -604,6 +713,9 @@ impl Range {
             ("蓝点能让甲抵达，金点能让乙抵达。", IVORY),
             ("选白点发射。轻点圆盘，切换甲、乙航线。", BOTH),
             ("横拖圆盘，查看时刻和最近的恒星有多远。", IVORY),
+            ("有星谱时，底色估计落点，白点以复算为准。", IVORY),
+            ("长按发射再松手，试射一格内的星雨。", ICE),
+            ("白色越多越稳。试射不计分，轻点才发射。", HONEY),
             ("碰到恒星周围的小圈，探针因过热而失联。", IVORY),
             ("第三关还要容许方向键上下左右偏差一格。", BOTH),
         ];
@@ -614,7 +726,11 @@ impl Range {
                 p,
                 head + step * (0.72 + i as f32),
                 line,
-                if i == 0 { 17. * u } else { 13.4 * u },
+                if i == 0 {
+                    (17. * u).min(step * 0.93)
+                } else {
+                    (13.4 * u).min(step * 0.86)
+                },
                 color,
             )
         }

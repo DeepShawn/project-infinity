@@ -18,6 +18,7 @@ const DOTS: f32 = 5.0;
 const ECLIPSE: f32 = 6.0;
 const FACET: f32 = 7.0;
 const RIPPLE: f32 = 8.0;
+const SPECTRUM: f32 = 9.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Align { Left, Center, Right }
@@ -38,6 +39,13 @@ impl Ui {
     fn k(&self) -> f32 { self.dpr * self.zoom }
     /// Forgets everything drawn so far in this picture.
     pub fn clear(&mut self) { self.quads.clear() }
+    /// A velocity field. The first and last sample sit at the centres of
+    /// the first and last selectable cells, including on high-density displays.
+    pub fn spectrum(&mut self, x: f32, y: f32, w: f32, h: f32, side: usize) {
+        let span = side.max(2) as f32 / (side.max(2) - 1) as f32;
+        self.put(x + w*0.5, y + h*0.5, [w*0.5,0.], [0.,h*0.5],
+            [span, 0., 0., SPECTRUM], [0., 1., 1., 0.], [1.;4], [1.;4]);
+    }
     /// One cell of a signed wave surface. Heights are in row-major
     /// order. Adjacent cells share the exact samples on their boundary.
     pub fn ripple(&mut self, x: f32, y: f32, w: f32, h: f32, corners: [f32;4]) {
@@ -145,8 +153,11 @@ impl UiPass {
         self.range = (s.uniform(&U { size: [size.0 as f32, size.1 as f32], pad: [0.0; 2] }), s.stream.push(&ui.quads), ui.quads.len() as u32);
     }
     /// `epoch` changes when the shared bind group was rebuilt.
-    pub fn draw(&mut self, g: &Gpu, s: &Shared, glyphs: &TextureView, screen: &TextureView, epoch: u64, p: &mut RenderPass) {
-        if self.bind.is_none() || self.key.1 != epoch { self.bind = Some(s.custom(g, screen, glyphs)); self.key.1 = epoch }
+    pub fn draw(&mut self, g: &Gpu, s: &Shared, glyphs: &TextureView, screen: &TextureView, epoch: u64, image: (u32, Option<&TextureView>), p: &mut RenderPass) {
+        if self.bind.is_none() || self.key != (image.0, epoch) {
+            self.bind = Some(s.custom(g, screen, glyphs, image.1));
+            self.key = (image.0, epoch);
+        }
         p.set_pipeline(&self.pipe);
         p.set_bind_group(0, self.bind.as_ref().unwrap(), &[self.range.0]);
         p.set_vertex_buffer(0, s.stream.at(self.range.1));

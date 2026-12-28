@@ -165,6 +165,16 @@ def round_trip(folder, out):
                 and s.get("delivered") is fired
                 and (s.get("clock") == s.get("duration") and s.get("duration", 0) > 0
                      if fired else s.get("clock") == 0), f"迁移前后发射记录不符 {stage}")
+    for stage, marked in [("webRain", False), ("nativeRain", True)]:
+        s = d.get(stage, {})
+        require(s.get("room") == 2 and s.get("aim") == [21, 35]
+                and s.get("rain") is True and s.get("flying") is False and s.get("delivered") is False
+                and s.get("marked") is marked and s.get("done") == int(marked)
+                and s.get("pairs") == s.get("ready") == 81 and s.get("counts") == [81] * 3
+                and s.get("clock") == s.get("duration") and 0 < s.get("duration", 0) <= 180,
+                f"星雨试射不完整或改写了进度 {stage}")
+    require(abs(d["webRain"]["duration"] - d["nativeRain"]["duration"]) <= 1e-7,
+            "星雨最后抵达时刻不同")
     a, b = d["shot"], d["nativeShot"]
     require(a.get("ends") == b.get("ends") == [11, 1]
             and all(len(a.get(k, [])) == len(b.get(k, [])) == 2
@@ -172,11 +182,12 @@ def round_trip(folder, out):
                             for x, y in zip(a[k], b[k])) for k in ("moments", "distances")),
             "网页与原生发射终点不同")
     require([s["name"] for s in d["steps"]] == [
-        "preview", "imported", "course", "range", "third", "landed", "exit", "sky",
+        "preview", "imported", "course", "range", "third", "rain", "landed", "exit", "sky",
         "world", "home", "draft", "echo", "post", "inbox", "export"
     ], "原生窗口操作不完整")
     shutil.copyfile(reports[0], out / "round-trip.json")
     return ["", "## 网页与原生文件往返", "",
+            f"网页和 Linux 的 81 对试射均双中，最后一支在第 {d['nativeRain']['duration']:.6f} 步抵达。试射前后均保留原有进度。"
             f"三体世界在第 {snapshot['tick']} 拍暂停。手机视口导出、Linux 窗口读入、按原速度再次发射、新建回声图纸并导出，"
             f"另一空白手机视口复读第三关初速 (21, 35) 与四邻判定，世界摘要均为 `{snapshot['hash']}`。详见 [状态记录](round-trip.json)。"]
 

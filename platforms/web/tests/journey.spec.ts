@@ -178,6 +178,21 @@ if (binary) {
     await page.touchscreen.tap(r.x + r.w * 21.5 / 41, r.y + r.h * 5.5 / 41)
     const solution = { room: 2, aim: [21, 35], mask: 3, neighbours: [true, true, true, true], solved: true }
     await expect.poll(() => origin.peek()).toMatchObject({ ...solution, marked: false, done: 0 })
+    const key = await origin.spot('shot-fire')
+    const finger = await page.context().newCDPSession(page)
+    await finger.send('Input.dispatchTouchEvent', {
+      type: 'touchStart', touchPoints: [{ id: 1, x: key.x + key.w / 2, y: key.y + key.h / 2 }],
+    })
+    try {
+      await origin.settle(0.54)
+    } finally {
+      await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await finger.detach()
+    }
+    const cloud = { ...solution, rain: true, flying: false, delivered: false, ready: 81, pairs: 81, counts: [81, 81, 81] }
+    await expect.poll(() => origin.peek()).toMatchObject({ ...cloud, done: 0, marked: false })
+    const webRain = await origin.peek()
+    await origin.capture('travel-rain')
     await origin.tap('shot-fire')
     await expect.poll(() => origin.peek(), { timeout: 30_000 }).toMatchObject({ delivered: true, marked: true, done: 1 })
     const shot = await origin.peek()
@@ -190,6 +205,8 @@ if (binary) {
     const record = JSON.parse(await readFile(join(output, 'travel.json'), 'utf8'))
     const expected = { tick: frozen.tick, hash: frozen.hash, bodies: 3 }
     const transfer = { ...expected, bows: 1 }
+    expect(record.nativeRain).toMatchObject({ ...cloud, done: 1, marked: true })
+    expect(record.nativeRain.duration).toBeCloseTo(Number(webRain.duration), 7)
     expect(record.imported).toMatchObject({ ...transfer, drafts: 0, preview: true })
     expect(record.exported).toMatchObject({ ...transfer, drafts: 1, preview: false })
     // An empty profile cannot fall back to the local firing record.
@@ -226,7 +243,7 @@ if (binary) {
     await g.capture('returned-world')
     g.clean()
     await destination.close()
-    const evidence = { web: frozen, ...record, empty, preview, drawing, reopened, shot, returned }
+    const evidence = { web: frozen, ...record, empty, preview, drawing, reopened, webRain, shot, returned }
     await writeFile(info.outputPath('round-trip.json'), JSON.stringify(evidence, null, 2) + '\n')
   })
 }

@@ -12,8 +12,11 @@ test('每一段着色器都通过浏览器自己的 WebGPU 编译器 @gpu', asyn
   const read = (name: string) => readFileSync(`${root}shaders/${name}.wgsl`, 'utf8')
   // The list lives in one place: the engine's own shader test.
   const list = [...readFileSync(`${root}engine/renderer/tests/shaders.rs`, 'utf8').matchAll(/^ {4}\("(\w+)", &\[(.*)\]\),$/gm)]
-  const modules = list.map(([, name, parts]) => ({ name: name!, src: read('common') + [...parts!.matchAll(/AIR|GROUND|shaders\/(\w+)\.wgsl/g)].map((m) => read(m[1] ?? m[0].toLowerCase())).join('') }))
-  const covered = new Set(['common', 'air', 'ground', ...modules.map((m) => m.name)])
+  const covered = new Set<string>()
+  const load = (name: string) => { covered.add(name); return read(name) }
+  const modules = list.map(([, name, parts]) => ({ name: name!, src: load('common') + [...parts!.matchAll(/AIR|GROUND|shaders\/(\w+)\.wgsl/g)].map((m) => load(m[1] ?? m[0].toLowerCase())).join('') }))
+  // The WebGPU compute pass has a separate layout and no common graphics bindings.
+  modules.push({name:'spectrum', src:load('spectrum')})
   expect(readdirSync(`${root}shaders`).filter((f) => f.endsWith('.wgsl')).map((f) => f.slice(0, -5)).filter((f) => !covered.has(f))).toEqual([])
   // A secure localhost document without the laboratory's independent GPU
   // probe, worker pool and scene renderer. No WebGPU API is substituted.

@@ -1,3 +1,4 @@
+import {writeFile} from 'node:fs/promises'
 import {expect,test} from '@playwright/test'
 import {Game} from './game'
 
@@ -5,7 +6,8 @@ type Flight = {
   room:number; aim:number[]; goals:number[]; delay:number; ends:number[]; mask:number
   neighbours:boolean[]; clock:number; flying:boolean; delivered:boolean
   inspecting:boolean; duration:number; moments:number[]; distances:number[]
-  marked:boolean; solved:boolean; done:number; survey:number; lens:number; guide:boolean
+  rain:boolean; pairs:number; ready:number; counts:number[]
+  marked:boolean; solved:boolean; done:number; survey:number; lens:number; guide:boolean; scan:number[]
 }
 const controls=['shot-back','shot-help','shot-map','shot-lens','shot-nudge:0','shot-nudge:1',
   'shot-nudge:2','shot-nudge:3','shot-room:0','shot-room:1','shot-room:2','shot-fire']
@@ -228,5 +230,118 @@ test('一箭双界 · 两次发射和十字容差，重新载入七字节的三�
   await check(g,{room:0,aim:[29,20],done:3,marked:true})
   await g.tap('shot-room:2')
   await check(g,{aim:[21,35],solved:true,marked:true})
+  g.clean()
+})
+
+test('双界星谱 · 长按试射星雨，拖回发射前，比较窄带与宽带后再计分 @expedition @gpu',async({page,browserName},info)=>{
+  test.slow()
+  const g=await new Game(page,info).open()
+  await enter(g)
+  await g.tap('shot-room:2')
+  await aim(g,25,17)
+  const client=browserName==='chromium'?await page.context().newCDPSession(page):null
+  const hold=async(abort=false)=>{
+    const f=await g.spot('shot-fire')
+    const x=f.x+f.w/2,y=f.y+f.h/2
+    if(client)await client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:1}]})
+    else {await page.mouse.move(x,y);await page.mouse.down()}
+    await g.settle(0.53)
+    if(abort)await g.capture('rain-hold')
+    if(client)await client.send('Input.dispatchTouchEvent',{type:abort?'touchCancel':'touchEnd',touchPoints:[]})
+    else {
+      if(abort)await page.mouse.move(f.x-48,y-64,{steps:5})
+      await page.mouse.up()
+    }
+  }
+  await hold(true)
+  await g.settle(0.1)
+  await check(g,{rain:false,flying:false,done:0,marked:false,aim:[25,17]})
+  await hold()
+  const finished=async(n:number,counts:number[])=>check(g,{rain:true,flying:false,delivered:false,
+      marked:false,done:0,pairs:n,ready:n,counts})
+  await finished(81,[45,45,9])
+  expect((await state(g)).clock).toBeCloseTo(87.94,1)
+  await g.capture('rain-fault')
+  const scrub=async(t:number)=>{
+    const r=await g.spot('shot-lens')
+    const a:[number,number]=[r.x+0.23*r.w,r.y+0.5*r.h]
+    const b:[number,number]=[r.x+t*r.w,a[1]]
+    if(client)await g.drag(a,b)
+    else {await page.mouse.move(...a);await page.mouse.down();await page.mouse.move(...b,{steps:6});await page.mouse.up()}
+    await expect.poll(async()=>{const s=await state(g);return s.clock/s.duration}).toBeCloseTo(Math.max(t,0),2)
+  }
+  await scrub(-0.02)
+  await check(g,{clock:0,rain:true,inspecting:true,counts:[0,0,0],delivered:false,done:0})
+  await scrub(0.48)
+  await check(g,{rain:true,inspecting:true,done:0,delivered:false,marked:false})
+  await g.capture('rain-spread')
+  await g.tap('shot-help')
+  await check(g,{guide:true,inspecting:true,rain:true})
+  await g.tap('shot-resume')
+  await g.tap('shot-room:0')
+  await aim(g,0,40)
+  await check(g,{rain:false,ready:0,pairs:0,inspecting:false})
+  await hold()
+  await finished(25,[0,0,0])
+  await g.capture('rain-corner')
+  await g.tap('shot-room:2')
+  await aim(g,21,35)
+  await hold()
+  await finished(81,[81,81,81])
+  await g.capture('rain-wide')
+  await g.tap('shot-fire')
+  await check(g,{rain:false,delivered:true,marked:true,done:1,pairs:0})
+  if(client)await client.detach()
+  g.clean()
+})
+
+test('双界星谱 · 实际提交十一条带，读回合成图，回落省电仍能发射 @gpu',async({page},info)=>{
+  test.slow()
+  const g=await new Game(page,info).open()
+  await enter(g)
+  await aim(g,29,20)
+  await check(g,{scan:[0,0],mask:3,marked:false})
+  await expect.poll(async()=>(await state(g)).survey,{timeout:130000}).toBe(41*41)
+  const sample=await page.evaluate(async gpu=>{
+    type Renderer={quality(q:number):void;picture():Promise<Uint8Array>;peek():string}
+    const app=(window as unknown as {infinity:{game:Renderer}}).infinity.game
+    const drawing=()=>JSON.parse(app.peek()) as Flight
+    const progress:number[][]=[]
+    // Submit the readbacks from a single JS task. The software adapter
+    // can take >100 ms for most real frames, activating Low before
+    // strip five. This checks actual compute results, not frame rate.
+    app.quality(1)
+    const observing:Promise<Uint8Array>[]=[]
+    for(let n=0;n<(gpu?12:1);n++){
+      observing.push(app.picture())
+      progress.push(drawing().scan)
+    }
+    app.quality(0)
+    const low=app.picture()
+    const fallback=drawing()
+    const shown=(await Promise.all(observing)).at(-1)!
+    const base=await low
+    const {width,height}=document.querySelector<HTMLCanvasElement>('#view')!
+    if(shown.length!==width*height*4||base.length!==shown.length) throw new Error('星谱读回失败')
+    const c=document.createElement('canvas')
+    c.width=width
+    c.height=height
+    c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(shown),width,height),0,0)
+    let delta=0
+    for(let i=0;i<base.length;i+=4){
+      const diff=Math.abs(base[i]-shown[i])+Math.abs(base[i+1]-shown[i+1])+Math.abs(base[i+2]-shown[i+2])
+      if(diff>=14) delta++
+    }
+    return {progress,fallback,delta,data:c.toDataURL().split(',')[1]}
+  },g.webgpu)
+  await writeFile(info.outputPath('spectrum-readback.png'),Buffer.from(sample.data,'base64'))
+  await info.attach('strips.json',{body:JSON.stringify({scan:sample.progress,changed:sample.delta}),contentType:'application/json'})
+  if(g.webgpu){
+    expect(sample.progress).toEqual(Array.from({length:12},(_,i)=>[Math.min(8*i,81),81]))
+    expect(sample.delta).toBeGreaterThan(500)
+  } else expect(sample.progress).toEqual([[0,0]])
+  expect(sample.fallback).toMatchObject({aim:[29,20],scan:[0,0],mask:3,marked:false})
+  await g.tap('shot-fire')
+  await check(g,{mask:3,delivered:true,done:1,marked:true})
   g.clean()
 })

@@ -278,9 +278,10 @@ impl Shared {
         self.main = Self::bind(g, &self.layout, self.uni.buf(), &self.views, &self.linear, &self.clamp, &self.compare);
         self.plain = Self::bind(g, &self.layout, self.uni.buf(), &self.blank, &self.linear, &self.clamp, &self.compare);
     }
-    /// The shared set with other pictures in the `screen` and `life` slots.
-    pub fn custom(&self, g: &Gpu, screen: &TextureView, life: &TextureView) -> BindGroup {
-        let v = Views { screen: screen.clone(), life: life.clone(), ..self.blank.clone() };
+    /// The UI has its own group. Reuse the unfiltered numeric texture
+    /// binding for an optional compute result without changing animal poses.
+    pub fn custom(&self, g: &Gpu, screen: &TextureView, life: &TextureView, image: Option<&TextureView>) -> BindGroup {
+        let v = Views { screen: screen.clone(), life: life.clone(), bones: image.unwrap_or(&self.blank.bones).clone(), ..self.blank.clone() };
         Self::bind(g, &self.layout, self.uni.buf(), &v, &self.linear, &self.clamp, &self.compare)
     }
     /// The full shared set with another picture in the `screen` slot.

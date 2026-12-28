@@ -1,6 +1,6 @@
 //! Launch identical probes in the two measured figure-eight systems.
 use super::{Cx, Go, Host, Reply, Screen, touch::Key};
-use crate::sling::{Aim, Atlas, Book, DELAYS, Histories, Pair, ROOMS, SLOT, Shot};
+use crate::sling::{Aim, Atlas, Book, Burst, DELAYS, Histories, Pair, ROOMS, SLOT, Shot};
 use inf_audio::Kind;
 use inf_physics::sling::End;
 use inf_renderer::Look;
@@ -15,6 +15,7 @@ enum Act {
     Room(usize),
     Pick(Aim),
     Shoot,
+    Rain,
     Lens,
     Seek(f64),
 }
@@ -23,7 +24,9 @@ pub(super) struct Range {
     book: Book,
     room: usize,
     survey: Atlas,
+    scan: Option<(u32, u32)>,
     shot: Shot,
+    rain: Option<Burst>,
     clock: f64,
     flying: bool,
     delivered: bool,
@@ -48,7 +51,9 @@ impl Range {
             book,
             room,
             survey: Atlas::new(room),
+            scan: None,
             shot,
+            rain: None,
             clock: 0.,
             flying: false,
             delivered: false,
@@ -60,7 +65,13 @@ impl Range {
     fn pair(&self) -> Pair<'_> {
         self.stars.pair(self.room).unwrap()
     }
+    fn duration(&self) -> f64 {
+        self.rain
+            .as_ref()
+            .map_or_else(|| self.shot.duration(), Burst::duration)
+    }
     fn set(&mut self, aim: Aim) {
+        self.rain = None;
         self.shot = self.pair().fire(aim);
         self.clock = 0.;
         self.delivered = false;
@@ -74,6 +85,7 @@ impl Range {
             Act::Room(r) if r < ROOMS && r != self.room => {
                 self.room = r;
                 self.survey = Atlas::new(r);
+                self.scan = None;
                 self.set(self.book.mark_at(r).unwrap_or_default());
                 self.lens = 0;
             }
@@ -81,7 +93,8 @@ impl Range {
                 self.set(aim);
                 cx.play(Kind::Tick, 0.24, 0.75 + 0.012 * f32::from(aim.at()[1]));
             }
-            Act::Shoot => {
+            Act::Shoot | Act::Rain => {
+                self.rain = matches!(a, Act::Rain).then(|| Burst::new(self.pair(), self.shot.aim));
                 self.clock = 0.;
                 self.flying = true;
                 self.inspecting = false;
@@ -93,7 +106,7 @@ impl Range {
             // The cursor is read-only. Reaching the rim by hand must never
             // finish a launch or change the player's seven-byte record.
             Act::Seek(phase) if !self.flying && phase.is_finite() => {
-                self.clock = self.shot.duration() * phase.clamp(0., 1.);
+                self.clock = self.duration() * phase.clamp(0., 1.);
                 self.inspecting = true;
             }
             _ => {}
@@ -101,12 +114,29 @@ impl Range {
         Go::Stay
     }
     fn tick(&mut self, cx: &mut Cx) {
+        // Give the foreground measurement the frame budget first. No
+        // member of the cloud moves until every trajectory is available.
+        if let Some(b) = &mut self.rain
+            && !b.ready()
+        {
+            b.advance(&self.stars, [9, 18, 27, 41][cx.gov.tier]);
+            return;
+        }
         if !self.survey.complete() {
             let budget = [19, 36, 54, 80][cx.gov.tier];
             let pair = self.stars.pair(self.room).unwrap();
             self.survey.advance(pair, budget)
         }
         if !self.flying {
+            return;
+        }
+        if let Some(b) = &self.rain {
+            self.clock = (self.clock + cx.dt as f64 * 44.).min(b.duration());
+            if self.clock >= b.duration() {
+                self.flying = false;
+                cx.play(Kind::Tick, 0.52, 1.08);
+            }
+            // This is a measurement. Even 81/81 must never unlock a room.
             return;
         }
         let last = self.shot.duration();
@@ -147,6 +177,23 @@ impl Screen for Range {
         if !self.help {
             self.tick(cx);
         }
+        if cx.draw {
+            self.scan = if self.help {
+                None
+            } else {
+                let pair = self.pair();
+                let edge = crate::sling::LAST;
+                let problem = inf_renderer::spectrum::Problem {
+                    skies: pair.sky,
+                    gm: pair.gm,
+                    dt: crate::axiom::DT,
+                    gates: pair.goals,
+                    low: Aim::new(0, 0).unwrap().velocity(),
+                    high: Aim::new(edge, edge).unwrap().velocity(),
+                };
+                cx.r.velocity_spectrum(problem)
+            };
+        }
         let mut a = self.draw(&mut cx.pen());
         if cx.touch.back || cx.touch.struck(Key::Escape) {
             a = Act::Back;
@@ -165,7 +212,11 @@ impl Screen for Range {
         let views: [crate::sling::Reading; 2] =
             std::array::from_fn(|i| self.shot.lines[i].observe(pair.sky[i], self.clock));
         format!(
-            r#"{{"room":{},"aim":{:?},"goals":{:?},"delay":{},"ends":{:?},"mask":{},"neighbours":{:?},"clock":{},"flying":{},"delivered":{},"marked":{},"solved":{},"done":{},"survey":{},"lens":{},"guide":{},"inspecting":{},"duration":{},"moments":{:?},"distances":{:?}}}"#,
+            r#"{{"rain":{},"pairs":{},"ready":{},"counts":{:?},"room":{},"aim":{:?},"goals":{:?},"delay":{},"ends":{:?},"mask":{},"neighbours":{:?},"clock":{},"flying":{},"delivered":{},"marked":{},"solved":{},"done":{},"survey":{},"scan":{:?},"lens":{},"guide":{},"inspecting":{},"duration":{},"moments":{:?},"distances":{:?}}}"#,
+            self.rain.is_some(),
+            self.rain.as_ref().map_or(0, Burst::total),
+            self.rain.as_ref().map_or(0, |b| b.drops().len()),
+            self.rain.as_ref().map_or([0; 3], |b| b.counts(self.clock)),
             self.room,
             self.shot.aim.at(),
             self.pair().goals,
@@ -180,10 +231,11 @@ impl Screen for Range {
             self.shot.solved,
             self.book.count(),
             self.survey.cells().len(),
+            self.scan.map_or([0, 0], |(r, s)| [r, s]),
             self.lens,
             self.help,
             self.inspecting,
-            self.shot.duration(),
+            self.duration(),
             [views[0].tick, views[1].tick + DELAYS[self.room] as f64],
             views.map(|v| v.distance)
         )

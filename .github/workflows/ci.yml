@@ -36,6 +36,14 @@ jobs:
         run: |
           set -eo pipefail
           cargo run --locked --quiet -p inf-game --example sling | python3 benchmarks/sling.py
+      - name: 从三关实测星历核对三档星谱与角度明暗
+        if: matrix.sling
+        run: |
+          set -eo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mesa-vulkan-drivers libgl1-mesa-dri libegl1 libgles2 xvfb xauth
+          xvfb-run -a cargo run --locked --quiet -p inf-game --example spectrum | tee spectrum.log
+          grep -q '^spectrum compared 813138 real launches$' spectrum.log
       - name: 同一镜头下逐像素核验地形裁剪
         if: matrix.terrain
         run: |
@@ -49,6 +57,12 @@ jobs:
             test "$(grep -c 'changed pixels 0$' "terrain-$api.log")" = 3
             test "$(grep -c '^space .* mismatches 0$' "terrain-$api.log")" = 3
             grep -q '^wave surface .* wrong signs 0$' "terrain-$api.log"
+            if [ "$api" = vulkan ]; then
+              grep -q '^spectrum 13122 probes,' "terrain-$api.log"
+              grep -q '^spectrum UI pixels changed ' "terrain-$api.log"
+            else
+              grep -q '^spectrum: GL retains' "terrain-$api.log"
+            fi
           done
       - if: matrix.terrain && always()
         uses: actions/upload-artifact@v4

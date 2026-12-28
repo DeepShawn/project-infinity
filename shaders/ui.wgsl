@@ -80,6 +80,16 @@ fn dots(uv: vec2<f32>, wide: f32) -> vec3<f32> {
     } else if (kind < 3.5) {
         a = sat(0.5 - round_box(i.q, i.half, i.p.x));
         c = shot * i.color.rgb;
+    } else if (kind > 8.5) {
+        // Non-filtered samples. Never blend two nearly correct trajectories
+        // into a false hit. Pending rows have zero alpha.
+        let extent = vec2<f32>(textureDimensions(t_bones)) - 1.0;
+        let xy = clamp((i.uv - 0.5) * i.p.x + 0.5, vec2(0.0), vec2(1.0));
+        let m = textureLoad(t_bones, vec2<i32>(round(xy * extent)), 0);
+        let a0 = vec3(0.16, 0.71, 0.89) * m.r * m.r;
+        let a1 = vec3(0.92, 0.49, 0.16) * m.g * m.g;
+        c = mix(a0 + a1, vec3(1.0, 0.91, 0.67), m.b);
+        a = m.a * (0.28 + 0.14*m.b);
     } else if (kind > 7.5) {
         // Surface and gradient from the same four displacement samples.
         // No time parameter here. A node stays dark at every frame.

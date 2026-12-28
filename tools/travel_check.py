@@ -11,7 +11,7 @@ import sys
 import tempfile
 import time
 
-from window_check import Window
+from window_check import Window, command
 
 
 def travel(executable, incoming, out):
@@ -31,11 +31,12 @@ def travel(executable, incoming, out):
                 return w.wait("journey", lambda s: json.loads(s.split("PROBE journey ")[1])
                               if "PROBE journey " in s else None, 60)
 
-            def shot(delivered):
+            def shot(delivered, rain=False):
                 def read(line):
                     if "PROBE shot " in line:
                         state = json.loads(line.split("PROBE shot ")[1])
-                        if state["room"] == 2 and state["delivered"] == delivered:
+                        if (state["room"] == 2 and state["delivered"] == delivered
+                                and state["rain"] == rain and not state["flying"]):
                             return state
                 state = w.wait("shot", read, 60)
                 if (state["aim"] != [21, 35] or state["done"] != 1 or not state["marked"]
@@ -51,7 +52,16 @@ def travel(executable, incoming, out):
             w.tap(w.hit("course", "braid", "sling"))
             w.tap(w.hit("range", "sling", "shot-room:2"))
             before = shot(False)
-            w.tap(w.hit("third", "sling", "shot-fire"))
+            target = w.hit("third", "sling", "shot-fire")
+            # The physical button is held on the X server, including in
+            # low frame rates. Never inject game state or fabricate a mark.
+            command("xdotool", "mousemove", "--window", w.xid, target.x, target.y,
+                    "mousedown", 1, "sleep", 0.8, "mouseup", 1)
+            trial = shot(False, rain=True)
+            if (trial["ready"] != 81 or trial["counts"] != [81]*3 or trial["clock"] != trial["duration"]
+                    or not 0 < trial["duration"] <= 180):
+                raise RuntimeError("The held launch did not finish all 81 pairs")
+            w.tap(w.hit("rain", "sling", "shot-fire"))
             after = shot(True)
             w.tap(w.hit("landed", "sling", "shot-back"))
             w.tap(w.hit("exit", "braid", "seam-back"))
@@ -81,7 +91,7 @@ def travel(executable, incoming, out):
                 raise RuntimeError("Expected a new desktop export")
             if (Path(data) / "sandbox.save").exists() or (Path(data) / "draft1.save").exists():
                 raise RuntimeError("Imported data leaked into the primary journey")
-            report = dict(imported=start, exported=finish, nativeAim=before, nativeShot=after, steps=w.steps)
+            report = dict(imported=start, exported=finish, nativeAim=before, nativeRain=trial, nativeShot=after, steps=w.steps)
             (out / "travel.json").write_text(json.dumps(report, indent=2) + "\n")
         finally:
             if app.poll() is None:

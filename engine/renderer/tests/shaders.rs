@@ -1,8 +1,21 @@
-//! Every shader must parse, validate, and translate to GLSL ES 3.00, which is what phones without
-//! WebGPU will get.
+//! Validate all shader entry points. Graphics shaders must also translate to GLSL ES 3.00
+//! for phones without WebGPU. Optional compute passes have no GL pipeline.
 use wgpu::naga::{back::glsl, front::wgsl, valid};
 
 const COMMON: &str = include_str!("../../../shaders/common.wgsl");
+const SWEEP: &str = include_str!("../../../shaders/spectrum.wgsl");
+
+#[test]
+fn compute_needs_no_optional_features() {
+    let module = wgsl::parse_str(SWEEP).unwrap_or_else(|error| panic!("{}", error.emit_to_string(SWEEP)));
+    valid::Validator::new(valid::ValidationFlags::all(), valid::Capabilities::empty())
+        .validate(&module)
+        .unwrap_or_else(|error| panic!("{}", error.emit_to_string(SWEEP)));
+    let sweep = module.entry_points.iter().find(|p| p.name == "sweep").unwrap();
+    assert_eq!(sweep.stage, wgpu::naga::ShaderStage::Compute);
+    assert_eq!(sweep.workgroup_size, [8, 8, 1]);
+}
+
 const AIR: &str = include_str!("../../../shaders/air.wgsl");
 const GROUND: &str = include_str!("../../../shaders/ground.wgsl");
 const ALL: [(&str, &[&str]); 8] = [
@@ -90,6 +103,7 @@ const ALL: [(&str, &[&str]); 8] = [
         }
         bad
     }
+    assert!(wrong(SWEEP).is_empty());
     // The check itself.
     for (s, n) in [("if (a || b && c) { }", 1), ("if (a || (b && c)) { }", 0), ("x = f(a || b, c && d);", 0), ("let q = a & b == c;", 1), ("let q = (a & b) == c;", 0), ("let q = a << b + 1u;", 1), ("let q = a >> (b + 1u);", 0), ("let v = array<vec4<f32>, 3>(a * b, c);", 0)] { assert_eq!(wrong(s).len(), n, "{s}: {:?}", wrong(s)) }
     let bad: Vec<String> = ALL.iter().flat_map(|(name, parts)| [COMMON].iter().chain(parts.iter()).flat_map(|p| wrong(p)).map(|w| format!("{name}: {w}")).collect::<Vec<_>>()).collect();

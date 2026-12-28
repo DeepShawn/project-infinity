@@ -111,12 +111,15 @@ class TravelReportTests(unittest.TestCase):
             path = root / "travel" / "round-trip.json"
             with self.assertRaisesRegex(ValueError, "缺少双向迁移记录"):
                 round_trip(root, root)
-            names = ["preview", "imported", "course", "range", "third", "landed", "exit", "sky",
+            names = ["preview", "imported", "course", "range", "third", "rain", "landed", "exit", "sky",
                      "world", "home", "draft", "echo", "post", "inbox", "export"]
             world = dict(hash="affeaffe01234567", bodies=3, tick=70, lever=0)
             record = dict(room=2, done=1, aim=[21, 35], neighbours=[True] * 4, mask=3, marked=True, solved=True,
                           ends=[11, 1], moments=[103.1, 121.5], distances=[0.8, 1.2])
+            rain = dict(record, rain=True, flying=False, delivered=False, counts=[81] * 3, pairs=81, ready=81,
+                        clock=42.5, duration=42.5)
             report = dict(web=world, drawing=dict(echo=True, slot=1), steps=[dict(name=n) for n in names],
+                          webRain=dict(rain, done=0, marked=False), nativeRain=rain,
                           empty=dict(bows=0, bodies=0, drafts=0), shot=dict(record, delivered=True, clock=103.1, duration=103.1),
                           nativeAim=dict(record, delivered=False, clock=0),
                           nativeShot=dict(record, delivered=True, clock=103.1, duration=103.1),
@@ -136,6 +139,12 @@ class TravelReportTests(unittest.TestCase):
                 ("shot", "delivered", False, "发射记录不符"),
                 ("nativeShot", "clock", 0, "发射记录不符"),
                 ("nativeAim", "done", 2, "发射记录不符"),
+                ("webRain", "done", 1, "星雨试射"),
+                ("webRain", "delivered", True, "星雨试射"),
+                ("nativeRain", "counts", [81, 81, 80], "星雨试射"),
+                ("nativeRain", "ready", 80, "星雨试射"),
+                ("nativeRain", "flying", True, "星雨试射"),
+                ("nativeRain", "marked", False, "星雨试射"),
                 ("nativeShot", "moments", [103.1, 121.500001], "发射终点不同"),
                 ("shot", "distances", [], "发射终点不同"),
                 ("returned", "aim", [21, 34], "发射记录不符"),
@@ -147,6 +156,10 @@ class TravelReportTests(unittest.TestCase):
                 path.write_text(json.dumps(broken))
                 with self.subTest(key=key), self.assertRaisesRegex(ValueError, reason):
                     round_trip(root, root)
+            shifted = dict(report, nativeRain=dict(rain, clock=42.500001, duration=42.500001))
+            path.write_text(json.dumps(shifted))
+            with self.assertRaisesRegex(ValueError, "星雨最后抵达时刻不同"):
+                round_trip(root, root)
             report["steps"].pop()
             path.write_text(json.dumps(report))
             with self.assertRaisesRegex(ValueError, "原生窗口操作不完整"):

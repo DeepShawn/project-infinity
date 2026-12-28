@@ -138,6 +138,7 @@ fn terrain_matches_all_draws() {
         assert_eq!(changed, 0);
     }
     check_tidal_coast(&mut r);
+    crate::spectrum::compare(&mut r);
     crate::space::images::compare_batches(&mut r);
     for dpr in [1., 1.5, 2., 3.] {
         check_wave_surface(&mut r, dpr);

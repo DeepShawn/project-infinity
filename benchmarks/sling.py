@@ -73,6 +73,7 @@ def integrate(chain, world, x, y):
 def check(stream):
     histories = ([], [])
     samples = {}
+    bursts = {}
     for row in stream:
         key, *fields = row.split()
         if key == "S":
@@ -81,6 +82,12 @@ def check(stream):
             assert world in (0, 1) and tick == len(histories[world])
             assert len(coords) == 6 and all(map(math.isfinite, coords))
             histories[world].append(tuple(map(complex, coords[::2], coords[1::2])))
+        elif key == "R":
+            assert len(fields) == 16
+            room, x, y, dx, dy = map(int, fields[:5])
+            patch = bursts.setdefault((room, x, y), {})
+            assert (dx, dy) not in patch
+            patch[dx, dy] = (float(fields[5]), int(fields[6]), int(fields[7]), fields[8:12], fields[12:])
         else:
             assert key == "F" and len(fields) == 13
             room, x, y, mask, solved = map(int, fields[:5])
@@ -122,7 +129,39 @@ def check(stream):
         cells = Counter(masks.values())
         launches.append(dict(room=room + 1, outcomes=dict(outcomes), masks=[cells[k] for k in range(4)],
                              solutions=len(passed)))
-    return dict(paths=2 * len(samples), max_error_ticks=highest_t, max_error_au=highest_r, launches=launches)
+    anchors = (((29, 20), (34, 26), (39, 39), (33, 36), (0, 40)),
+               ((14, 20), (16, 4), (13, 28), (0, 0)),
+               ((25, 17), (21, 35), (17, 18), (21, 34), (40, 5)))
+    assert set(bursts) == {(i, *aim) for i, spots in enumerate(anchors) for aim in spots}
+    rain = []
+    for (room, x, y), patch in sorted(bursts.items()):
+        tracks = [histories[0][:181], histories[1][DELAYS[room]:DELAYS[room]+181]]
+        offsets = {(a, b) for a in range(-4, 5) for b in range(-4, 5)
+                   if 0 <= x + a / 8 <= 40 and 0 <= y + b / 8 <= 40}
+        assert set(patch) == offsets
+        duration = 0.
+        masks = Counter()
+        for (a, b), (last, half, end, *results) in patch.items():
+            expected = midway = 0
+            for world, (ident, when, u, v) in enumerate(results):
+                code, tick, pos = integrate(tracks[world], world, x + a / 8, y + b / 8)
+                duration = max(duration, tick)
+                dt = abs(tick - float(when))
+                dr = abs(pos - complex(float(u), float(v)))
+                assert code == int(ident) and dt < 1e-5 and dr < 1e-6, (room, x, y, a, b, world, dt, dr)
+                highest_t = max(dt, highest_t)
+                highest_r = max(dr, highest_r)
+                if code == GOALS[room][world]:
+                    expected |= 1 << world
+                    if tick <= last / 2:
+                        midway |= 1 << world
+            assert (half, end) == (midway, expected)
+            masks[expected] += 1
+        assert all(abs(drop[0] - duration) < 1e-5 for drop in patch.values())
+        rain.append(dict(room=room+1, aim=[x, y], pairs=len(patch),
+                         duration=duration, masks=[masks[i] for i in range(4)]))
+    return dict(paths=2 * len(samples), rain_paths=2 * sum(len(p) for p in bursts.values()),
+                max_error_ticks=highest_t, max_error_au=highest_r, launches=launches, rain=rain)
 
 
 if __name__ == "__main__":

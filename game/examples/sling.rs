@@ -1,6 +1,6 @@
 //! Output from the actual Axiom ephemerides and player launch path.
 //! Pipe to benchmarks/sling.py for an independent collision and orbit check.
-use inf_game::sling::{Aim, Histories, ROOMS, SIDE};
+use inf_game::sling::{Aim, Burst, Histories, ROOMS, SIDE};
 use inf_physics::sling::End;
 use std::io::{self, Write};
 
@@ -32,6 +32,50 @@ fn main() -> io::Result<()> {
                 };
                 let [u, v] = impact.at;
                 write!(out, " {id} {} {u} {v}", impact.tick)?;
+            }
+            writeln!(out)?;
+        }
+    }
+    // The anchor list includes a corner, an edge, a drifting member
+    // and both sides of a narrow fault in the paired gate map.
+    for (room, x, y) in [
+        (0, 29, 20),
+        (0, 34, 26),
+        (0, 39, 39),
+        (0, 33, 36),
+        (0, 0, 40),
+        (1, 14, 20),
+        (1, 16, 4),
+        (1, 13, 28),
+        (1, 0, 0),
+        (2, 25, 17),
+        (2, 21, 35),
+        (2, 17, 18),
+        (2, 21, 34),
+        (2, 40, 5),
+    ] {
+        let mut burst = Burst::new(stars.pair(room).unwrap(), Aim::new(x, y).unwrap());
+        while !burst.ready() {
+            burst.advance(&stars, 9);
+        }
+        for drop in burst.drops() {
+            let [dx, dy] = drop.offset;
+            write!(
+                out,
+                "R {room} {x} {y} {dx} {dy} {} {} {}",
+                burst.duration(),
+                drop.mask_at(burst.duration() * 0.5),
+                drop.mask_at(burst.duration())
+            )?;
+            for line in &drop.lines {
+                let p = line.impact;
+                let code = match p.end {
+                    End::Gate(n) => n,
+                    End::Hot(n) => 12 + n,
+                    End::Drifting => 15,
+                };
+                let [u, v] = p.at;
+                write!(out, " {code} {} {u} {v}", p.tick)?;
             }
             writeln!(out)?;
         }

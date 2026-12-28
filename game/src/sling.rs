@@ -5,6 +5,9 @@ use inf_physics::{
     cosmos::G0,
     sling::{self, End, Landing, Sky, Xz},
 };
+mod rain;
+pub use rain::{Burst, Drop};
+
 pub const SLOT: &str = "sling";
 pub const ROOMS: usize = 3;
 pub const SIDE: usize = 41;
@@ -34,7 +37,10 @@ impl Aim {
     }
     pub fn velocity(self) -> Xz {
         let [x, y] = self.0;
-        [(x as i32 - 20) as f64 * 0.55, 1. + f64::from(y) * 0.425]
+        Self::speed(f64::from(x), f64::from(y))
+    }
+    fn speed(x: f64, y: f64) -> Xz {
+        [(x - 20.) * 0.55, 1. + y * 0.425]
     }
     pub fn index(self) -> usize {
         self.0[1] as usize * SIDE + self.0[0] as usize
@@ -115,26 +121,38 @@ pub(crate) struct Reading {
     pub distance: f64,
 }
 
+pub(crate) fn stars_at(sky: &[Sky], elapsed: f64) -> Sky {
+    let tick = elapsed.clamp(0., (sky.len() - 1) as f64);
+    let index = tick.floor() as usize;
+    let fraction = tick.fract();
+    let next = (index + 1).min(sky.len() - 1);
+    std::array::from_fn(|j| {
+        std::array::from_fn(|d| {
+            let a = sky[index][j][d];
+            a + (sky[next][j][d] - a) * fraction
+        })
+    })
+}
+
 impl Arc {
-    pub(crate) fn observe(&self, sky: &[Sky], elapsed: f64) -> Reading {
+    /// The final drift is shortened, sometimes to a small fraction of a step.
+    pub fn at(&self, elapsed: f64) -> Xz {
         let tick = elapsed.clamp(0., self.impact.tick);
         let index = tick.floor() as usize;
         let fraction = tick.fract();
-        let next = (index + 1).min(sky.len() - 1);
-        let stars: Sky = std::array::from_fn(|j| {
-            std::array::from_fn(|d| {
-                let a = sky[index][j][d];
-                a + (sky[next][j][d] - a) * fraction
-            })
-        });
-        let probe = if tick >= self.impact.tick {
+        if tick >= self.impact.tick {
             self.impact.at
         } else {
             let progress = fraction / (self.impact.tick - index as f64).min(1.);
             let a = self.trail[index];
             let b = self.trail[index + 1];
             std::array::from_fn(|d| a[d] + progress * (b[d] - a[d]))
-        };
+        }
+    }
+    pub(crate) fn observe(&self, sky: &[Sky], elapsed: f64) -> Reading {
+        let tick = elapsed.clamp(0., self.impact.tick);
+        let stars = stars_at(sky, tick);
+        let probe = self.at(tick);
         let mut nearest = 0;
         let mut square = f64::INFINITY;
         for (i, [x, z]) in stars.iter().copied().enumerate() {
@@ -170,13 +188,18 @@ impl Shot {
 }
 pub const EDGES: [[i32; 2]; 4] = [[-1, 0], [1, 0], [0, -1], [0, 1]];
 impl Pair<'_> {
-    fn probe(self, aim: Aim, i: usize, visit: impl FnMut(Xz)) -> Landing {
-        sling::shoot(self.sky[i], axiom::DT, self.gm[i], aim.velocity(), visit)
+    fn probe(self, speed: Xz, i: usize, visit: impl FnMut(Xz)) -> Landing {
+        sling::shoot(self.sky[i], axiom::DT, self.gm[i], speed, visit)
+    }
+    fn trace(self, speed: Xz, i: usize) -> Arc {
+        let mut trail = Vec::with_capacity(TICKS + 1);
+        let impact = self.probe(speed, i, |p| trail.push(p));
+        Arc { trail, impact }
     }
     pub fn test(self, aim: Aim) -> u8 {
         let mut mask = 0;
         for i in 0..2 {
-            if self.probe(aim, i, |_| {}).end == End::Gate(self.goals[i]) {
+            if self.probe(aim.velocity(), i, |_| {}).end == End::Gate(self.goals[i]) {
                 mask |= 1 << i;
             }
         }
@@ -187,12 +210,11 @@ impl Pair<'_> {
     pub fn fire(self, aim: Aim) -> Shot {
         let mut mask = 0;
         let lines = std::array::from_fn(|i| {
-            let mut trail = Vec::with_capacity(TICKS + 1);
-            let impact = self.probe(aim, i, |p| trail.push(p));
-            if impact.end == End::Gate(self.goals[i]) {
+            let line = self.trace(aim.velocity(), i);
+            if line.impact.end == End::Gate(self.goals[i]) {
                 mask |= 1 << i;
             }
-            Arc { trail, impact }
+            line
         });
         let neighbours = EDGES.map(|[dx, dy]| {
             self.room != 2 || aim.offset(dx, dy).is_some_and(|q| self.test(q) == 3)

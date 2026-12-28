@@ -11,6 +11,7 @@ pub mod micro;
 pub mod post;
 mod recent;
 pub mod space;
+pub mod spectrum;
 pub mod text;
 pub mod ui;
 pub mod wild;
@@ -51,6 +52,7 @@ pub struct Renderer {
     pub gpu: Gpu, pub shared: gpu::Shared, pub text: text::Text, pub ui: Ui,
     post: Post, ui_pass: ui::UiPass, chamber: chamber::Chamber,
     pub deep: deep::Deep, pub space: space::Space, pub land: land::Land, micro: micro::Micro,
+    spectrum: spectrum::Spectrum,
     targets: Targets, quality: Quality, epoch: u64,
     /// Surface submissions only. Excludes readbacks and skipped updates.
     pub presented: u64,
@@ -63,7 +65,7 @@ impl Renderer {
         let shared = gpu::Shared::new(&gpu);
         let text = text::Text::new(&gpu, font)?;
         let targets = Self::targets(&gpu, &quality);
-        Ok(Renderer { post: Post::new(&gpu), ui_pass: ui::UiPass::new(&gpu, &shared), chamber: chamber::Chamber::new(&gpu), deep: Default::default(), space: Default::default(), land: Default::default(), micro: Default::default(), text, ui: Ui::new(), targets, quality, epoch: 1, presented: 0, window: [0.0, 0.0, 1.0, 1.0], shared, gpu })
+        Ok(Renderer { spectrum: Default::default(), post: Post::new(&gpu), ui_pass: ui::UiPass::new(&gpu, &shared), chamber: chamber::Chamber::new(&gpu), deep: Default::default(), space: Default::default(), land: Default::default(), micro: Default::default(), text, ui: Ui::new(), targets, quality, epoch: 1, presented: 0, window: [0.0, 0.0, 1.0, 1.0], shared, gpu })
     }
     fn targets(g: &Gpu, q: &Quality) -> Targets {
         let (w, h) = (g.config.width, g.config.height);
@@ -74,8 +76,14 @@ impl Renderer {
     /// terrain and the skeletons of animals in the current world.
     pub fn trim(&mut self) {
         self.deep.clear();
+        self.spectrum.clear();
         self.land.trim(0);
         self.shared.trim(&self.gpu);
+    }
+    /// Schedule the next eight rows before this frame's UI pass. No GPU
+    /// handles cross into game logic, only the number of issued rows.
+    pub fn velocity_spectrum(&mut self, problem: spectrum::Problem<'_>) -> Option<(u32, u32)> {
+        self.spectrum.request(&self.gpu, self.quality, problem)
     }
     pub fn quality(&self) -> Quality { self.quality }
     pub fn set_quality(&mut self, q: Quality) {
@@ -139,6 +147,7 @@ impl Renderer {
         if s.uni.cpu.len() + 1024 > s.uni.capacity() { self.epoch += 1 }
         s.flush(g);
         let mut e = g.device.create_command_encoder(&Default::default());
+        self.spectrum.encode(g, &mut e);
         if ready.iter().any(|r| matches!(r, Ready::Room)) { self.chamber.shadows(s, &mut e) }
         for r in &ready { if let Ready::Land(l) = r { self.land.shadows(s, &mut e, l) } }
         let mut i = 0;
@@ -179,7 +188,7 @@ impl Renderer {
             let [x, y, a, b] = self.window;
             let mut p = self.post.run(g, s, &self.targets, used, steps, &off, self.epoch, &mut e, out, [x * w, y * h, a * w, b * h]);
             p.set_viewport(0.0, 0.0, w, h, 0.0, 1.0);
-            self.ui_pass.draw(g, s, &self.text.view, &self.targets.shot, self.epoch, &mut p);
+            self.ui_pass.draw(g, s, &self.text.view, &self.targets.shot, self.epoch, self.spectrum.texture(), &mut p);
         }
         g.hand_over(e.finish());
     }

@@ -782,6 +782,28 @@ try {
     assert.deepEqual(edge.aim,[21,34])
     assert.deepEqual(edge.ends,[11,1])
     assert.equal(edge.solved,false)
+    // Half a cell of scatter can all be white even when a full-cell
+    // nudge misses. Finish the measurement offline before taking a shot.
+    const [bx,by,bw,bh]=await page.evaluate(()=>[...window.infinity.game.spot('shot-fire')])
+    const hold=await context.newCDPSession(page)
+    await hold.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:bx+bw/2,y:by+bh/2,id:1}]})
+    try {
+      const t=await page.evaluate(()=>JSON.parse(window.infinity.game.stats()).time)
+      await page.waitForFunction(t=>JSON.parse(window.infinity.game.stats()).time>t+0.54,t)
+    } finally {
+      await hold.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+      await hold.detach()
+    }
+    await watch('rain',true)
+    await watch('flying',false)
+    const rain=await read()
+    assert.equal(rain.done,0)
+    assert.equal(rain.delivered,false)
+    assert.equal(rain.marked,false)
+    assert.equal(rain.ready,81)
+    assert.deepEqual(rain.counts,[81,81,81])
+    assert.equal(rain.solved,false)
+    await picture('offline-rain')
     await tap('shot-nudge:3')
     await watch('solved',true)
     await tap('shot-fire')
@@ -805,7 +827,8 @@ try {
     const saved=await read()
     assert.deepEqual(saved.aim,shot.aim)
     assert.deepEqual(saved.ends,shot.ends)
-    result.shot={edge,shot,saved}
+    assert.equal(saved.rain,false)
+    result.shot={edge,rain,shot,saved}
   }
   await context.setOffline(false)
   const lab = await page.goto(new URL('lab.html', url).href)
@@ -824,11 +847,12 @@ try {
   assert.equal(result.trials.find(t=>t.id==='ripple')?.hash,'49acfd16b2471eb1')
   assert.equal(result.trials.find(t=>t.id==='reef')?.hash,'03223a6a8702e737')
   assert.equal(result.trials.find(t=>t.id==='sling')?.hash,'65f3b31dcb73ff8d')
-  assert.ok(result.trials.length >= 45 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t=>t.id==='rain')?.hash,'789d4beb7d43ec34')
+  assert.ok(result.trials.length >= 46 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])
-  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯、三城同刻、指星、拓印、合唱时钟、星路、相位海、绘海与一箭双界通过')
+  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯、三城同刻、指星、拓印、合唱时钟、星路、相位海、绘海、一箭双界与星雨通过')
   result.complete = true
 } catch (e) {
   result.errors.push(String(e))
