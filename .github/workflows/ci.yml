@@ -55,6 +55,7 @@ jobs:
         run: |
           set -eo pipefail
           cargo run --locked --quiet -p inf-game --example sonar | python3 benchmarks/sonar.py
+          cargo run --locked --quiet -p inf-game --example undertow | python3 benchmarks/undertow.py
       - name: 从三关实测星历核对三档星谱与角度明暗
         if: matrix.sling
         run: |
@@ -159,16 +160,20 @@ jobs:
         include:
           # Split software GPU rendering independently of WebGL. The evidence
           # collector compares every test ID with the unfiltered catalog.
-          # On 4f8839f the tablet tests alone needed 18m44s in software.
-          # Give them two shards without removing any coverage or workers.
-          - { browser: chromium, suite: WebGL 手机, part: 1/4, filter: '--project=phone-webgl --project=small-phone --grep-invert @expedition' }
-          - { browser: chromium, suite: WebGL 手机, part: 2/4, filter: '--project=phone-webgl --project=small-phone --grep-invert @expedition' }
-          - { browser: chromium, suite: WebGL 手机, part: 3/4, filter: '--project=phone-webgl --project=small-phone --grep-invert @expedition' }
-          - { browser: chromium, suite: WebGL 手机, part: 4/4, filter: '--project=phone-webgl --project=small-phone --grep-invert @expedition' }
-          - { browser: chromium, suite: WebGL 横屏, part: 1/1, filter: '--project=sideways --grep-invert @expedition' }
+          # On d6361e3 desktop needed 22m58s, a phone shard 19m03s,
+          # landscape 15m01s. Keep one worker per runner and the same
+          # 30-minute limit. Validate every ID against the full catalog.
+          - { browser: chromium, suite: WebGL 手机, part: 1/5, filter: '--project=phone-webgl --project=small-phone --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL 手机, part: 2/5, filter: '--project=phone-webgl --project=small-phone --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL 手机, part: 3/5, filter: '--project=phone-webgl --project=small-phone --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL 手机, part: 4/5, filter: '--project=phone-webgl --project=small-phone --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL 手机, part: 5/5, filter: '--project=phone-webgl --project=small-phone --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL 横屏, part: 1/2, filter: '--project=sideways --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL 横屏, part: 2/2, filter: '--project=sideways --grep-invert @expedition' }
           - { browser: chromium, suite: WebGL 平板, part: 1/2, filter: '--project=tablet --grep-invert @expedition' }
           - { browser: chromium, suite: WebGL 平板, part: 2/2, filter: '--project=tablet --grep-invert @expedition' }
-          - { browser: chromium, suite: WebGL 桌面, part: 1/1, filter: '--project=desktop --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL 桌面, part: 1/2, filter: '--project=desktop --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL 桌面, part: 2/2, filter: '--project=desktop --grep-invert @expedition' }
           - { browser: chromium, suite: WebGPU, part: 1/2, filter: '--project=phone-webgpu' }
           - { browser: chromium, suite: WebGPU, part: 2/2, filter: '--project=phone-webgpu' }
           # Split long trips by test, not by source file. --workers=1 still

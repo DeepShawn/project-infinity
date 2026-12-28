@@ -9,6 +9,7 @@ pub(super) struct Survey {
     travel: bool,
     optics: bool,
     acoustic: bool,
+    undertow: bool,
     ferry: bool,
     loom: bool,
     imprint: bool,
@@ -29,6 +30,7 @@ impl Survey {
     pub(super) fn open(plan: &Plan) -> Option<Self> {
         (plan.stop.is_some() || std::env::var_os("INFINITY_SURVEY").is_some() || std::env::var_os("INFINITY_SELFTEST").is_some() || std::env::args().any(|v| v == "--selftest"))
             .then(|| Self {
+                undertow: plan.stop.is_some() && std::env::var_os("INFINITY_UNDERTOW_TEST").is_some(),
                 acoustic: plan.stop.is_some() && std::env::var_os("INFINITY_ACOUSTIC_TEST").is_some(),
                 optics: plan.stop.is_some() && std::env::var_os("INFINITY_OPTICS_TEST").is_some(),
                 travel: plan.stop.is_some() && std::env::var_os("INFINITY_TRAVEL_TEST").is_some(),
@@ -49,6 +51,10 @@ impl Survey {
         crate::simulator::submitted(app.r.presented);
         let view = app.screen();
         let control = match view {
+            "home" if self.undertow => "braid",
+            "braid" if self.undertow => "phase-sea",
+            "ripple" if self.undertow => "reverse",
+            "undertow" if self.undertow => "return-back",
             "home" if self.acoustic => "rooms",
             "atlas" if self.acoustic => "room:17",
             "sonar" if self.acoustic => "ear-back",
@@ -110,6 +116,7 @@ impl Survey {
         let flight = match view {
             "chamber" if self.acoustic && control!="ruler" => app.acoustic_measure(),
             "sonar" if self.acoustic => Some(app.peek()),
+            "undertow" if self.undertow => Some(app.peek()),
             "sandbox" if self.optics => app.optics_measure(),
             "bezel" if self.optics => Some(app.peek()),
             "reef" | "sling" if self.travel => Some(app.peek()),
@@ -154,6 +161,19 @@ impl Survey {
                     "ear-save", "ear-hunt", "ear-axis:0", "ear-axis:1", "ear-axis:2", "ear-axis:3",
                     "ear-sound:1", "ear-check", "ear-light:6", "ear-leave"] {
                     if let Some([a,b])=app.spot(name).and_then(|r|center(r,size,scale)) {
+                        log::info!("PROBE hit {view} {name} {a} {b} {} {}",size.0,size.1);
+                    }
+                }
+            }
+            if self.undertow && view == "undertow" && let Some(value) = next.flight.as_ref() {
+                log::info!("PROBE sounding {value}");
+                for name in ["return-ears:1", "return-save", "return-grid", "return-duet", "duet-bars",
+                    "duet-cut", "duet-confirm", "duet-next", "duet-exit"] {
+                    if let Some(rect)=app.spot(name) && let Some([a,b])=center(rect,size,scale) {
+                        if matches!(name, "return-grid" | "duet-bars") {
+                            let [x,y,w,h]=rect.map(|n| (n*scale).round() as u32);
+                            log::info!("PROBE area {name} {x} {y} {w} {h}");
+                        }
                         log::info!("PROBE hit {view} {name} {a} {b} {} {}",size.0,size.1);
                     }
                 }

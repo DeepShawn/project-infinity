@@ -8,9 +8,11 @@ import sys
 if __package__:
     from .aural import RATE, check, near, verify_tracks, verify
     from .sonar import events
+    from .hydrophones import verify_coast
 else:
     from aural import RATE, check, near, verify_tracks, verify
     from sonar import events
+    from hydrophones import verify_coast
 
 ORDER = ["twins-a", "twins-b", "apart-a", "apart-b", "incoming", "answer"]
 
@@ -38,7 +40,9 @@ def inspect(root):
     # Also check the three original tracks. Never silently skip an older
     # scenario after adding new routes.
     base = verify(root)
-    array = json.loads((root/"capture.json").read_bytes())["array"]
+    data = json.loads((root/"capture.json").read_bytes())
+    coast = verify_coast(root, data["coast"])
+    array = data["array"]
     found = array["found"]
     check(found["hunt"]["verdict"] == found["hunt"]["attempts"] == 1, "Wrong solution")
     records = array["readings"]
@@ -77,7 +81,7 @@ def inspect(root):
     for j in (0, 2, 4):
         check((pcm[ORDER[j]] == pcm[ORDER[j+1]]) == (j != 2), "WAV comparison " + ORDER[j])
     return dict(source=found["sites"][0], mirror=records[0]["view"]["sites"],
-                onsets=onsets, pcm=pcm, build=base["build"], worklet=base["audio"])
+                coast=coast, onsets=onsets, pcm=pcm, build=base["build"], worklet=base["audio"])
 
 
 if __name__ == "__main__":

@@ -22,6 +22,7 @@ if __package__:
     from .sky_check import complete as confirm_sky
     from .ray_check import complete as confirm_ray
     from .acoustic_check import complete as confirm_ears
+    from .undertow_check import complete as confirm_tape
 else:
     from trials import device, golden
     from ios_check import confirm_ios, screen as capture_size
@@ -30,6 +31,7 @@ else:
     from sky_check import complete as confirm_sky
     from ray_check import complete as confirm_ray
     from acoustic_check import complete as confirm_ears
+    from undertow_check import complete as confirm_tape
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -171,7 +173,9 @@ def listening(folder, out, version, sha):
     require(proof["worklet"] == digest, "听阵录音使用了不同的声音模块")
     (out / "listening.json").write_text(json.dumps(proof, ensure_ascii=False, indent=2) + "\n")
     return ["", "叩门及听阵在浏览器断网重载后记录了 16 次敲击。复查了四段 WAV 的左右起音、"
-            "峰值与转门前后的对照。记录和文件见 listening.json 与 web-endurance 的 sonar 目录。"]
+            "峰值与转门前后的对照。逆潮七次试听由两耳记录复算。"
+            f"逐项比较 {proof['coast']['words']:,} 个采样，最大偏差 {max(proof['coast']['errors'].values())} 个量化单位。"
+            "记录和文件见 listening.json 与 web-endurance 的 sonar 目录。"]
 
 
 def round_trip(folder, out):
@@ -192,6 +196,15 @@ def round_trip(folder, out):
             and d["empty"].get("rays") == 0, "归光钟记录未随行囊往返")
     require(all(d[k].get("ears") == 1 for k in ("imported", "exported", "preview"))
             and d["empty"].get("ears") == 0, "听阵记录未随行囊往返")
+    for key in ("tapes","duets"):
+        require(all(d[k].get(key)==1 for k in ("imported","exported","preview")) and d["empty"].get(key)==0,
+                "逆潮书签未随行囊往返")
+    tape=d.get("sentTape",{})
+    levels=tape.get("bars",[])
+    require(tape==d.get("returnedTape") and tape.get("round")==2 and tape.get("anchor")==-1
+            and tape.get("landed") is False and tape.get("cuts")==0 and len(levels)==35
+            and all(type(v) in (float,int) and math.isfinite(v) and -1<=v<=1 for v in levels)
+            and max(levels)>.70 and max(levels)>min(levels), "逆潮回算未复现下一声")
     for key in ("sentArray", "returnedArray"):
         q = d.get(key, {})
         require(q.get("stage") == 2 and q.get("turn") is True and q.get("mask") == 192
@@ -247,6 +260,7 @@ def round_trip(folder, out):
             f"三体世界在第 {snapshot['tick']} 拍暂停。手机视口导出、Linux 窗口读入、按原速度再次发射、新建回声图纸并导出。"
             f"空白手机视口用带回的归光钟刻度 (292, 35, 116) 重算两束光的抵达时刻，读数从零开始。"
             "折声阵带回两只斜向听筒和出口方向，两处镜像的第一声分别在 28 与 22.25 毫秒抵达。"
+            "逆潮在第二声重新计算 35 座塔的混合相关，离开和返回网页的读数逐项一致。"
             f"同一视口还复核第三关初速 (21, 35) 与四邻判定，世界摘要均为 `{snapshot['hash']}`。详见 [状态记录](round-trip.json)。"]
 
 
@@ -587,6 +601,8 @@ def native(folder, out):
         if target == "linux-x64":
             confirm_tide(proof / "tide")
             shutil.copyfile(proof / "tide/voyage.json", out / "native-tide.json")
+            confirm_tape(proof / "undertow")
+            shutil.copyfile(proof / "undertow/undertow.json", out / "native-undertow.json")
             confirm_ears(proof / "ears")
             shutil.copyfile(proof / "ears/ears.json", out / "native-ears.json")
             shutil.copyfile(proof / "ears/sonar.json", out / "native-sonar.json")

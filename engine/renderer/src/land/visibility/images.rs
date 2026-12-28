@@ -144,7 +144,8 @@ fn terrain_matches_all_draws() {
     crate::space::optics::compare(&r.gpu);
     crate::space::optics::silhouette(&mut r);
     for dpr in [1., 1.5, 2., 3.] {
-        check_wave_surface(&mut r, dpr);
+        check_wave_surface(&mut r, dpr, false);
+        check_wave_surface(&mut r, dpr, true);
     }
 }
 
@@ -283,7 +284,7 @@ fn check_tidal_coast(r: &mut Renderer) {
 
 /// Verify both positive and negative samples against a CPU interpolation.
 /// A fourth, quiet cell catches geometry leaks at the two shared edges.
-fn check_wave_surface(r: &mut Renderer, dpr: f32) {
+fn check_wave_surface(r: &mut Renderer, dpr: f32, reverse: bool) {
     let canvas = r.gpu.canvas();
     let out = canvas.create_view(&Default::default());
     let (w, h) = (SIZE.0 as usize / 2, SIZE.1 as usize / 2);
@@ -295,7 +296,13 @@ fn check_wave_surface(r: &mut Renderer, dpr: f32) {
     ];
     r.ui.begin(SIZE.0 as f32 / dpr, SIZE.1 as f32 / dpr, dpr);
     for (i, &corners) in heights.iter().enumerate() {
-        r.ui.ripple(
+        let cell = if reverse {
+            crate::Ui::sounding
+        } else {
+            crate::Ui::ripple
+        };
+        cell(
+            &mut r.ui,
             (i % 2 * w) as f32 / dpr,
             (i / 2 * h) as f32 / dpr,
             w as f32 / dpr,
@@ -334,7 +341,8 @@ fn check_wave_surface(r: &mut Renderer, dpr: f32) {
             wrong += usize::from(blue <= red || blue > 30);
         }
     }
-    println!("wave surface {signs:?} dpr {dpr} wrong signs {wrong}");
+    let map = if reverse { "return" } else { "wave" };
+    println!("{map} surface {signs:?} dpr {dpr} wrong signs {wrong}");
     assert!(signs[0] > 5000 && signs[1] > 5000 && signs[2] == w * h);
     assert_eq!(wrong, 0);
 }

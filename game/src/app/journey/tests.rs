@@ -676,3 +676,69 @@ fn listening_array_is_rebuilt_from_the_chosen_microphones() {
     assert!(switch(&mut h, &mut p, None));
     assert_eq!(h.load(SLOT), None);
 }
+
+#[test]
+fn reverse_wave_locations_are_replayed_at_import() {
+    use crate::undertow::{Book, Tuning, SLOT};
+    let mut h = Quiet::default();
+    let mut p = Profile::default();
+    let mut book = Book::default();
+    assert!(book.mark(2, Tuning { stereo: true, shift: -5, port: 3 }, 11));
+    let bytes = book.write();
+    h.save(SLOT, Some(&bytes));
+    let pack = Pack::collect(&h, &p).unwrap();
+    assert_eq!(pack.info.tapes, Some(1));
+    assert_eq!(pack.base.get::<u16>(PASS), Ok(Some(WITH_TAPE)));
+    let mut wrong = pack.base.clone();
+    wrong.put(PASS, &WITH_EARS);
+    assert!(Pack::inspect(wrong).is_none());
+    let mut late = pack.base.clone();
+    let mut altered = bytes.clone();
+    altered[5] += 1;
+    late.put(b"TAPE", &altered);
+    assert!(Pack::inspect(late).is_none());
+    h.save(SLOT, None);
+    assert!(switch(&mut h, &mut p, Some(pack)));
+    assert_eq!(h.load(SLOT).unwrap(), bytes);
+    assert!(switch(&mut h, &mut p, None));
+    assert_eq!(h.load(SLOT), None);
+}
+
+#[test]
+fn a_return_wave_bookmark_needs_the_original_profile_and_two_sources() {
+    use crate::undertow::{Book, Receiver, SLOT, Tuning, duet};
+    use inf_physics::membrane::mirror::SAMPLES;
+    let mut h = Quiet::default();
+    let mut p = Profile::default();
+    let tune = Tuning { stereo: true, port: 0, shift: 0 };
+    let mut book = Book::default();
+    assert!(book.mark(0, tune, 7));
+    let sound = duet::distress(0, p.seed, 0).unwrap();
+    let mut rx = Receiver::listen_both(0, tune, &sound).unwrap();
+    rx.advance(SAMPLES);
+    assert!(rx.suppress(33));
+    rx.advance(SAMPLES);
+    assert!(book.log_call(0, &rx, 8));
+    let bytes = book.write();
+    assert_eq!(bytes.len(), 19);
+    h.save(SLOT, Some(&bytes));
+    let incoming = Pack::collect(&h, &p).unwrap();
+    assert_eq!(incoming.info.duets, 1);
+    assert_eq!(incoming.base.get::<u16>(PASS), Ok(Some(WITH_TAPE)));
+    let mut wrong = incoming.base.clone();
+    let mut altered = bytes.clone();
+    altered[9] = 9;
+    wrong.put(b"TAPE", &altered);
+    assert!(Pack::inspect(wrong).is_none());
+    p.seed += 1;
+    assert!(Pack::collect(&h, &p).is_none());
+    h.save(SLOT, None);
+    assert!(switch(&mut h, &mut p, Some(incoming)));
+    assert_eq!(p.seed, 7);
+    let recovered = Book::read(&h.load(SLOT).unwrap(), p.seed).unwrap();
+    assert_eq!(recovered, book);
+    assert_eq!(recovered.next_call(0), 1);
+    assert!(switch(&mut h, &mut p, None));
+    assert_eq!(p.seed, 8);
+    assert_eq!(h.load(SLOT), None);
+}

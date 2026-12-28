@@ -8,6 +8,8 @@
 //! * Animals speak through a tube as long as their necks, and the weather makes the noise it would.
 
 mod arrival;
+mod monitor;
+pub use monitor::Hydrophones;
 mod nature;
 pub use arrival::{PATHS,Strike,Tap,ear_delay};
 mod room;
@@ -48,9 +50,11 @@ pub enum Cmd {
     Strike(Strike),
     /// Discard sounds still in flight when leaving the chamber.
     CancelPending,
+    /// Measured, aligned samples. The mixer plays both directions at 32×.
+    Monitor(Box<Hydrophones>),
 }
 impl Cmd {
-    pub fn transient(&self) -> bool { matches!(self, Self::Hit(_) | Self::Strike(_) | Self::Call(_) | Self::CancelPending) }
+    pub fn transient(&self) -> bool { matches!(self, Self::Hit(_) | Self::Strike(_) | Self::Call(_) | Self::CancelPending | Self::Monitor(_)) }
 }
 impl Codec for Cmd {
     fn enc(&self, w: &mut Writer) {
@@ -66,6 +70,7 @@ impl Codec for Cmd {
             Cmd::Nature(n) => { w.u8(8); n.enc(w) }
             Cmd::Strike(s) => { w.u8(9); s.enc(w) }
             Cmd::CancelPending => w.u8(10),
+            Cmd::Monitor(samples) => { w.u8(11); samples.enc(w) }
         }
     }
     fn dec(r: &mut Reader) -> Result<Self, DecodeError> {
@@ -81,6 +86,7 @@ impl Codec for Cmd {
             8 => Cmd::Nature(Codec::dec(r)?),
             9 => Cmd::Strike(Codec::dec(r)?),
             10 => Cmd::CancelPending,
+            11 => Cmd::Monitor(Box::new(Codec::dec(r)?)),
             _ => return Err(DecodeError::BadValue("声音")),
         })
     }
@@ -116,6 +122,7 @@ pub struct Synth {
     level: [f32; 2], level_want: [f32; 2], space: [f32; 2],
     past: Vec<[f32; 2]>, head: usize, tail: f32, back: f32, back_want: f32,
     lim: f32,
+    monitor: monitor::Monitor,
     throats: Vec<Throat>, weather: Weather,
 }
 const VOICES: usize = 40;
@@ -128,16 +135,18 @@ impl Synth {
             pad: [Drone::default(); 6], root: 55.0, root_want: 55.0, scale: 0, bright: [0.4; 2], pad_gain: [0.0; 2], low: [0.0; 4],
             dive: [0.0; 2], dive_gain: [0.0; 2], glide: [0.0; 9], choir: vec![], level: [0.0, 0.0], level_want: [0.8, 0.8], space: [0.5; 2],
             past: vec![[0.0; 2]; (rate * 8.0) as usize], head: 0, tail: 0.0, back: 0.0, back_want: 0.0, lim: 1.0,
+            monitor: monitor::Monitor::new(),
             throats: Vec::with_capacity(THROATS), weather: Weather::new(),
         }
     }
-    pub fn busy(&self) -> usize { self.voices.len() + self.throats.len() }
+    pub fn busy(&self) -> usize { self.voices.len() + self.throats.len() + usize::from(self.monitor.active()) }
     pub fn apply(&mut self, c: Cmd) {
         let ok = |v: f32, lo: f32, hi: f32| if v.is_finite() { v.clamp(lo, hi) } else { lo };
         match c {
             Cmd::Hit(h) => self.instant(Hit { gain: ok(h.gain, 0.0, 2.0), pan: ok(h.pan, -1.0, 1.0), pitch: ok(h.pitch, 0.05, 16.0), ..h }),
             Cmd::Strike(s) => self.strike(s),
             Cmd::CancelPending => self.cancel_pending(),
+            Cmd::Monitor(data) => { if self.back_want == 0. && self.level_want[0] > 0. { self.monitor.start(*data); } }
             Cmd::Pad { root, scale, bright, gain } => { self.root_want = ok(root, 20.0, 400.0); if scale != self.scale { self.scale = scale; for d in &mut self.pad { d.wait = 0.0 } } self.bright[1] = ok(bright, 0.0, 1.0); self.pad_gain[1] = ok(gain, 0.0, 1.0) }
             Cmd::Dive { at, gain } => { self.dive[1] = ok(at, -1e6, 1e6); self.dive_gain[1] = ok(gain, 0.0, 1.0) }
             Cmd::Choir(t) => {
@@ -211,6 +220,7 @@ impl Synth {
                 for (p, (w, g)) in self.glide.iter_mut().zip(glide) { *p = (*p + w * dt).fract(); let v = self.sine.at(*p) * g * self.dive_gain[0] * 0.11; put(&mut dry, v * 0.6, 0.0); put(&mut wet, v, 0.0) }
             }
             for h in &mut self.choir { h.phase = (h.phase + h.tone[0] * dt).fract(); let a = self.sine.at(h.phase); let v = (a + 0.25 * self.sine.at((h.phase * 2.0).fract())) * h.tone[1] * music * 0.16; put(&mut dry, v * 0.5, h.tone[2]); put(&mut wet, v * 0.7, h.tone[2]) }
+            self.monitor.mix(self.rate, &mut dry);
             for v in &mut self.voices { v.mix(&self.sine,dt,&mut dry,&mut wet) }
             for v in &mut self.throats { let (s, send) = v.next(dt); for c in 0..2 { dry[c] += s[c]; wet[c] += s[c] * send } }
             if !calm { let s = self.weather.next(dt); for c in 0..2 { dry[c] += s[c]; wet[c] += s[c] * 0.10 } }

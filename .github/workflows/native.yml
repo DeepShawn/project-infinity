@@ -89,6 +89,9 @@ jobs:
       - name: X11 叩门单听、转向与盲听寻址
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/acoustic_check.py target/release/infinity proof/ears
+      - name: X11 逆潮与双灯求救
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/undertow_check.py target/release/infinity proof/undertow
       # Failed attempts keep their logs without competing with a later
       # successful receipt under the same artifact name.
       - uses: actions/upload-artifact@v4

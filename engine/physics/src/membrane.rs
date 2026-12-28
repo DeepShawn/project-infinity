@@ -1,6 +1,7 @@
 //! Linear waves on a bounded graph of water cells. Missing neighbours
 //! are rigid shores. A paired shore replaces a missing neighbour, with
 //! the reverse edge mandatory. No dependence on any rendering clock.
+pub mod mirror;
 pub const PERIOD: usize = 24;
 pub const END: usize = 192;
 pub const WINDOW: usize = 2 * PERIOD;

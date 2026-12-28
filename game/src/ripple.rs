@@ -29,7 +29,7 @@ pub fn pairs(which: usize) -> Option<Vec<(usize, usize)>> {
     }
     Some(list)
 }
-pub fn build(room: usize, which: usize) -> Option<Sea> {
+pub fn shore(room: usize, which: usize) -> Option<Shore> {
     if room >= ROOMS || (room != 2 && which != 0) {
         return None;
     }
@@ -40,7 +40,10 @@ pub fn build(room: usize, which: usize) -> Option<Sea> {
             wet[cell(24, y)] = room == 1 && gap;
         }
     }
-    Sea::new(Shore::new(W, H, &wet, &pairs(which)?)?, SOURCE)
+    Shore::new(W, H, &wet, &pairs(which)?)
+}
+pub fn build(room: usize, which: usize) -> Option<Sea> {
+    Sea::new(shore(room, which)?, SOURCE)
 }
 
 use inf_physics::membrane::{END, PERIOD, Phase};

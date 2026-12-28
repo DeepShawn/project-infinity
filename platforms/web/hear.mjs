@@ -1,6 +1,7 @@
 // Exercise the listener with real browser input and record the exact
 // transient packets sent to the AudioWorklet. Re-render each packet on
 // its own in the shipped mixer. Never use the microphone or mute the game.
+import {coastAudio} from './coast-audio.mjs'
 import {chromium,devices} from '@playwright/test'
 import {mkdir,readFile,writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
@@ -132,6 +133,7 @@ try {
  const raw=Buffer.from(kernelWas)
  result.worklet=digest(raw)
  const wasm=(await WebAssembly.instantiate(raw)).instance.exports
+ result.coast=await coastAudio({p,out,press,screen,peek,shot,clips,render,bundle,wasm,digest,sampleRate})
  await press('rooms')
  await screen('atlas')
  await press('room:17')

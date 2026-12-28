@@ -29,5 +29,6 @@ pub mod reef;
 pub mod sling;
 pub mod bezel;
 pub mod sonar;
+pub mod undertow;
 pub mod facets;
 pub mod view;

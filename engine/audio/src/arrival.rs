@@ -128,6 +128,7 @@ impl Synth {
         }
     }
     pub(super) fn cancel_pending(&mut self) {
+        self.monitor.cancel();
         self.voices.retain(Playing::begun);
     }
 }

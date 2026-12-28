@@ -53,6 +53,12 @@ impl Ui {
         self.put(x + w*0.5, y + h*0.5, [w*0.5,0.], [0.,h*0.5],
             [0.,0.,0.,RIPPLE], corners, [1.;4], [1.;4]);
     }
+    /// The same vertex samples with a darker range for a dense, reflected
+    /// field. p.x chooses the map. No scene or wall time enters the shader.
+    pub fn sounding(&mut self, x: f32, y: f32, w: f32, h: f32, corners: [f32;4]) {
+        self.put(x + w*0.5, y + h*0.5, [w*0.5,0.], [0.,h*0.5],
+            [1.,0.,0.,RIPPLE], corners, [1.;4], [1.;4]);
+    }
     pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, c: Rgba) { self.grad(x, y, w, h, r, c, c) }
     /// Filled box whose colour changes from top to bottom.
     pub fn grad(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, top: Rgba, bottom: Rgba) { let k = self.k(); self.put(x + w * 0.5, y + h * 0.5, [w * 0.5, 0.0], [0.0, h * 0.5], [r * k, 0.0, 0.0, BOX], [0.0; 4], top, bottom) }

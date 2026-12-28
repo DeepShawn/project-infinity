@@ -99,13 +99,30 @@ fn dots(uv: vec2<f32>, wide: f32) -> vec3<f32> {
         let slope = vec2(mix(i.r.y-i.r.x, i.r.w-i.r.z, xy.y), rim.y-rim.x);
         let h = abs(wave);
         let ink = vec3(0.016, 0.041, 0.073);
-        let tone = select(vec3(0.096, 0.674, 0.851), vec3(1.0, 0.619, 0.239), wave > 0.0);
-        let n = normalize(vec3(-slope * 17.0, 1.0));
-        let glint = pow(max(0.0, dot(n, vec3(-0.34,-0.5,0.796))), 14.0);
-        let contrast = h / (h + 0.026);
-        let contours = 1.0 - smoothstep(0.015, 0.165, abs(fract(2.6 * log2(1.0 + 17.0*h)) - 0.5));
-        c = mix(ink, tone * (0.68 + 0.24 * n.z), contrast);
-        c += vec3(0.94,0.98,1.0) * (0.17 * contours + 0.59 * glint) * contrast;
+        if (i.p.x > 0.5) {
+            // The reverse field spans a much wider amplitude range than
+            // a single ripple. Keep quiet regions dark and mark successive
+            // doublings of the displacement. Half-width depends only on
+            // the local slope and pixel density, including on WebGL.
+            let tone = select(vec3(0.036, 0.635, 0.848), vec3(1.0, 0.566, 0.214), wave > 0.0);
+            let n = normalize(vec3(-slope * 4.0, 1.0));
+            let value = h / (0.148+h);
+            let band = log2(1.0+6.0*h);
+            let samples = max(0.03, 0.72 * length(slope / max(i.half, vec2(0.5))) / (0.167+h));
+            let line = 1.0 - smoothstep(0.0, min(0.35, samples), abs(band-round(band)));
+            let crest = line * smoothstep(0.4,0.95,band) / (1.0+6.0*samples);
+            let glint = pow(max(0.0, dot(n, vec3(-0.44,-0.35,0.827))), 20.0);
+            c = mix(ink, tone * (0.70 + 0.22*n.z), value);
+            c += vec3(0.85,0.97,1.0) * value * (0.31*crest + 0.43*glint);
+        } else {
+            let tone = select(vec3(0.096, 0.674, 0.851), vec3(1.0, 0.619, 0.239), wave > 0.0);
+            let n = normalize(vec3(-slope * 17.0, 1.0));
+            let glint = pow(max(0.0, dot(n, vec3(-0.34,-0.5,0.796))), 14.0);
+            let contrast = h / (h + 0.026);
+            let contours = 1.0 - smoothstep(0.015, 0.165, abs(fract(2.6 * log2(1.0 + 17.0*h)) - 0.5));
+            c = mix(ink, tone * (0.68 + 0.24 * n.z), contrast);
+            c += vec3(0.94,0.98,1.0) * (0.17 * contours + 0.59 * glint) * contrast;
+        }
         a = 1.0;
     } else if (kind > 6.5) {
         a = 1.0;

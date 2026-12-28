@@ -29,6 +29,7 @@ enum Act {
     Room(usize),
     Print,
     Draw,
+    Reverse,
 }
 impl Coast {
     pub(super) fn open(h: &dyn Host) -> Self {
@@ -71,6 +72,7 @@ impl Coast {
                 self.notice = 0.;
             }
             Act::Room(_) => {}
+            Act::Reverse => return Go::Push(Box::new(super::undertow::Harbour::open(cx.host, cx.profile.seed))),
             Act::Draw => return Go::Push(Box::new(super::reef::Artist::new(cx.host))),
             Act::Print => {
                 self.saved = self.book.collect(b);
@@ -141,13 +143,24 @@ pub(super) fn surface(
     pitch: f32,
     v: &[f32; crate::ripple::N],
 ) {
+    paint(p, x, y, pitch, v, inf_renderer::Ui::ripple);
+}
+
+pub(super) fn paint(
+    p: &mut super::pen::Pen,
+    x: f32,
+    y: f32,
+    pitch: f32,
+    v: &[f32; crate::ripple::N],
+    sample: impl Fn(&mut inf_renderer::Ui, f32, f32, f32, f32, [f32;4]),
+) {
     use crate::ripple::{H, W, cell};
     for row in 0..H - 1 {
         for col in 0..W - 1 {
             let i = cell(col, row);
             let l = x + pitch * col as f32;
             let t = y + pitch * row as f32;
-            p.ui.ripple(l, t, pitch, pitch, [v[i], v[i + 1], v[i + W], v[i + W + 1]]);
+            sample(p.ui, l, t, pitch, pitch, [v[i], v[i + 1], v[i + W], v[i + W + 1]]);
         }
     }
 }

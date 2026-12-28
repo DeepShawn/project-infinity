@@ -73,10 +73,13 @@ impl Coast {
         let head = Box2 {
             x: l + 50. * u,
             y: t,
-            w: w - 159. * u,
+            w: w - 218. * u,
             h: 50. * u,
         };
         let pool = &self.pool;
+        if p.pill(id("reverse"),l+w-166.*u,y-16.*u,54.*u,32.*u,"逆潮",false){
+            a=Act::Reverse
+        }
         if p.pill(
             id("draw-reef"),
             l + w - 107. * u,
@@ -88,13 +91,12 @@ impl Coast {
         ) {
             a = Act::Draw
         }
-        head.label(
-            p,
-            y,
-            18. * u,
-            &format!("相位海 · {}", NAMES[pool.room]),
-            IVORY,
-        );
+        if head.w<136.*u{
+            head.label(p,y-8.*u,15.*u,"相位海",IVORY);
+            head.label(p,y+9.*u,11.*u,NAMES[pool.room],MOON);
+        }else{
+            head.label(p,y,18.*u,&format!("相位海 · {}",NAMES[pool.room]),IVORY);
+        }
         let rest = h - 58. * u;
         let top = t + 50. * u;
         if self.help {
