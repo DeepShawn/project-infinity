@@ -7,6 +7,7 @@ import { devices, expect, test, type TestInfo } from '@playwright/test'
 import { Game } from './game'
 import { tune } from './clock'
 import { calibratedCoast } from './returns'
+import { starPrint } from './plates'
 
 async function review(g: Game) {
   await g.tap('inbox')
@@ -250,6 +251,7 @@ if (binary) {
     const origin = await new Game(page, info).open()
     const sentArray=await listen(origin,true)
     const sentTape=await calibratedCoast(origin,true)
+    const sentStar=await starPrint(origin,true)
     await thirdRoom(origin)
     const r = await origin.spot('shot-map')
     await page.touchscreen.tap(r.x + r.w * 21.5 / 41, r.y + r.h * 5.5 / 41)
@@ -282,7 +284,7 @@ if (binary) {
     await promisify(execFile)('xvfb-run', script, { timeout: 190_000 })
     const record = JSON.parse(await readFile(join(output, 'travel.json'), 'utf8'))
     const expected = { tick: frozen.tick, hash: frozen.hash, bodies: 3 }
-    const transfer = { ...expected, bows: 1, rays: 1, ears: 1, tapes: 1, duets: 1 }
+    const transfer = { ...expected, bows: 1, rays: 1, ears: 1, tapes: 1, duets: 1, depth: 48, second: 54 }
     expect(record.nativeRain).toMatchObject({ ...cloud, done: 1, marked: true })
     expect(record.nativeRain.duration).toBeCloseTo(Number(webRain.duration), 7)
     expect(record.imported).toMatchObject({ ...transfer, drafts: 0, preview: true })
@@ -294,7 +296,7 @@ if (binary) {
     const g = await new Game(await destination.newPage(), info).open()
     await review(g)
     const empty = await g.peek()
-    expect(empty).toMatchObject({ preview: false, bows: 0, rays: 0, ears: 0, tapes: 0, duets: 0, bodies: 0, drafts: 0 })
+    expect(empty).toMatchObject({ preview: false, bows: 0, rays: 0, ears: 0, tapes: 0, duets: 0, depth: -1, second: -1, bodies: 0, drafts: 0 })
     await g.tap('back')
     await g.reaches('home')
     await openFile(g, join(output, 'infinity-journey.infinity'))
@@ -329,6 +331,8 @@ if (binary) {
     expect(returnedArray).toEqual(sentArray)
     const returnedTape=await calibratedCoast(g,false)
     expect(returnedTape).toEqual(sentTape)
+    const returnedStar=await starPrint(g,false)
+    expect(returnedStar).toEqual(sentStar)
     await thirdRoom(g)
     const returned = await g.peek()
     expect(returned).toMatchObject({ ...solution, marked: true, done: 1, delivered: false, clock: 0 })
@@ -354,7 +358,7 @@ if (binary) {
       expect(returnedClock[k]).toEqual(sentClock[k])
     g.clean()
     await destination.close()
-    const evidence = { web: frozen, ...record, empty, preview, drawing, reopened, webRain, shot, returned, sentClock, returnedClock, sentArray, returnedArray, sentTape, returnedTape }
+    const evidence = { web: frozen, ...record, empty, preview, drawing, reopened, webRain, shot, returned, sentClock, returnedClock, sentArray, returnedArray, sentTape, returnedTape, sentStar, returnedStar }
     await writeFile(info.outputPath('round-trip.json'), JSON.stringify(evidence, null, 2) + '\n')
   })
 }

@@ -57,6 +57,11 @@ jobs:
           cargo run --locked --quiet -p inf-game --example sonar | python3 benchmarks/sonar.py
           cargo run --locked --quiet -p inf-game --example undertow | python3 benchmarks/undertow.py
           cargo test --locked -p inf-game --example journey_check
+      - name: 用整数投影复算三镜的每个像素与补拍方案
+        if: matrix.sling
+        run: |
+          set -eo pipefail
+          cargo run --locked --quiet -p inf-game --example meridian | python3 benchmarks/dither.py
       - name: 从三关实测星历核对三档星谱与角度明暗
         if: matrix.sling
         run: |

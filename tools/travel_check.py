@@ -46,6 +46,7 @@ def travel(executable, incoming, out):
 
             start = inspect()
             if (not start["preview"] or start["drafts"] != 0 or start["bodies"] != 3 or not start["tick"]
+                    or start.get("depth") != 48 or start.get("second") != 54
                     or any(start[k] != 1 for k in ("bows", "rays", "ears", "tapes", "duets"))):
                 raise RuntimeError("Expected a Web three-body snapshot without drawings")
             w.tap(w.hit("preview", "journey", "carry"))
@@ -83,7 +84,7 @@ def travel(executable, incoming, out):
             finish = inspect()
             if finish["preview"] or finish["drafts"] != 1:
                 raise RuntimeError("No locally created drawing to return")
-            if any(finish[k] != start[k] for k in ("hash", "tick", "bodies", "bows", "rays", "ears", "tapes", "duets")):
+            if any(finish[k] != start[k] for k in ("hash", "tick", "bodies", "bows", "rays", "ears", "tapes", "duets", "depth", "second")):
                 raise RuntimeError("The paused world changed on the desktop")
             w.tap(w.hit("export", "journey", "pack"))
             if app.wait(timeout=110) != 0 or not (out / "window.png").is_file():

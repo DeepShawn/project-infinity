@@ -21,6 +21,14 @@ pub(super) struct Source {
     seconds: f64,
 }
 impl Source {
+    /// Set up the standard source for a visit from the star atlas.
+    /// This temporary world never replaces the player's live sandbox.
+    pub(super) fn reference()->Option<Self>{
+        use crate::sandbox::scenes::{Recipe,find};
+        let recipe=Recipe::new(find("feast")?,7,96);
+        let world=World::new(recipe,0);
+        Self::at(&world,&Eye::new(&world.recipe,world.now()))
+    }
     pub(super) fn at(w: &World, eye: &Eye) -> Option<Self> {
         let c = w.now();
         let (radius, hole) = crate::sandbox::view::lens(c, eye.eye(c))?;

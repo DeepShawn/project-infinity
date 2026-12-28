@@ -10,6 +10,7 @@ pub(super) struct Survey {
     optics: bool,
     acoustic: bool,
     undertow: bool,
+    meridian: bool,
     documents: bool,
     ferry: bool,
     loom: bool,
@@ -32,6 +33,7 @@ impl Survey {
         (plan.stop.is_some() || std::env::var_os("INFINITY_SURVEY").is_some() || std::env::var_os("INFINITY_SELFTEST").is_some() || std::env::args().any(|v| v == "--selftest"))
             .then(|| Self {
                 documents: plan.stop.is_some() && std::env::var_os("INFINITY_DOCUMENT_TEST").is_some(),
+                meridian: plan.stop.is_some() && std::env::var_os("INFINITY_MERIDIAN_TEST").is_some(),
                 undertow: plan.stop.is_some() && std::env::var_os("INFINITY_UNDERTOW_TEST").is_some(),
                 acoustic: plan.stop.is_some() && std::env::var_os("INFINITY_ACOUSTIC_TEST").is_some(),
                 optics: plan.stop.is_some() && std::env::var_os("INFINITY_OPTICS_TEST").is_some(),
@@ -56,6 +58,12 @@ impl Survey {
             "home" if self.documents && app.spot("open-file").is_some() => "open-file",
             "home" if self.documents => "inbox",
             "axiom" if self.documents => "proof-back",
+            "home" if self.meridian => "braid",
+            "braid" if self.meridian => "seventh",
+            "ripple" if self.meridian => "wave-back",
+            "sonar" if self.meridian => "ear-back",
+            "meridian" if self.meridian && app.spot("plate-back").is_some() => "plate-back",
+            "meridian" if self.meridian => "star-back",
             "home" if self.undertow => "braid",
             "braid" if self.undertow => "phase-sea",
             "ripple" if self.undertow => "reverse",
@@ -123,6 +131,7 @@ impl Survey {
             "sonar" if self.acoustic => Some(app.peek()),
             "axiom" if self.documents => app.handoff_measure(),
             "undertow" if self.undertow => Some(app.peek()),
+            "meridian" | "ripple" | "sonar" if self.meridian => Some(app.peek()),
             "sandbox" if self.optics => app.optics_measure(),
             "bezel" if self.optics => Some(app.peek()),
             "reef" | "sling" if self.travel => Some(app.peek()),
@@ -179,6 +188,27 @@ impl Survey {
                     && let Some(pt) = app.spot("close-inbox").and_then(|r| center(r, size, scale))
                 {
                     log::info!("PROBE hit home close-inbox {} {} {} {}", pt[0], pt[1], size.0, size.1);
+                }
+            }
+            if self.meridian && let Some(value)=next.flight.as_ref() {
+                log::info!("PROBE parallax {view} {value}");
+                let hit=|name:&str| {
+                    if let Some(rect)=app.spot(name) && let Some([a,b])=center(rect,size,scale) {
+                        if matches!(name, "wave-phase" | "star-focus") {
+                            let [x,y,w,h]=rect.map(|n| (n*scale).round() as u32);
+                            log::info!("PROBE area {name} {x} {y} {w} {h}");
+                        }
+                        log::info!("PROBE hit {view} {name} {a} {b} {} {}",size.0,size.1);
+                    }
+                };
+                for name in ["star-print","star-post:4","star-dither","star-focus",
+                    "wave-phase","wave-print","ear-pick:0","ear-pick:2","ear-save",
+                    "plate-develop","plate-save","plate-adjust","plate-clear"] {
+                    hit(name);
+                }
+                if control == "plate-back" {
+                    for i in 0..16 { hit(&format!("plate-shift:{i}")); }
+                    for i in 0..7 { hit(&format!("plate-depth:{i}")); }
                 }
             }
             if self.undertow && view == "undertow" && let Some(value) = next.flight.as_ref() {

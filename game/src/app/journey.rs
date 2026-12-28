@@ -19,7 +19,7 @@ mod view;
 pub(super) use view::Passage;
 
 // These names are private to the engine. No untrusted file chooses a storage key.
-const FILES: [(&str, &[u8; 4]); 24] = [
+const FILES: [(&str, &[u8; 4]); 25] = [
     ("profile", b"PROF"),
     ("explore", b"EXPL"),
     ("annals", b"ANNA"),
@@ -44,6 +44,7 @@ const FILES: [(&str, &[u8; 4]); 24] = [
     (crate::bezel::SLOT, b"RAYS"),
     (crate::sonar::SLOT, b"EARS"),
     (crate::undertow::SLOT, b"TAPE"),
+    (crate::meridian::SLOT, b"STAR"),
 ];
 const PASS: &[u8; 4] = b"PASS";
 const V1: u16 = 1;
@@ -61,6 +62,7 @@ const WITH_BOWS: u16 = 12;
 const WITH_RAYS: u16 = 13;
 const WITH_EARS: u16 = 14;
 const WITH_TAPE: u16 = 15;
+const WITH_STAR: u16 = 16;
 const LIMIT: usize = 24 << 20;
 const INDEX: &str = "transfer_index";
 const BASE: &str = "transfer_base";
@@ -105,6 +107,8 @@ struct Summary {
     ears: Option<usize>,
     tapes: Option<usize>,
     duets: usize,
+    depth: Option<u8>,
+    second: Option<u8>,
     scripts: usize,
     courier: usize,
     world: Option<(u64, usize)>,
@@ -294,6 +298,9 @@ impl Pack {
         if s.raw(b"TAPE").is_some() {
             s.put(PASS, &WITH_TAPE);
         }
+        if s.raw(b"STAR").is_some() {
+            s.put(PASS, &WITH_STAR);
+        }
         let mut pack = Self::inspect(s)?;
         pack.info.omitted = omitted;
         Some(pack)
@@ -309,7 +316,9 @@ impl Pack {
     fn inspect(mut s: Save) -> Option<Self> {
         if s.kind != Kind::Profile
             || s.get::<u16>(PASS).ok()??
-                != if s.raw(b"TAPE").is_some() {
+                != if s.raw(b"STAR").is_some() {
+                    WITH_STAR
+                } else if s.raw(b"TAPE").is_some() {
                     WITH_TAPE
                 } else if s.raw(b"EARS").is_some() {
                     WITH_EARS
@@ -395,6 +404,11 @@ impl Pack {
                     info.cities = eras.len()
                 }
             }
+        }
+        if let Some(d) = s.raw(b"STAR") {
+            let record = crate::meridian::Sighting::read(d)?;
+            info.depth = Some(record.focus);
+            info.second = record.supplement().map(|q| q.focus);
         }
         if let Some(d) = s.raw(b"TAPE") {
             let tape = crate::undertow::Book::read(d, p.seed)?;

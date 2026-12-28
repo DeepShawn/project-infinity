@@ -177,28 +177,56 @@ impl Screen for Home {
                 route_width,
                 44. * u,
             );
-            let route_y = y + 22. * u;
-            let size = u.min(route_width / 150.);
+            let route_y = y + 24. * u;
+            let size = u.min(route_width / 176.);
             let caption = if away {
                 "旅程副本  ·  星路"
             } else {
-                "PROJECT ∞  ·  星路"
+                "星路  ·  寻找第七星"
             };
-            let c = mix(BRASS, IVORY, if route.down { 1. } else { 0.21 });
-            let length = p.width(caption, 12. * size);
+            let c = mix(BRASS, IVORY, if route.down { 1. } else { 0.24 });
+            let px = 14.2 * size;
+            let length = p.width(caption, px);
+            let span = (length + 57. * size).min(route_width);
+            let left = x - span * 0.5;
+            let top = route_y - 16. * size;
+            p.ui.rect(left, top, span, 32. * size, 16. * size, of(INK, 0.68 * a));
+            p.ui.stroke(
+                left,
+                top,
+                span,
+                32. * size,
+                16. * size,
+                size,
+                of(c, if route.down { a } else { 0.44 * a }),
+            );
+            // The three sightlines meet at one point, as on the completed plate.
+            let mark = left + 17. * size;
+            for arm in [-1., 0., 1.] {
+                p.ui.line(
+                    mark + arm * 6. * size,
+                    route_y + 6. * size,
+                    mark,
+                    route_y - 5. * size,
+                    0.9 * size,
+                    of(c, 0.83 * a),
+                );
+            }
+            p.ui.glow(mark, route_y - 5. * size, 9. * size, of(BRASS, 0.58 * a));
+            p.ui.disc(mark, route_y - 5. * size, 2. * size, of(IVORY, a));
             p.text(
-                x - 6. * size,
-                route_y + 4.2 * size,
-                12. * size,
+                x + 3. * size,
+                route_y + px * 0.36,
+                px,
                 caption,
                 Align::Center,
-                of(c, 0.96 * a),
+                of(c, a),
             );
             p.icon(
                 Icon::Next,
-                x + length * 0.5 + 4. * size,
+                left + span - 13. * size,
                 route_y,
-                4.4 * size,
+                5.2 * size,
                 of(c, a),
             );
             if route.clicked {

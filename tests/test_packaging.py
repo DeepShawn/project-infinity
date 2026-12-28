@@ -125,19 +125,23 @@ class TravelReportTests(unittest.TestCase):
             folded = dict(stage=2, mask=192, book=1, turn=True, unique=True, marked=True, groups=81,
                           sites=[[0, 0, 1, -1], [0, 0, 1, 1]],
                           time=[[0]*6+[112, 116], [0]*6+[89, 116]])
+            star = dict(taps=0x8421, saved=True, count=4, span=[2, 2], error=0.1767766952966369,
+                        chosen=54, choices=[6, 12, 54, 60, 66, 72, 78],
+                        lights=[[1, 1, 0], [1, 0, 1], [1, 1, 1]] + [[1, 0, 0]]*4)
             tape = dict(round=2, cuts=0, anchor=-1, landed=False, bars=[0.97] + [0.03]*34)
             report = dict(web=world, drawing=dict(echo=True, slot=1), steps=[dict(name=n) for n in names],
                           sentArray=folded.copy(), returnedArray=folded.copy(),
+                          sentStar=star.copy(), returnedStar=star.copy(),
                           sentTape=tape.copy(), returnedTape=tape.copy(),
                           sentClock=dict(clock, judged=True, clock=max(times)),
                           returnedClock=dict(clock, judged=False, clock=0),
                           webRain=dict(rain, done=0, marked=False), nativeRain=rain,
-                          empty=dict(bows=0, rays=0, ears=0, tapes=0, duets=0, bodies=0, drafts=0), shot=dict(record, delivered=True, clock=103.1, duration=103.1),
+                          empty=dict(bows=0, rays=0, ears=0, tapes=0, duets=0, depth=-1, second=-1, bodies=0, drafts=0), shot=dict(record, delivered=True, clock=103.1, duration=103.1),
                           nativeAim=dict(record, delivered=False, clock=0),
                           nativeShot=dict(record, delivered=True, clock=103.1, duration=103.1),
                           returned=dict(record, delivered=False, clock=0))
             for key in ("imported", "exported", "preview", "reopened"):
-                report[key] = dict(world, drafts=int(key != "imported"), bows=1, rays=1, ears=1, tapes=1, duets=1)
+                report[key] = dict(world, drafts=int(key != "imported"), bows=1, rays=1, ears=1, tapes=1, duets=1, depth=48, second=54)
             path.write_text(json.dumps(report))
             self.assertIn(world["hash"], round_trip(root, root)[-1])
             for key, field, bad, reason in [
@@ -149,6 +153,12 @@ class TravelReportTests(unittest.TestCase):
                 ("empty", "bows", 1, "未在空白旅程"),
                 ("empty", "tapes", 1, "逆潮书签"),
                 ("imported", "duets", 0, "逆潮书签"),
+                ("empty", "depth", 48, "定星记录"),
+                ("imported", "second", 48, "定星记录"),
+                ("sentStar", "taps", 15, "补拍"),
+                ("returnedStar", "lights", [[1, 1, 1]]*7, "补拍"),
+                ("returnedStar", "chosen", 6, "补拍"),
+                ("sentStar", "error", 0, "补拍"),
                 ("sentTape", "round", 1, "逆潮回算"),
                 ("returnedTape", "bars", [0]*35, "逆潮回算"),
                 ("empty", "ears", 1, "听阵记录"),

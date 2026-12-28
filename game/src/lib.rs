@@ -32,3 +32,4 @@ pub mod sonar;
 pub mod undertow;
 pub mod facets;
 pub mod view;
+pub mod meridian;

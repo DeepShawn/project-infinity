@@ -72,7 +72,7 @@ impl Screen for Passage {
         let empty = Summary::default();
         let s = self.pack.as_ref().map_or(&empty, |p| &p.info);
         format!(
-            r#"{{"preview":{},"confirm":{},"exportable":{},"tick":{},"bodies":{},"hash":"{:016x}","rooms":{},"marks":{},"drafts":{},"scripts":{},"charts":{},"coast":{},"plate":{},"casts":{},"claims":{},"pins":{},"shores":{},"reefs":{},"bows":{},"rays":{},"ears":{},"tapes":{},"duets":{},"courier":{},"cities":{},"visit":{},"omitted":{}}}"#,
+            r#"{{"preview":{},"confirm":{},"exportable":{},"tick":{},"bodies":{},"hash":"{:016x}","rooms":{},"marks":{},"drafts":{},"scripts":{},"charts":{},"coast":{},"plate":{},"casts":{},"claims":{},"pins":{},"shores":{},"reefs":{},"bows":{},"rays":{},"ears":{},"tapes":{},"duets":{},"depth":{},"second":{},"courier":{},"cities":{},"visit":{},"omitted":{}}}"#,
             self.incoming,
             self.confirm,
             self.pack.is_some(),
@@ -96,6 +96,8 @@ impl Screen for Passage {
             s.ears.unwrap_or(0),
             s.tapes.unwrap_or(0),
             s.duets,
+            s.depth.map(i32::from).unwrap_or(-1),
+            s.second.map(i32::from).unwrap_or(-1),
             s.courier,
             s.cities,
             s.visit.as_ref().map_or(0, |v| v.1),
@@ -253,6 +255,14 @@ impl Screen for Passage {
                     vec![]
                 };
                 let mut detail = detail;
+                if let Some(k) = s.depth {
+                    let d = crate::meridian::sky::au(k);
+                    let value = match s.second {
+                        Some(q) => format!("{d:.2} / {:.2} 天文单位", crate::meridian::sky::au(q)),
+                        None => format!("测得 {d:.2} 天文单位"),
+                    };
+                    detail.push(("第七星", value));
+                }
                 if let Some(n) = s.tapes {
                     detail.push(("逆潮", format!("单灯 {n} 岸 · 双灯书签 {} 份", s.duets)));
                 }

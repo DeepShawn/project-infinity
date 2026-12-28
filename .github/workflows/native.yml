@@ -99,6 +99,9 @@ jobs:
       - name: X11 逆潮与双灯求救
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/undertow_check.py target/release/infinity proof/undertow
+      - name: X11 第七星与四次补拍
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/meridian_check.py target/release/infinity proof/meridian
       - name: X11 来信关闭、重开与重选
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/document_check.py target/release/infinity proof/documents

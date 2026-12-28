@@ -742,3 +742,33 @@ fn a_return_wave_bookmark_needs_the_original_profile_and_two_sources() {
     assert_eq!(p.seed, 8);
     assert_eq!(h.load(SLOT), None);
 }
+
+
+#[test]
+fn carry_both_observations_after_the_original_island_changes() {
+    use crate::meridian::{Reading, Survey, SLOT};
+    let mut h = Quiet::default();
+    let mut p = Profile::default();
+    let mut sky = Survey::new(7);
+    let mut island = crate::reef::Chart::default();
+    island.line(23, 71, true);
+    sky.add(Reading::read(1, &island.write()).unwrap());
+    sky.add(Reading::read(4, &[1, 5, 0, 0, 0]).unwrap());
+    let mut data = sky.sight(48).unwrap().write();
+    h.save(SLOT, Some(&data));
+    let pack = Pack::collect(&h, &p).unwrap();
+    assert_eq!(pack.base.get::<u16>(PASS), Ok(Some(WITH_STAR)));
+    assert_eq!(pack.info.depth, Some(48));
+    let mut old = pack.base.clone();
+    old.put(PASS, &WITH_TAPE);
+    assert!(Pack::inspect(old).is_none());
+    let mut bad = pack.base.clone();
+    data[11..31].fill(0);
+    bad.put(b"STAR", &data);
+    assert!(Pack::inspect(bad).is_none());
+    h.save(SLOT, None);
+    assert!(switch(&mut h, &mut p, Some(pack)));
+    assert_eq!(h.load(SLOT), Some(sky.sight(48).unwrap().write()));
+    assert!(switch(&mut h, &mut p, None));
+    assert_eq!(h.load(SLOT), None);
+}
