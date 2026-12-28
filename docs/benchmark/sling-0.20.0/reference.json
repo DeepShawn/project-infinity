@@ -1,0 +1,52 @@
+{
+  "paths": 10086,
+  "max_error_ticks": 5.363176569517236e-11,
+  "max_error_au": 4.706097413753191e-12,
+  "launches": [
+    {
+      "room": 1,
+      "outcomes": {
+        "gate": 1547,
+        "hot": 1796,
+        "drifting": 19
+      },
+      "masks": [
+        1495,
+        26,
+        34,
+        126
+      ],
+      "solutions": 126
+    },
+    {
+      "room": 2,
+      "outcomes": {
+        "gate": 1624,
+        "hot": 1702,
+        "drifting": 36
+      },
+      "masks": [
+        1497,
+        40,
+        103,
+        41
+      ],
+      "solutions": 41
+    },
+    {
+      "room": 3,
+      "outcomes": {
+        "gate": 1609,
+        "hot": 1731,
+        "drifting": 22
+      },
+      "masks": [
+        1441,
+        88,
+        115,
+        37
+      ],
+      "solutions": 6
+    }
+  ]
+}

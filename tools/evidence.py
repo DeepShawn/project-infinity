@@ -153,13 +153,32 @@ def round_trip(folder, out):
         require(all(d[stage][k] == snapshot[k] for k in ("hash", "bodies", "tick")), f"迁移后状态改变 {stage}")
     require([d[k]["drafts"] for k in ("imported", "exported", "preview")] == [0, 1, 1]
             and d["drawing"]["echo"] is True and d["drawing"]["slot"] == 1, "未带回桌面创作的图纸")
+    require(all(d[k].get("bows") == 1 for k in ("imported", "exported", "preview"))
+            and all(d.get("empty", {}).get(k) == 0 for k in ("bows", "bodies", "drafts")),
+            "未在空白旅程读回发射记录")
+    for stage in ("shot", "nativeAim", "nativeShot", "returned"):
+        fired = stage in ("shot", "nativeShot")
+        s = d.get(stage, {})
+        require(s.get("room") == 2 and s.get("done") == 1 and s.get("aim") == [21, 35]
+                and s.get("neighbours") == [True] * 4 and s.get("mask") == 3
+                and s.get("marked") is True and s.get("solved") is True
+                and s.get("delivered") is fired
+                and (s.get("clock") == s.get("duration") and s.get("duration", 0) > 0
+                     if fired else s.get("clock") == 0), f"迁移前后发射记录不符 {stage}")
+    a, b = d["shot"], d["nativeShot"]
+    require(a.get("ends") == b.get("ends") == [11, 1]
+            and all(len(a.get(k, [])) == len(b.get(k, [])) == 2
+                    and all(math.isfinite(x) and math.isfinite(y) and abs(x - y) <= 1e-7
+                            for x, y in zip(a[k], b[k])) for k in ("moments", "distances")),
+            "网页与原生发射终点不同")
     require([s["name"] for s in d["steps"]] == [
-        "preview", "imported", "world", "home", "draft", "echo", "post", "inbox", "export"
+        "preview", "imported", "course", "range", "third", "landed", "exit", "sky",
+        "world", "home", "draft", "echo", "post", "inbox", "export"
     ], "原生窗口操作不完整")
     shutil.copyfile(reports[0], out / "round-trip.json")
     return ["", "## 网页与原生文件往返", "",
-            f"三体世界在第 {snapshot['tick']} 拍暂停。手机视口导出、Linux 窗口读入、新建回声图纸和再次导出，"
-            f"手机视口复读后世界摘要均为 `{snapshot['hash']}`。详见 [状态记录](round-trip.json)。"]
+            f"三体世界在第 {snapshot['tick']} 拍暂停。手机视口导出、Linux 窗口读入、按原速度再次发射、新建回声图纸并导出，"
+            f"另一空白手机视口复读第三关初速 (21, 35) 与四邻判定，世界摘要均为 `{snapshot['hash']}`。详见 [状态记录](round-trip.json)。"]
 
 
 def relay_trip(folder, out):

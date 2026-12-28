@@ -15,6 +15,7 @@ mod axiom;
 mod braid;
 mod ripple;
 mod reef;
+mod sling;
 pub mod beast;
 pub mod ride;
 pub mod explore;
@@ -301,6 +302,7 @@ impl App {
             "atlas" => Box::new(atlas::Atlas::new(&self.profile)),
             "braid" => Box::<braid::Voyage>::default(),
             crate::ripple::SLOT => Box::new(ripple::Coast::open(self.host.as_ref())),
+            crate::sling::SLOT => Box::new(sling::Range::open(self.host.as_ref())),
             crate::reef::SLOT => Box::new(reef::Artist::new(self.host.as_ref())),
             crate::reef::INCOMING => {
                 let Some(a) = reef::Artist::resume(self.host.as_ref()) else { return };

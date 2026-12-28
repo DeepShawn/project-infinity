@@ -277,21 +277,27 @@ impl Voyage {
         } else {
             "进入同一刻".into()
         };
-        let left = 0.61 * w;
+        let gap=(6.*u).min(0.022*w);
+        let left = 0.39 * w;
+        let sea=0.26*w;
+        let shot=x+left+sea+2.*gap;
         let foot = y + h - button;
         if p.pill(id("seam-go"), x, foot, left, button, &label, true) {
             *act = Act::Enter
         }
         if p.pill(
             id("phase-sea"),
-            x + left + 9. * u,
+            x + left + gap,
             foot,
-            w - left - 9. * u,
+            sea,
             button,
             "相位海",
             false,
         ) {
             *act = Act::Sea
+        }
+        if p.pill(id("sling"),shot,foot,x+w-shot,button,"一箭双界",false) {
+            *act=Act::Sling
         }
     }
     fn instructions(&self, p: &mut Pen, f: Field, u: f32) -> Act {

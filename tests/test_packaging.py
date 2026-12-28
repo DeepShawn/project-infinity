@@ -111,11 +111,18 @@ class TravelReportTests(unittest.TestCase):
             path = root / "travel" / "round-trip.json"
             with self.assertRaisesRegex(ValueError, "缺少双向迁移记录"):
                 round_trip(root, root)
-            names = ["preview", "imported", "world", "home", "draft", "echo", "post", "inbox", "export"]
+            names = ["preview", "imported", "course", "range", "third", "landed", "exit", "sky",
+                     "world", "home", "draft", "echo", "post", "inbox", "export"]
             world = dict(hash="affeaffe01234567", bodies=3, tick=70, lever=0)
-            report = dict(web=world, drawing=dict(echo=True, slot=1), steps=[dict(name=n) for n in names])
+            record = dict(room=2, done=1, aim=[21, 35], neighbours=[True] * 4, mask=3, marked=True, solved=True,
+                          ends=[11, 1], moments=[103.1, 121.5], distances=[0.8, 1.2])
+            report = dict(web=world, drawing=dict(echo=True, slot=1), steps=[dict(name=n) for n in names],
+                          empty=dict(bows=0, bodies=0, drafts=0), shot=dict(record, delivered=True, clock=103.1, duration=103.1),
+                          nativeAim=dict(record, delivered=False, clock=0),
+                          nativeShot=dict(record, delivered=True, clock=103.1, duration=103.1),
+                          returned=dict(record, delivered=False, clock=0))
             for key in ("imported", "exported", "preview", "reopened"):
-                report[key] = dict(world, drafts=int(key != "imported"))
+                report[key] = dict(world, drafts=int(key != "imported"), bows=1)
             path.write_text(json.dumps(report))
             self.assertIn(world["hash"], round_trip(root, root)[-1])
             for key, field, bad, reason in [
@@ -124,6 +131,16 @@ class TravelReportTests(unittest.TestCase):
                 ("preview", "drafts", 0, "未带回桌面创作的图纸"),
                 ("reopened", "bodies", 2, "迁移后状态改变"),
                 ("drawing", "echo", False, "未带回桌面创作的图纸"),
+                ("empty", "bows", 1, "未在空白旅程"),
+                ("exported", "bows", 0, "未在空白旅程"),
+                ("shot", "delivered", False, "发射记录不符"),
+                ("nativeShot", "clock", 0, "发射记录不符"),
+                ("nativeAim", "done", 2, "发射记录不符"),
+                ("nativeShot", "moments", [103.1, 121.500001], "发射终点不同"),
+                ("shot", "distances", [], "发射终点不同"),
+                ("returned", "aim", [21, 34], "发射记录不符"),
+                ("returned", "clock", 1, "发射记录不符"),
+                ("returned", "neighbours", [True, False, True, True], "发射记录不符"),
             ]:
                 broken = dict(report)
                 broken[key] = {**report[key], field: bad}

@@ -10,6 +10,8 @@
 
 ## 开始玩
 
+**[一箭双界](docs/research/sling.md)**　点首页标题进入星路，选「一箭双界」。为两条历史里的探针选同一组初速，让它们分别飞入目标门。按住速度图查看附近五行五列。第三关需要留出四个方向的调整余量。轻点圆盘切换航线，横拖圆盘看两条时间线中的恒星离探针有多远。
+
 **[绘海](docs/research/reef.md)**　[直接挑战手绘的 ∞ 海图](https://deepshawn.github.io/project-infinity/#w=4oieVwENnO1eIBYBUkVFRhoBAAAAADAGSAmEEEgJMAYABQEFJwXAAP8)。拖动金色刻度，让暗塔降到 30% 以下、明塔升到 170% 以上，解开后可以寄回你的相位。
 
 要画自己的海图，点首页标题 → 星路 → 相位海 → 绘海。从海上起笔建岛，从礁石上起笔擦除。松手后等海面选出一对灯塔，按「寄出海图」分享。题卡只带海岸和塔位。找不到合适的塔时，给海水多留些通路。
@@ -117,7 +119,7 @@
 2. 在另一台设备打开来信，选「打开 .infinity 文件」。预览后可以退出，点「进入这份旅程」才会启用独立副本。沙盒会暂停在保存的时刻。
 3. 主页副标题「旅程副本」表示正在玩导入的世界。回到「旅程行囊」可再次导出或切回本机。同一设备只保留一份副本，再换入前先导出上次的修改。
 
-文件不带设备设置、临时试玩的图纸、收到的沙盒和来信。若预览中出现「续行」，可在另一台设备选「继续上次的房间」。重演至相同时刻并核对状态后才能接手。含续行的行囊需要 0.4.0 或更新版本，含航图册的行囊需要 0.5.0 或更新版本。含潮印的行囊至少需要 0.18.0，含手绘礁石的行囊至少需要 0.19.0。详见[文件格式与边界](docs/architecture/journey.md)。
+文件不带设备设置、临时试玩的图纸、收到的沙盒和来信。若预览中出现「续行」，可在另一台设备选「继续上次的房间」。重演至相同时刻并核对状态后才能接手。含续行的行囊需要 0.4.0 或更新版本，含航图册的行囊需要 0.5.0 或更新版本。含潮印的行囊至少需要 0.18.0，含手绘礁石的行囊至少需要 0.19.0，含双界发射记录的行囊至少需要 0.20.0。详见[文件格式与边界](docs/architecture/journey.md)。
 
 ## 刚刚降落时
 
@@ -175,6 +177,7 @@ cargo test --locked --workspace
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo clippy --locked -p inf-web -p inf-worklet --target wasm32-unknown-unknown -- -D warnings
 python3 -m unittest discover -s tests -v
+cargo run --locked --quiet -p inf-game --example sling | python3 benchmarks/sling.py
 python3 benchmarks/measure.py --passes 5
 python3 benchmarks/phase_sea.py | diff -u tests/phase-sea.csv -
 python3 benchmarks/reef.py | diff -u tests/reef.csv -

@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { expect, test, type TestInfo } from '@playwright/test'
+import { devices, expect, test, type TestInfo } from '@playwright/test'
 import { Game } from './game'
 
 async function review(g: Game) {
@@ -155,36 +155,78 @@ test('沙盒里收到系统文件，退出预览仍在同一时刻，链接无�
 
 const binary = process.env.INFINITY_DESKTOP
 if (binary) {
-  test('网页行囊在 Linux 修改图纸后回到手机浏览器 @travel', async ({ page }, info) => {
+  async function thirdRoom(g: Game) {
+    await g.tap('braid')
+    await g.reaches('braid')
+    await g.tap('sling')
+    await g.reaches('sling')
+    await g.tap('shot-room:2')
+    await expect.poll(() => g.peek()).toMatchObject({ room: 2 })
+  }
+  async function leaveRoom(g: Game) {
+    await g.tap('shot-back')
+    await g.reaches('braid')
+    await g.tap('seam-back')
+    await g.reaches('home')
+  }
+
+  test('网页行囊在 Linux 修改图纸后回到手机浏览器 @travel', async ({ browser, page }, info) => {
     test.setTimeout(360_000)
-    const g = await new Game(page, info).open()
-    const { path, frozen } = await portable(g, info)
+    const origin = await new Game(page, info).open()
+    await thirdRoom(origin)
+    const r = await origin.spot('shot-map')
+    await page.touchscreen.tap(r.x + r.w * 21.5 / 41, r.y + r.h * 5.5 / 41)
+    const solution = { room: 2, aim: [21, 35], mask: 3, neighbours: [true, true, true, true], solved: true }
+    await expect.poll(() => origin.peek()).toMatchObject({ ...solution, marked: false, done: 0 })
+    await origin.tap('shot-fire')
+    await expect.poll(() => origin.peek(), { timeout: 30_000 }).toMatchObject({ delivered: true, marked: true, done: 1 })
+    const shot = await origin.peek()
+    await leaveRoom(origin)
+    const { path, frozen } = await portable(origin, info)
+    origin.clean()
     const output = info.outputPath('native')
     const script = ['-a', '-s', '-screen 0 1280x800x24', 'python3', '../../tools/travel_check.py', binary, path, output]
     await promisify(execFile)('xvfb-run', script, { timeout: 190_000 })
     const record = JSON.parse(await readFile(join(output, 'travel.json'), 'utf8'))
     const expected = { tick: frozen.tick, hash: frozen.hash, bodies: 3 }
-    expect(record.imported).toMatchObject({ ...expected, drafts: 0, preview: true })
-    expect(record.exported).toMatchObject({ ...expected, drafts: 1, preview: false })
+    const transfer = { ...expected, bows: 1 }
+    expect(record.imported).toMatchObject({ ...transfer, drafts: 0, preview: true })
+    expect(record.exported).toMatchObject({ ...transfer, drafts: 1, preview: false })
+    // An empty profile cannot fall back to the local firing record.
+    const destination = await browser.newContext({
+      ...devices['Pixel 7'], deviceScaleFactor: 1, baseURL: info.project.use.baseURL,
+    })
+    const g = await new Game(await destination.newPage(), info).open()
+    await review(g)
+    const empty = await g.peek()
+    expect(empty).toMatchObject({ preview: false, bows: 0, bodies: 0, drafts: 0 })
+    await g.tap('back')
+    await g.reaches('home')
     await openFile(g, join(output, 'infinity-journey.infinity'))
     const preview = await g.peek()
-    expect(preview).toMatchObject({ ...expected, drafts: 1, preview: true })
+    expect(preview).toMatchObject({ ...transfer, drafts: 1, preview: true })
     await g.tap('carry')
     await g.reaches('home')
+    await thirdRoom(g)
+    const returned = await g.peek()
+    expect(returned).toMatchObject({ ...solution, marked: true, done: 1, delivered: false, clock: 0 })
+    await g.capture('returned-sling')
+    await leaveRoom(g)
     await g.tap('studio')
     await g.reaches('studio')
     const drawing = await g.peek()
     expect(drawing).toMatchObject({ echo: true, slot: 1 })
-    await page.screenshot({ path: info.outputPath('returned-drawing.png') })
+    await g.capture('returned-drawing')
     await g.tap('back')
     await g.reaches('home')
     await g.tap('table')
     await g.reaches('sandbox')
     const reopened = await g.peek()
     expect(reopened).toMatchObject({ ...expected, scene: 'eight', lever: 0 })
-    await page.screenshot({ path: info.outputPath('returned-world.png') })
+    await g.capture('returned-world')
     g.clean()
-    const evidence = { web: frozen, ...record, preview, drawing, reopened }
+    await destination.close()
+    const evidence = { web: frozen, ...record, empty, preview, drawing, reopened, shot, returned }
     await writeFile(info.outputPath('round-trip.json'), JSON.stringify(evidence, null, 2) + '\n')
   })
 }

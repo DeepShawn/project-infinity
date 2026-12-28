@@ -595,3 +595,28 @@ fn a_chart_saves_only_the_coast_not_the_other_players_answer(){
     assert!(switch(&mut host,&mut player,None));
     assert!(host.load(SLOT).is_none());
 }
+
+#[test]
+fn a_launch_journey_reshoots_both_paths_before_accepting_marks() {
+    use crate::sling::SLOT;
+    let mut host = Quiet::default();
+    let mut player = Profile::default();
+    let bytes = [1u8, 29, 20, 14, 20, 21, 35];
+    host.save(SLOT, Some(&bytes));
+    let pack = Pack::collect(&host, &player).unwrap();
+    assert_eq!(pack.info.bows, Some(3));
+    assert_eq!(pack.base.raw(b"BOWS"), Some(bytes.as_slice()));
+    assert_eq!(pack.base.get::<u16>(PASS), Ok(Some(WITH_BOWS)));
+    let mut old = pack.base.clone();
+    old.put(PASS, &WITH_REEFS);
+    assert!(Pack::inspect(old).is_none());
+    let mut forged = pack.base.clone();
+    // The adjacent aim still reaches both gates. It fails the cross.
+    forged.put(b"BOWS", &[1u8, 29, 20, 14, 20, 21, 34]);
+    assert!(Pack::inspect(forged).is_none());
+    host.save(SLOT, None);
+    assert!(switch(&mut host, &mut player, Some(pack)));
+    assert_eq!(host.load(SLOT).unwrap(), bytes);
+    assert!(switch(&mut host, &mut player, None));
+    assert!(host.load(SLOT).is_none());
+}

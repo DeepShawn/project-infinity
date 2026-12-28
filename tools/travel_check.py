@@ -31,11 +31,31 @@ def travel(executable, incoming, out):
                 return w.wait("journey", lambda s: json.loads(s.split("PROBE journey ")[1])
                               if "PROBE journey " in s else None, 60)
 
+            def shot(delivered):
+                def read(line):
+                    if "PROBE shot " in line:
+                        state = json.loads(line.split("PROBE shot ")[1])
+                        if state["room"] == 2 and state["delivered"] == delivered:
+                            return state
+                state = w.wait("shot", read, 60)
+                if (state["aim"] != [21, 35] or state["done"] != 1 or not state["marked"]
+                        or not state["solved"] or not all(state["neighbours"])):
+                    raise RuntimeError("The third room did not restore the Web solution")
+                return state
+
             start = inspect()
-            if not start["preview"] or start["drafts"] != 0 or start["bodies"] != 3 or not start["tick"]:
+            if not start["preview"] or start["drafts"] != 0 or start["bows"] != 1 or start["bodies"] != 3 or not start["tick"]:
                 raise RuntimeError("Expected a Web three-body snapshot without drawings")
             w.tap(w.hit("preview", "journey", "carry"))
-            w.tap(w.hit("imported", "home", "table"))
+            w.tap(w.hit("imported", "home", "braid"))
+            w.tap(w.hit("course", "braid", "sling"))
+            w.tap(w.hit("range", "sling", "shot-room:2"))
+            before = shot(False)
+            w.tap(w.hit("third", "sling", "shot-fire"))
+            after = shot(True)
+            w.tap(w.hit("landed", "sling", "shot-back"))
+            w.tap(w.hit("exit", "braid", "seam-back"))
+            w.tap(w.hit("sky", "home", "table"))
             w.tap(w.hit("world", "sandbox", "back"))
             w.tap(w.hit("home", "home", "studio"))
             w.tap(w.hit("draft", "studio", "echo"))
@@ -52,7 +72,7 @@ def travel(executable, incoming, out):
             finish = inspect()
             if finish["preview"] or finish["drafts"] != 1:
                 raise RuntimeError("No locally created drawing to return")
-            if any(finish[k] != start[k] for k in ("hash", "tick", "bodies")):
+            if any(finish[k] != start[k] for k in ("hash", "tick", "bodies", "bows")):
                 raise RuntimeError("The paused world changed on the desktop")
             w.tap(w.hit("export", "journey", "pack"))
             if app.wait(timeout=110) != 0 or not (out / "window.png").is_file():
@@ -61,7 +81,7 @@ def travel(executable, incoming, out):
                 raise RuntimeError("Expected a new desktop export")
             if (Path(data) / "sandbox.save").exists() or (Path(data) / "draft1.save").exists():
                 raise RuntimeError("Imported data leaked into the primary journey")
-            report = dict(imported=start, exported=finish, steps=w.steps)
+            report = dict(imported=start, exported=finish, nativeAim=before, nativeShot=after, steps=w.steps)
             (out / "travel.json").write_text(json.dumps(report, indent=2) + "\n")
         finally:
             if app.poll() is None:

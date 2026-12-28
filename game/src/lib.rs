@@ -26,5 +26,6 @@ pub mod kin;
 pub mod prism;
 pub mod ripple;
 pub mod reef;
+pub mod sling;
 pub mod facets;
 pub mod view;
