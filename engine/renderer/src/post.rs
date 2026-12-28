@@ -82,6 +82,7 @@ struct Binds { key: (usize, u64), down: Vec<BindGroup>, up: Vec<BindGroup>, ao: 
 pub struct Steps { pub bloom: bool, pub ao: bool, pub smooth: bool, pub shot: bool }
 
 impl Post {
+    pub(crate) fn forget_targets(&mut self) { self.binds = None }
     pub fn new(g: &Gpu) -> Post {
         let d = &g.device;
         let tex = |b| BindGroupLayoutEntry { binding: b, visibility: ShaderStages::VERTEX_FRAGMENT, ty: BindingType::Texture { sample_type: TextureSampleType::Float { filterable: true }, view_dimension: TextureViewDimension::D2, multisampled: false }, count: None };
@@ -110,8 +111,8 @@ impl Post {
         ] })
     }
     /// Copies the scene so that a following pass can read it.
-    pub fn snapshot(&self, g: &Gpu, s: &Shared, t: &mut Targets, off: u32, e: &mut CommandEncoder) {
-        let back = t.back.get_or_insert_with(|| g.target("scene copy", t.w, t.h, g.caps.hdr, 1, TextureUsages::TEXTURE_BINDING));
+    pub fn snapshot(&self, g: &Gpu, s: &Shared, t: &mut Targets, off: u32, e: &mut CommandEncoder, extent: (u32, u32)) {
+        let back = t.back.get_or_insert_with(|| g.target("scene copy", extent.0, extent.1, g.caps.hdr, 1, TextureUsages::TEXTURE_BINDING));
         let b = self.bind(g, s, &t.scene, &t.scene, &t.scene);
         let mut p = pass(e, "copy", back, LoadOp::Clear(Color::BLACK));
         p.set_pipeline(&self.copy);

@@ -61,6 +61,15 @@ try {
     assert.ok(0 < p.median && p.median <= p.slow && p.slow <= p.max && p.memory > 0)
     assert.equal(p.stall, Math.max(p.max, p.lead, p.tail))
     assert.ok(p.lead + p.tail + p.max <= p.elapsed + 0.1)
+    assert.ok(Number.isSafeInteger(p.lensIdle) && p.lensIdle >= 0 && p.lensIdle < 120)
+    assert.ok(Number.isSafeInteger(p.lensBytes) && p.lensBytes >= 0 && p.lensBytes % 4 === 0)
+    for (const axis of [p.lensWidth, p.lensHeight]) assert.ok(Number.isSafeInteger(axis) && axis >= 0 && axis <= 16384)
+    if (!p.lensBytes) assert.equal(p.lensIdle + p.lensWidth + p.lensHeight, 0)
+    else assert.ok([4, 8].includes(p.lensBytes / (p.lensWidth * p.lensHeight)))
+    if (p.view === '黑洞之宴') {
+      assert.ok(p.lensWidth >= p.width && p.lensHeight >= p.height)
+      assert.equal(p.lensIdle, 0)
+    }
     if (!byView.has(p.view)) byView.set(p.view, [])
     byView.get(p.view).push(p)
   }
@@ -69,13 +78,13 @@ try {
   const rows = [...byView.entries()].map(([view, a]) => {
     const q = a.reduce((s, p) => [s[0] + p.frames, s[1] + p.elapsed], [0, 0])
     const mib = p => (p.memory / 1048576).toFixed(1)
-    return [view, a.length, q[0], (q[0] * 1000 / q[1]).toFixed(2), Math.max(...a.map(p => p.slow)).toFixed(1), Math.max(...a.map(p => p.stall)).toFixed(1), mib(a[0]), mib(a.at(-1))].join(' | ')
+    return [view, a.length, q[0], (q[0] * 1000 / q[1]).toFixed(2), Math.max(...a.map(p => p.slow)).toFixed(1), Math.max(...a.map(p => p.stall)).toFixed(1), mib(a[0]), mib(a.at(-1)), Math.max(...a.map(p => p.lensBytes))].join(' | ')
   })
   const note = [
     '# 掌中无限 · 连续观测', '',
-    'Chromium 触控视口 360 × 720，DPR 1，使用软件渲染。统计提交到图形接口的画面。Wasm 线性内存含已分配的空闲区，不含纹理。实体手机的电量、热状态和显示刷新另测。', '',
-    '场景 | 样本 | 画面 | 平均每秒提交 | 各段 P95 最大值（毫秒） | 最长等待（毫秒） | 首次 MiB | 末次 MiB',
-    '---|---:|---:|---:|---:|---:|---:|---:', ...rows, '', details, '',
+    'Chromium 触控视口 360 × 720，DPR 1，使用软件渲染。统计提交到图形接口的画面。Wasm 线性内存含已分配的空闲区，不含纹理。透镜副本另列各段末帧中最大的纹理有效字节数，不含驱动额外开销。实体手机的电量、热状态和显示刷新另测。', '',
+    '场景 | 样本 | 画面 | 平均每秒提交 | 各段 P95 最大值（毫秒） | 最长等待（毫秒） | 首次 MiB | 末次 MiB | 透镜副本字节',
+    '---|---:|---:|---:|---:|---:|---:|---:|---:', ...rows, '', details, '',
   ].join('\n')
   await writeFile(join(folder, 'summary.md'), note)
   console.log(data.build, data.marks.length, 'samples in', data.sessions.endurance.elapsed, 'ms')

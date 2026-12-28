@@ -85,6 +85,7 @@ pub fn face_axes(i: usize) -> [V3; 3] {
 }
 
 impl Space {
+    pub(crate) fn forget_screen(&mut self) { self.bind = None }
     pub fn new() -> Space { Space { module: None, pipes: None, charts: None, sky: None, bind: None,
         #[cfg(test)] reference: false,
         #[cfg(test)] draws: Default::default(),
@@ -256,6 +257,6 @@ impl Space {
         self.rest(s, p, r, pp);
     }
     /// Copies what has been drawn, for `draw_lens`.
-    pub fn copy(&self, post: &Post, g: &Gpu, s: &Shared, t: &mut Targets, e: &mut CommandEncoder, r: &Ready) { post.snapshot(g, s, t, r.off, e) }
+    pub fn copy(&self, post: &Post, g: &Gpu, s: &Shared, t: &mut Targets, e: &mut CommandEncoder, r: &Ready, extent: (u32, u32)) { post.snapshot(g, s, t, r.off, e, extent) }
 }
 impl Default for Space { fn default() -> Self { Space::new() } }

@@ -160,8 +160,10 @@ impl Game {
         let s = r.scene_size();
         let cached = r.deep.cached();
         let (candidates, drawn) = r.land.terrain_counts();
+        let (lens_bytes, lens_idle) = r.lens_copy();
+        let (lens_w, lens_h) = r.lens_size();
         let q = r.quality();
-        format!(r#"{{"backend":{},"gpu":{},"tier":{},"choice":{},"scale":{:.3},"depth":{},"views":{},"warnings":{},"limited":{},"webs":{},"galaxies":{},"submitted":{},"characters":{},"terrain":{candidates},"terrainDrawn":{drawn},"ms":{:.2},"time":{:.3},"transitioning":{},"width":{},"height":{}}}"#,
+        format!(r#"{{"backend":{},"gpu":{},"tier":{},"choice":{},"scale":{:.3},"depth":{},"views":{},"warnings":{},"limited":{},"webs":{},"galaxies":{},"submitted":{},"characters":{},"terrain":{candidates},"terrainDrawn":{drawn},"lensWidth":{lens_w},"lensHeight":{lens_h},"lensBytes":{lens_bytes},"lensIdle":{lens_idle},"ms":{:.2},"time":{:.3},"transitioning":{},"width":{},"height":{}}}"#,
             quoted(&r.gpu.caps.backend), quoted(&r.gpu.caps.name),
             g.tier, g.choice(), q.scale, q.depth, q.views,
             g.warnings, g.constrained(), cached.0, cached.1, r.presented, r.text.character_count(),

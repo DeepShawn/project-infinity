@@ -14,14 +14,14 @@ from zipfile import ZipFile
 
 if __package__:
     from .trials import device, golden
-    from .ios_check import confirm_ios
+    from .ios_check import confirm_ios, screen as capture_size
     from .window_check import confirm
     from .tide_check import complete as confirm_tide
     from .sky_check import complete as confirm_sky
     from .ray_check import complete as confirm_ray
 else:
     from trials import device, golden
-    from ios_check import confirm_ios
+    from ios_check import confirm_ios, screen as capture_size
     from window_check import confirm
     from tide_check import complete as confirm_tide
     from sky_check import complete as confirm_sky
@@ -137,6 +137,18 @@ def endurance(folder, out, version, sha):
     require(marks and marks[-1]["minute"] >= 2, "记录过短")
     for item in marks:
         require(item["frames"] >= 2 and item["elapsed"] >= 11995, "采样时间或帧数不足")
+        size, idle = item.get("lensBytes"), item.get("lensIdle")
+        require(type(size) is int and 0 <= size <= 8 * 16384**2 and size % 4 == 0
+                and type(idle) is int and 0 <= idle < 120 and (size > 0 or idle == 0),
+                "透镜副本统计不完整")
+        x, y = item.get("lensWidth"), item.get("lensHeight")
+        require(all(type(k) is int and 0 <= k <= 16384 for k in (x, y))
+                and ((size == x == y == 0) or (size > 0 and size in (x * y * 4, x * y * 8))),
+                "透镜副本尺寸与字节数不符")
+        if item.get("view") == "黑洞之宴":
+            w, h = item.get("width"), item.get("height")
+            require(type(w) is int and w > 0 and type(h) is int and h > 0 and x >= w and y >= h and idle == 0,
+                    "黑洞画面没有活跃的透镜副本")
         actual = 1000 * item["frames"] / item["elapsed"]
         require(abs(actual - item["fps"]) < 1e-6, "帧率与原始样本不符")
     shutil.copyfile(src, out / "endurance.json")
@@ -496,6 +508,39 @@ def android_packages(paths):
     require(not expected, f"缺少 Android 包 {sorted(expected)}")
 
 
+def lens_proof(report):
+    """Check the memory-pressure observation for every rendered adapter."""
+    lines = report.read_text().splitlines()
+    # The six public views are numbered. A notebook frame and a pressure
+    # readback follow, with the same backend and adapter index.
+    adapter = r"(?:metal|gl|vulkan|dx12)-[0-9]+"
+    files = {p.name for p in report.parent.glob("*.png")}
+    groups = {m[1] for f in files if (m := re.fullmatch(fr"({adapter})-(?:[0-9]+|studio|lens)\.png", f))}
+    require(groups, "缺少图形后端记录")
+    seen = set()
+    header = re.compile(fr"✓ 透镜副本 ([0-9]+) → 0 → ([0-9]+) 字节（([0-9]+)×([0-9]+) → ([0-9]+)×([0-9]+)），世界保持原状，重建后读回 ([0-9]+) 种颜色，`({adapter})-lens\.png`。")
+    for line in lines:
+        if not line.startswith("✓ 透镜副本"):
+            continue
+        entry = header.fullmatch(line)
+        require(entry, "透镜副本回收记录格式错误")
+        before, after, x, y, w, h, colours = map(int, entry.groups()[:7])
+        key = entry[8]
+        require(key in groups and key not in seen, "重复或未知的图形后端 " + key)
+        require(60 < colours <= 32768 and 0 < after <= before and 0 < w <= x <= 960 and 0 < h <= y <= 540
+                and any((x * y * bpp, w * h * bpp) == (before, after) for bpp in (4, 8)),
+                "透镜贴图大小或颜色数量异常 " + key)
+        seen.add(key)
+        require(any(r.startswith("| ✓ | 黑洞之宴 |") and r.endswith(f"| `{key}-5.png` |") for r in lines),
+                "缺少同一后端的黑洞画面记录 " + key)
+        for shot in ("5", "lens"):
+            image = report.parent / f"{key}-{shot}.png"
+            require(image.name in files and capture_size(image.read_bytes()) == (960, 540),
+                    "透镜回收前后的原生画面不完整 " + key)
+    require(seen == groups, "透镜回收遗漏图形后端")
+    return len(seen)
+
+
 def native(folder, out):
     reference = golden()
     release, revision = version(), os.environ["GITHUB_SHA"]
@@ -507,7 +552,7 @@ def native(folder, out):
         require(len(reports) == 1, "需要完整自检报告 " + target)
         report = reports[0]
         count = device(report.read_text(), target, release, revision, reference)
-        require(any(proof.rglob("*.png")), "无读回画面 " + target)
+        adapters = lens_proof(report)
         if target == "ios":
             check = confirm_ios(proof)
             require(json.loads((proof / "window.json").read_text()) == check, "iOS 窗口记录不符")
@@ -527,7 +572,7 @@ def native(folder, out):
             binary = folder / ("infinity-" + target) / ("infinity.exe" if target == "windows-x64" else "infinity")
             require(binary.is_file() and binary.stat().st_size, "缺少可执行文件 " + target)
         label = target + (" 模拟器" if target in ("android", "ios") else "")
-        rows.append(f"| {label} | [{count} 项实验与本次提交一致]({target}.md) |")
+        rows.append(f"| {label} | [{count} 项实验与本次提交一致，{adapters} 个图形适配器重建透镜]({target}.md) |")
         shutil.copyfile(report, out / (target + ".md"))
     require((folder / "infinity-windows-x64-debug/infinity.exe").is_file(), "缺少 Windows Debug")
     compat = folder / "proof-android-26"

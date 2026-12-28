@@ -208,12 +208,15 @@ async function show(f: (m: Film) => Promise<void>, minutes?: number): Promise<vo
     report()
   }
 }
+function copySize(p: Pace): string {
+  return (p.lensBytes / 1048576).toFixed(2) + ' MiB'
+}
 function paceTable(views: View[]): void {
   const t = $('pace'), head = make('tr')
   head.append(make('th', '', '每秒几张'), ...TIERS.map((n) => make('th', '', n)))
   t.replaceChildren(head, ...views.map((v, i) => {
     const r = make('tr')
-    r.append(make('td', '', v.name), ...TIERS.map((_, k) => { const p = paces.get(`${i} ${k}`), d = make('td', '', p ? p.fps.toFixed(p.fps < 10 ? 1 : 0) : '—'); if (p) d.append(make('small', '', `P95 ${p.slow.toFixed(0)} 毫秒`)); if (p?.terrain) d.append(make('small', '', `地块 ${p.terrainDrawn}/${p.terrain}`)); return d }))
+    r.append(make('td', '', v.name), ...TIERS.map((_, k) => { const p = paces.get(`${i} ${k}`), d = make('td', '', p ? p.fps.toFixed(p.fps < 10 ? 1 : 0) : '—'); if (p) d.append(make('small', '', `P95 ${p.slow.toFixed(0)} 毫秒`)); if (p?.terrain) d.append(make('small', '', `地块 ${p.terrainDrawn}/${p.terrain}`)); if (p?.lensBytes) d.append(make('small', '', '透镜 ' + copySize(p))); return d }))
     return r
   }))
 }
@@ -269,6 +272,7 @@ function wear(): void {
     trend.join('，') + '。',
     '最长未提交画面的时间为 ' + Math.round(Math.max(...marks.map(m => m.stall))) + ' 毫秒（计入首尾等待）。',
     'Wasm 分配 ' + mb(marks[0]!.memory) + ' → ' + mb(marks.at(-1)!.memory) + ' MiB。',
+    '停留末帧的透镜副本最大为 ' + Math.max(...marks.map(m => m.lensBytes / 1048576)).toFixed(2) + ' MiB，只计纹理像素。',
     '内存预警 ' + marks.at(-1)!.warnings + ' 次。',
   ].join(' ')
 }
@@ -290,6 +294,10 @@ function report(): void {
   if (paces.size) l.push(`画面（${drawn}）：`, ...views.map((v, i) => `  ${v.name}：${TIERS.flatMap((n, k) => { const p = paces.get(`${i} ${k}`); return p ? [`${n} ${p.fps.toFixed(1)}`] : [] }).join(' / ')}`))
   for (const [i, v] of views.entries()) for (const [k, label] of TIERS.entries()) {
     const p = paces.get(`${i} ${k}`)
+    if (p?.lensBytes) {
+      const use = p.lensIdle ? '已闲置 ' + p.lensIdle + ' 帧' : '使用中'
+      l.push(v.name + ' · ' + label + ' · 末帧透镜副本 ' + copySize(p) + '（' + p.lensWidth + ' × ' + p.lensHeight + '），' + use + '。只计纹理像素。')
+    }
     if (p?.terrain) l.push(`${v.name} · ${label} · 末帧从 ${p.terrain} 块候选地形中提交 ${p.terrainDrawn} 块。`)
   }
   if (marks.length) l.push(`耐久 ${marks.at(-1)!.minute.toFixed(1)} 分钟：${$('wear').textContent}`)

@@ -39,8 +39,25 @@ class Target:
         return t
 
 
-def healthy(log, before, now):
-    if issue := ERROR.search(log):
+# Android's brief logcat stream includes other applications. Only a complete
+# adjacent pair of lines, including the matching tag PID twice and the
+# explicit process PID, can attribute a Java exception to a different app.
+JAVA_CRASH = re.compile(
+    r"^E/AndroidRuntime\( *(?P<pid>[1-9][0-9]*)\): FATAL EXCEPTION: [^\n]+\n"
+    r"E/AndroidRuntime\( *(?P=pid)\): Process: (?P<owner>[\w.]+(?::[\w.]+)?), PID: (?P=pid)$",
+    re.MULTILINE,
+)
+
+
+def healthy(log, before, now, *, android=False):
+    for issue in ERROR.finditer(log):
+        if android and issue[0] == "FATAL EXCEPTION":
+            start = log.rfind("\n", 0, issue.start()) + 1
+            pair = JAVA_CRASH.match(log, start)
+            if (pair and issue.start() == log.find("FATAL EXCEPTION", start)
+                    and pair["pid"] != before
+                    and not pair["owner"].startswith(ANDROID.removesuffix(".debug"))):
+                continue
         raise RuntimeError(f"Unhealthy process: {issue[0]}")
     if not re.fullmatch("[1-9][0-9]*", before) or now != before:
         raise RuntimeError(f"Window process changed: {before!r} to {now!r}")
@@ -75,11 +92,11 @@ def confirm(folder, android, *, api26=False):
     data = json.loads((folder / "window.json").read_text())
     steps = data["steps"]
     log = (folder / ("logcat.txt" if android else "log.txt")).read_text(errors="replace")
-    healthy(log, data["pid"], data["pid"])
+    healthy(log, data["pid"], data["pid"], android=android)
     for probe in data.get("probes", []):
         if probe["method"] not in ("ps", "pidof"):
             raise RuntimeError("Unknown process check")
-        healthy(log, data["pid"], probe["pid"])
+        healthy(log, data["pid"], probe["pid"], android=android)
     sequence = [("title", "home", "letter"), ("letter", "letter", "send-star"),
                 ("impact", "sandbox", "collect"), ("filters", "letter", "add-layer")]
     if android:
@@ -145,9 +162,14 @@ class Window:
     def shell(self, *args):
         return command(self.adb, "shell", *args)
 
-    def check(self):
+    def check(self, *, probe=True):
         s = self.log.read_text(errors="replace") if self.log.exists() else ""
-        healthy(s, self.pid, self.process())
+        # A live logger can be between the two writes. Never accept a
+        # truncated record, even when the game itself is still alive.
+        if self.adb and "FATAL EXCEPTION" in s.rstrip("\n").rsplit("\n", 1)[-1]:
+            time.sleep(0.15)
+            s = self.log.read_text(errors="replace")
+        healthy(s, self.pid, self.process() if probe else self.pid, android=bool(self.adb))
         return s
 
     def wait(self, what, match, limit=120):
@@ -162,8 +184,7 @@ class Window:
                 text = self.check()
                 probe = time.monotonic() + 5
             else:
-                text = self.log.read_text(errors="replace") if self.log.exists() else ""
-                healthy(text, self.pid, self.pid)
+                text = self.check(probe=False)
             lines = text.splitlines(keepends=True)
             while self.index < len(lines) and lines[self.index].endswith("\n"):
                 line = lines[self.index]
@@ -266,4 +287,7 @@ def main(platform, folder, executable):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:])
+    if sys.argv[1:2] == ["android-log"]:
+        confirm(Path(sys.argv[2]), True, api26=sys.argv[3] == "26")
+    else:
+        main(*sys.argv[1:])

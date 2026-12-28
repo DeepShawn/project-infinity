@@ -1,14 +1,16 @@
 /** Plays the real game inside a frame of the page and watches how fast its pictures come. */
 export type View = { name: string; screen: string; code: string; ready?: string | null }
 /** Successful presentation requests, with wall-clock gaps in milliseconds.
- * memory counts linear pages of the main and worker Wasm modules only. */
+ * memory counts linear pages of the main and worker Wasm modules only.
+ * lensBytes counts the unpadded pixel payload of one GPU image. */
 export type Pace = {
   fps: number; slow: number; median: number; max: number; memory: number
   lead: number; tail: number; stall: number
+  lensWidth: number; lensHeight: number; lensBytes: number; lensIdle: number
   frames: number; elapsed: number; tier: number; scale: number; width: number; height: number
   warnings: number; webs: number; galaxies: number; terrain: number; terrainDrawn: number; backend: string
 }
-type Stats = Pick<Pace, 'backend' | 'width' | 'height' | 'tier' | 'scale' | 'warnings' | 'webs' | 'galaxies' | 'terrain' | 'terrainDrawn'> & { gpu: string }
+type Stats = Pick<Pace, 'backend' | 'width' | 'height' | 'tier' | 'scale' | 'warnings' | 'webs' | 'galaxies' | 'terrain' | 'terrainDrawn' | 'lensWidth' | 'lensHeight' | 'lensBytes' | 'lensIdle'> & { gpu: string }
 type Inside = Window & { infinity?: { frames: number; memory(): number; onPicture?: () => void; game: { screen(): string; home(): void; open(c: string): boolean; stats(): string; spot(key: string): Float32Array | undefined; peek(): string } } }
 export class Stopped extends Error {}
 
@@ -45,7 +47,15 @@ export class Film {
   private async loaded(v: View): Promise<void> {
     if (!v.ready) return
     const g = this.inside.infinity!.game
-    await this.until(() => !!g.spot(v.ready!) && (JSON.parse(g.peek()) as { solid: boolean }).solid, 120_000)
+    await this.until(() => {
+      if (!g.spot(v.ready!)) return false
+      if (v.screen === 'explore') return (JSON.parse(g.peek()) as { solid: boolean }).solid
+      if (v.ready === 'photon-clock') {
+        const stats = this.stats()
+        return stats.lensBytes > 0 && stats.lensIdle === 0
+      }
+      return true
+    }, 120_000)
   }
   /** Goes to another view without starting anew. */
   async go(v: View): Promise<void> {
@@ -80,13 +90,13 @@ export class Film {
       if (hidden) throw new Error('页面已离开前台，请保持亮屏重测')
       if (this.inside.infinity !== current) throw new Error('测量期间引擎发生重载')
       const end = performance.now(), elapsed = end - from, tail = end - last, frames = current.frames - first
-      const { tier, scale, width, height, warnings, webs, galaxies, terrain, terrainDrawn, backend } = this.stats()
+      const { tier, scale, width, height, warnings, webs, galaxies, terrain, terrainDrawn, backend, lensWidth, lensHeight, lensBytes, lensIdle } = this.stats()
       gaps.sort((a, b) => a - b)
       return {
         lead, tail, stall: Math.max(lead, tail, gaps.at(-1)!),
         frames, elapsed, fps: frames * 1000 / elapsed, slow: gaps[Math.ceil(gaps.length * 0.95) - 1]!,
         median: gaps[Math.floor((gaps.length - 1) / 2)]!, max: gaps.at(-1)!, memory: current.memory(),
-        tier, scale, width, height, warnings, webs, galaxies, terrain, terrainDrawn, backend,
+        tier, scale, width, height, warnings, webs, galaxies, terrain, terrainDrawn, backend, lensWidth, lensHeight, lensBytes, lensIdle,
       }
     } finally {
       delete current.onPicture

@@ -86,9 +86,13 @@ jobs:
       - name: X11 黑洞之宴与指尖测光
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/ray_check.py target/release/infinity proof/ray
-      - if: always()
+      # Failed attempts keep their logs without competing with a later
+      # successful receipt under the same artifact name.
+      - uses: actions/upload-artifact@v4
+        with: { name: "proof-${{ matrix.pack }}", path: proof, if-no-files-found: error }
+      - if: failure() || cancelled()
         uses: actions/upload-artifact@v4
-        with: { name: "proof-${{ matrix.pack }}", path: proof, if-no-files-found: ignore }
+        with: { name: "diagnostics-${{ github.run_attempt }}-proof-${{ matrix.pack }}", path: proof, if-no-files-found: ignore }
       - uses: actions/upload-artifact@v4
         with: { name: "infinity-${{ matrix.pack }}", path: "target/release/${{ matrix.file }}", if-no-files-found: error }
       - if: runner.os == 'Windows'
@@ -160,9 +164,11 @@ jobs:
       - run: tools/test-android.sh "$(find apk -name '*x86_64-debug.apk')" proof
         env:
           API: ${{ matrix.api }}
-      - if: always()
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.artifact }}", path: proof, if-no-files-found: error }
+      - if: failure() || cancelled()
         uses: actions/upload-artifact@v4
-        with: { name: "${{ matrix.artifact }}", path: proof, if-no-files-found: ignore }
+        with: { name: "diagnostics-${{ github.run_attempt }}-${{ matrix.artifact }}", path: proof, if-no-files-found: ignore }
 
   ios:
     name: iOS 模拟器与归档
@@ -188,9 +194,11 @@ jobs:
           INFINITY_IOS_PASSWORD: "${{ github.event_name != 'pull_request' && (github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch' || github.ref_protected && startsWith(github.ref, 'refs/tags/v')) && secrets.INFINITY_IOS_PASSWORD || '' }}"
           INFINITY_IOS_PROFILE: "${{ github.event_name != 'pull_request' && (github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch' || github.ref_protected && startsWith(github.ref, 'refs/tags/v')) && secrets.INFINITY_IOS_PROFILE || '' }}"
         run: tools/archive-ios.sh
-      - if: always()
+      - uses: actions/upload-artifact@v4
+        with: { name: proof-ios, path: proof, if-no-files-found: error }
+      - if: failure() || cancelled()
         uses: actions/upload-artifact@v4
-        with: { name: proof-ios, path: proof, if-no-files-found: ignore }
+        with: { name: "diagnostics-${{ github.run_attempt }}-proof-ios", path: proof, if-no-files-found: ignore }
       - if: steps.archive.outputs.signed == 'false'
         uses: actions/upload-artifact@v4
         with: { name: infinity-ios-unsigned, path: "platforms/ios/build/delivery/*.zip", if-no-files-found: error }

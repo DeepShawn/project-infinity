@@ -53,7 +53,7 @@ pub struct Renderer {
     post: Post, ui_pass: ui::UiPass, chamber: chamber::Chamber,
     pub deep: deep::Deep, pub space: space::Space, pub land: land::Land, micro: micro::Micro,
     spectrum: spectrum::Spectrum,
-    targets: Targets, quality: Quality, epoch: u64,
+    targets: Targets, quality: Quality, epoch: u64, revision: u64, idle_lens: u8,
     /// Surface submissions only. Excludes readbacks and skipped updates.
     pub presented: u64,
     /// The part of the screen through which the world is seen: left, top, width and height, from 0 to 1.
@@ -65,16 +65,27 @@ impl Renderer {
         let shared = gpu::Shared::new(&gpu);
         let text = text::Text::new(&gpu, font)?;
         let targets = Self::targets(&gpu, &quality);
-        Ok(Renderer { spectrum: Default::default(), post: Post::new(&gpu), ui_pass: ui::UiPass::new(&gpu, &shared), chamber: chamber::Chamber::new(&gpu), deep: Default::default(), space: Default::default(), land: Default::default(), micro: Default::default(), text, ui: Ui::new(), targets, quality, epoch: 1, presented: 0, window: [0.0, 0.0, 1.0, 1.0], shared, gpu })
+        Ok(Renderer { spectrum: Default::default(), post: Post::new(&gpu), ui_pass: ui::UiPass::new(&gpu, &shared), chamber: chamber::Chamber::new(&gpu), deep: Default::default(), space: Default::default(), land: Default::default(), micro: Default::default(), text, ui: Ui::new(), targets, quality, epoch: 1, revision: 0, idle_lens: 0, presented: 0, window: [0.0, 0.0, 1.0, 1.0], shared, gpu })
     }
     fn targets(g: &Gpu, q: &Quality) -> Targets {
         let (w, h) = (g.config.width, g.config.height);
         let k = (q.pixels as f32 / w.max(h) as f32).min(1.0);
         Targets::new(g, ((w as f32 * k) as u32).max(8), ((h as f32 * k) as u32).max(8), if q.msaa && g.caps.msaa { 4 } else { 1 })
     }
+    // Bind groups retain views of previous textures, even when the next
+    // frame no longer needs that pass. Release them before allocating again.
+    fn release_views(&mut self) {
+        self.post.forget_targets();
+        self.ui_pass.forget_targets();
+        self.space.forget_screen();
+        self.targets.back = None;
+        self.idle_lens = 0;
+        self.epoch += 1;
+    }
     /// Only drop reproducible resources between frames. Keep the live
     /// terrain and the skeletons of animals in the current world.
     pub fn trim(&mut self) {
+        self.release_views();
         self.deep.clear();
         self.spectrum.clear();
         self.land.trim(0);
@@ -89,13 +100,26 @@ impl Renderer {
     pub fn set_quality(&mut self, q: Quality) {
         let same = (q.pixels, q.msaa) == (self.quality.pixels, self.quality.msaa);
         self.quality = q;
-        if !same { self.targets = Self::targets(&self.gpu, &q); self.epoch += 1 }
+        if !same { self.release_views(); self.targets = Self::targets(&self.gpu, &q); }
     }
     pub fn resize(&mut self, w: u32, h: u32) {
         if (w, h) == (self.gpu.config.width, self.gpu.config.height) || w == 0 || h == 0 { return }
+        self.release_views();
         self.gpu.resize(w, h);
         self.targets = Self::targets(&self.gpu, &self.quality);
-        self.epoch += 1;
+    }
+    /// Byte payload of the live single-sample scene copy and consecutive
+    /// submitted frames without a lens. Excludes driver allocation overhead.
+    pub fn lens_copy(&self) -> (u64, u8) {
+        let t = &self.targets;
+        let Some(view) = &t.back else { return (0, 0) };
+        let image = view.texture();
+        let bytes = u64::from(image.format().block_copy_size(None).expect("colour attachment"));
+        (u64::from(image.width()) * u64::from(image.height()) * bytes, self.idle_lens)
+    }
+    /// Allocated extent, including the filtering border and spare tiles.
+    pub fn lens_size(&self) -> (u32, u32) {
+        self.targets.back.as_ref().map_or((0, 0), |v| (v.texture().width(), v.texture().height()))
     }
     /// Pixels of the scene that will be drawn.
     pub fn scene_size(&self) -> (u32, u32) { let k = self.quality.scale.clamp(0.3, 1.0); let [_, _, w, h] = self.window; (((self.targets.w as f32 * k * w) as u32).max(8), ((self.targets.h as f32 * k * h) as u32).max(8)) }
@@ -118,14 +142,19 @@ impl Renderer {
         true
     }
     pub fn render_to(&mut self, f: &Frame, out: &TextureView) {
-        self.land.submitted = (0, 0);
         let used = self.scene_size();
+        let extent = copy_extent((self.targets.w, self.targets.h), used, self.lens_size());
+        self.render_sized(f, out, used, extent)
+    }
+    fn render_sized(&mut self, f: &Frame, out: &TextureView, used: (u32, u32), extent: (u32, u32)) {
+        self.land.submitted = (0, 0);
+        let replace_copy = self.lens_size() != extent;
         let q = self.quality;
         let g = &self.gpu;
         let s = &mut self.shared;
         let samples = self.targets.samples;
         let steps = Steps { bloom: q.bloom && f.look.bloom > 0.0, ao: q.ao && f.look.ao > 0.0 && g.caps.hdr == TextureFormat::Rgba16Float, smooth: q.smooth && samples == 1, shot: f.mirror };
-        let part = [used.0 as f32 / self.targets.w as f32, used.1 as f32 / self.targets.h as f32];
+        let part = [used.0 as f32 / extent.0 as f32, used.1 as f32 / extent.1 as f32];
         let bend = (150.0 * q.detail).clamp(56.0, 220.0) as u32;
         let air = (18.0 * q.detail).clamp(8.0, 24.0) as u32;
         let mut ready = vec![];
@@ -144,8 +173,21 @@ impl Renderer {
         }
         let off = self.post.prepare(s, &self.targets, used, &f.look, steps);
         self.ui_pass.prepare(s, &self.ui, (g.config.width, g.config.height));
-        if s.uni.cpu.len() + 1024 > s.uni.capacity() { self.epoch += 1 }
         s.flush(g);
+        // A different pass can swap a buffer or sky before this one starts.
+        // React to the actual change, not the estimated size of this upload.
+        if self.revision != s.revision {
+            self.epoch += 1;
+            self.revision = s.revision;
+            self.space.forget_screen();
+        }
+        if self.targets.back.is_some() {
+            let lens = ready.iter().any(|r| matches!(r, Ready::Space(q, _) if space::Space::needs_copy(q)));
+            if retire_copy(&mut self.idle_lens, lens) || (lens && replace_copy) {
+                self.space.forget_screen();
+                self.targets.back = None;
+            }
+        }
         let mut e = g.device.create_command_encoder(&Default::default());
         self.spectrum.encode(g, &mut e);
         if ready.iter().any(|r| matches!(r, Ready::Room)) { self.chamber.shadows(s, &mut e) }
@@ -174,7 +216,7 @@ impl Renderer {
             }
             if let Some(r) = lens {
                 let fresh = self.targets.back.is_none();
-                self.space.copy(&self.post, g, s, &mut self.targets, &mut e, r);
+                self.space.copy(&self.post, g, s, &mut self.targets, &mut e, r, extent);
                 if fresh { self.epoch += 1 }
                 if i >= ready.len() {
                     let mut p = self.targets.scene(&mut e, false);
@@ -192,4 +234,58 @@ impl Renderer {
         }
         g.hand_over(e.finish());
     }
+}
+
+/// Keep the first unused texel for bilinear filtering at the far edge.
+/// Round up in tiles and avoid reallocating on a small dip in quality.
+/// All dimensions are bounded by the device's 2D texture limit.
+fn copy_extent(full: (u32, u32), used: (u32, u32), old: (u32, u32)) -> (u32, u32) {
+    let axis = |n: u32, limit| (n + 1).next_multiple_of(16).min(limit);
+    let want = (axis(used.0, full.0), axis(used.1, full.1));
+    if old.0 >= want.0 && old.1 >= want.1 && old.0 <= full.0 && old.1 <= full.1
+        && u64::from(want.0) * u64::from(want.1) * 4 > u64::from(old.0) * u64::from(old.1) * 3 {
+        old
+    } else {
+        want
+    }
+}
+
+#[test]
+fn a_cropped_lens_retains_a_filter_border_without_thrashing() {
+    let full = (360, 720);
+    let crop = copy_extent(full, (180, 360), full);
+    assert_eq!(crop, (192, 368));
+    assert_eq!(copy_extent(full, (178, 350), crop), crop);
+    assert_eq!(copy_extent(full, (192, 352), crop), (208, 368));
+    assert_eq!(copy_extent(full, (252, 720), crop), (256, 720));
+    assert_eq!(copy_extent(full, full, crop), full);
+    assert_eq!(copy_extent((8, 10), (8, 8), (0, 0)), (8, 10));
+    for w in 8..=360 {
+        let used = (w, 2 * w);
+        let (a, b) = copy_extent(full, used, crop);
+        assert!((used.0 + 1).min(full.0) <= a && a <= full.0);
+        assert!((used.1 + 1).min(full.1) <= b && b <= full.1);
+    }
+}
+
+/// Keep the copy through short occlusions. Count submitted frames only.
+fn retire_copy(idle: &mut u8, visible: bool) -> bool {
+    if visible { *idle = 0; return false }
+    *idle += 1;
+    if *idle < 120 { return false }
+    *idle = 0;
+    true
+}
+
+#[test]
+fn an_occluded_lens_reuses_its_copy_until_the_idle_deadline() {
+    let mut n = 0;
+    for _ in 0..3 {
+        for _ in 0..119 { assert!(!retire_copy(&mut n, false)) }
+        assert!(!retire_copy(&mut n, true));
+        assert_eq!(n, 0);
+    }
+    for _ in 0..119 { assert!(!retire_copy(&mut n, false)) }
+    assert!(retire_copy(&mut n, false));
+    assert_eq!(n, 0);
 }

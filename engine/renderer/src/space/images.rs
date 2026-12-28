@@ -1,5 +1,7 @@
 //! GPU comparison with the old painter's loop on the same device. The
 //! two planet groups either side of the copy are deliberately compatible.
+mod cache;
+
 use super::*;
 use crate::{Frame, Layer, Look, Renderer};
 use inf_core::v3;
@@ -125,6 +127,9 @@ pub(crate) fn compare_batches(r: &mut Renderer) {
         );
         assert!(colors > 80);
         assert_eq!(mismatches, 0);
+        if case == "lens" {
+            cache::compare(r, &frame, &canvas, &out, &actual);
+        }
         match case {
             "rings" => plain = Some(reference),
             "lens" => assert!(

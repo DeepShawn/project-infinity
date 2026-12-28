@@ -49,10 +49,14 @@ collect() {
         timeout 15 "$adb" exec-out run-as "$app" tar c -C files selftest >"$out/selftest.tar" &&
             tar xf "$out/selftest.tar" -C "$out" && rm "$out/selftest.tar" || status=1
     fi
-    kill "$logger" 2>/dev/null || true
+    kill "$logger" 2>/dev/null || status=1
+    wait "$logger" 2>/dev/null || true
     cut -c1-260 "$out/logcat.txt" | tail -60
     timeout 10 "$adb" emu kill >/dev/null 2>&1 || true
-    if grep -Eq "ANR in $app|FATAL EXCEPTION|Fatal signal|程序中断|图形错误" "$out/logcat.txt"; then status=1; fi
+    # Recheck the complete window record, including late logcat events.
+    if ((status == 0)); then
+        python3 tools/window_check.py android-log "$out" "$api" || status=1
+    fi
     exit "$status"
 }
 trap collect EXIT

@@ -86,7 +86,16 @@ test('测速与放映：真正的游戏在实验室里运行', async ({ page }) 
   expect(paces['1 0']!.terrain).toBe(0)
   await expect(page.locator('#pace')).toContainText(`地块 ${street.terrainDrawn}/${street.terrain}`)
   await expect(page.locator('#words')).toContainText(`从 ${street.terrain} 块候选地形中提交 ${street.terrainDrawn} 块`)
-  expect(Object.keys(paces)).toEqual(['0 0', '1 0', '2 0', '3 0', '4 0'])
+  expect(Object.keys(paces)).toEqual(['0 0', '1 0', '2 0', '3 0', '4 0', '5 0'])
+  const hole = paces['5 0']!
+  expect(hole.lensWidth).toBeGreaterThanOrEqual(hole.width)
+  expect(hole.lensHeight).toBeGreaterThanOrEqual(hole.height)
+  expect([4, 8]).toContain(hole.lensBytes / (hole.lensWidth * hole.lensHeight))
+  expect(hole.lensIdle).toBe(0)
+  expect(street).toMatchObject({lensWidth:0,lensHeight:0,lensBytes:0,lensIdle:0})
+  const footprint = (hole.lensBytes / 1048576).toFixed(2) + ' MiB'
+  await expect(page.locator('#pace')).toContainText('透镜 ' + footprint)
+  await expect(page.locator('#words')).toContainText('末帧透镜副本 ' + footprint + '（' + hole.lensWidth + ' × ' + hole.lensHeight + '），使用中')
   for (const p of Object.values(paces)) {
     expect(p.frames).toBeGreaterThanOrEqual(2)
     expect(p.fps).toBeCloseTo(1000 * p.frames / p.elapsed, 6)

@@ -58,7 +58,7 @@ jobs:
           sudo apt-get install -y -qq mesa-vulkan-drivers libgl1-mesa-dri libegl1 libgles2 xvfb xauth
           xvfb-run -a cargo run --locked --quiet -p inf-game --example spectrum | tee spectrum.log
           grep -q '^spectrum compared 813138 real launches$' spectrum.log
-      - name: 同一镜头下逐像素核验地形裁剪
+      - name: 逐像素核验地形、透镜副本回收与重建
         if: matrix.terrain
         run: |
           set -eo pipefail
@@ -73,7 +73,12 @@ jobs:
             test "$(grep -c '0 mismatches outside the round-off band$' "terrain-$api.log")" = 4
             test "$(grep -c 'changed pixels 0$' "terrain-$api.log")" = 3
             test "$(grep -c '^space .* mismatches 0$' "terrain-$api.log")" = 3
-            grep -q '^wave surface .* wrong signs 0$' "terrain-$api.log"
+            grep -q '^lens cache, auxiliary flush changed 0, payload .* -> 0, lens binding false,' "terrain-$api.log"
+            test "$(grep -c '^lens crop .* maximum [01]$' "terrain-$api.log")" = 10
+            grep -q '^lens idle frames 119, reset, 120,' "terrain-$api.log"
+            test "$(grep -c '^lens rotation .* -> 0, driver' "terrain-$api.log")" = 4
+            grep -q '^lens reentry after trim and after idle, byte differences 0$' "terrain-$api.log"
+            test "$(grep -c '^wave surface .* wrong signs 0$' "terrain-$api.log")" = 4
             if [ "$api" = vulkan ]; then
               grep -q '^spectrum 13122 probes,' "terrain-$api.log"
               grep -q '^spectrum UI pixels changed ' "terrain-$api.log"
@@ -81,9 +86,14 @@ jobs:
               grep -q '^spectrum: GL retains' "terrain-$api.log"
             fi
           done
-      - if: matrix.terrain && always()
+      # Failed attempts keep their logs without competing with a later
+      # successful receipt under the same artifact name.
+      - if: matrix.terrain
         uses: actions/upload-artifact@v4
-        with: { name: terrain-readback, path: "terrain-*.log", if-no-files-found: warn }
+        with: { name: terrain-readback, path: "terrain-*.log", if-no-files-found: error }
+      - if: matrix.terrain && (failure() || cancelled())
+        uses: actions/upload-artifact@v4
+        with: { name: "diagnostics-${{ github.run_attempt }}-terrain-readback", path: "terrain-*.log", if-no-files-found: ignore }
 
   lint:
     name: 静态检查
@@ -185,8 +195,10 @@ jobs:
           PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/report.json
           PLAYWRIGHT_JUNIT_OUTPUT_FILE: test-results/report.xml
       - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: "browser-${{ matrix.browser }}-${{ strategy.job-index }}", path: platforms/web/test-results, if-no-files-found: ignore }
+        with: { name: "browser-${{ matrix.browser }}-${{ strategy.job-index }}", path: platforms/web/test-results, if-no-files-found: error }
+      - if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with: { name: "diagnostics-${{ github.run_attempt }}-browser-${{ matrix.browser }}-${{ strategy.job-index }}", path: platforms/web/test-results, if-no-files-found: ignore }
 
   endurance:
     name: 前台观测两分钟
@@ -209,9 +221,11 @@ jobs:
           trap 'kill "$pid" || true' EXIT
           node endurance.mjs http://localhost:4176/project-infinity/ 2 test-results/endurance
           cat test-results/endurance/summary.md >> "$GITHUB_STEP_SUMMARY"
-      - if: always()
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with: { name: web-endurance, path: platforms/web/test-results/endurance, if-no-files-found: error }
+      - if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with: { name: "diagnostics-${{ github.run_attempt }}-web-endurance", path: platforms/web/test-results/endurance, if-no-files-found: ignore }
 
   travel:
     name: 网页与原生双向迁移
@@ -238,9 +252,11 @@ jobs:
           INFINITY_DESKTOP: ${{ github.workspace }}/target/debug/infinity
         working-directory: platforms/web
         run: npx playwright test --project=phone-webgl --workers=1 --retries=0 --grep @travel tests/journey.spec.ts tests/relay.spec.ts tests/ferry-trip.spec.ts tests/loom-trip.spec.ts tests/imprint.spec.ts tests/reef.spec.ts
-      - if: always()
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with: { name: web-travel, path: platforms/web/test-results, if-no-files-found: error }
+      - if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with: { name: "diagnostics-${{ github.run_attempt }}-web-travel", path: platforms/web/test-results, if-no-files-found: ignore }
 
   evidence:
     name: Web 发行记录与校验值
@@ -334,6 +350,8 @@ jobs:
       - run: node platforms/web/live.mjs "$SITE" "$GITHUB_SHA" live
         env: { SITE: "${{ needs.pages.outputs.address }}" }
       - run: python3 tools/trials.py live/live.json "$GITHUB_SHA"
-      - if: always()
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with: { name: live-evidence, path: live, if-no-files-found: error }
+      - if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with: { name: "diagnostics-${{ github.run_attempt }}-live-evidence", path: live, if-no-files-found: ignore }

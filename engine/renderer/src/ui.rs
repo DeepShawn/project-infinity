@@ -144,6 +144,7 @@ static ATTR: [VertexAttribute; 8] = vertex_attr_array![0 => Float32x2, 1 => Floa
 struct U { size: [f32; 2], pad: [f32; 2] }
 pub struct UiPass { pipe: RenderPipeline, bind: Option<BindGroup>, key: (u32, u64), range: (u32, u32, u32) }
 impl UiPass {
+    pub(crate) fn forget_targets(&mut self) { self.bind = None }
     pub fn new(g: &Gpu, s: &Shared) -> UiPass {
         let m = g.module("ui", include_str!("../../../shaders/ui.wgsl"));
         let b = [vertex(&ATTR, size_of::<Quad>(), true)];

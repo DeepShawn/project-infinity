@@ -114,3 +114,94 @@ test('光子环 · 指尖测光穿过临界角，松手不写入历史 @gpu @lay
   }
   g.clean()
 })
+
+test('光子环 · 舷窗低内存时立即释放透镜，下一帧重建 @gpu', async ({page}, info) => {
+  test.slow()
+  const g = await new Game(page, info).open()
+  await g.tap('table')
+  await g.reaches('sandbox')
+  await g.tap('scene:4')
+  await expect.poll(async () => (await g.peek()).scene).toBe('feast')
+  await expect.poll(async () => Number((await g.peek()).tick)).toBeGreaterThan(10)
+  await g.tap('lever')
+  await expect.poll(async () => (await g.peek()).lever).toBe(0)
+  const saved = await g.peek()
+  await g.tap('photon-clock')
+  await g.reaches('bezel')
+  await g.tap('echo-eye')
+  await g.spot('echo-tilt')
+  type Meter = {lensWidth:number; lensHeight:number; lensBytes:number; lensIdle:number; warnings:number; submitted:number}
+  type Device = {game:{peek():string;stats():string;memory_warning():void}}
+  const read = () => page.evaluate(() => JSON.parse(
+    (window as Window & {infinity?:Device}).infinity!.game.stats()
+  ) as Meter)
+  for (const [width,height] of [[360,720],[720,360],[320,568]] as const) {
+    await page.setViewportSize({width,height})
+    await g.fits(['echo-tilt','echo-close'])
+    await expect.poll(async () => (await read()).lensBytes).toBeGreaterThan(0)
+    // Sample both sides in one turn before requestAnimationFrame can
+    // rebuild anything, then wait for an actual presentation.
+    const {before,after,previous,current} = await page.evaluate(() => {
+      const game = (window as Window & {infinity?:Device}).infinity!.game
+      const previous = game.peek()
+      const before = JSON.parse(game.stats()) as Meter
+      game.memory_warning()
+      return {before,after:JSON.parse(game.stats()) as Meter,previous,current:game.peek()}
+    })
+    expect(previous).toBe(current)
+    expect(before.lensBytes).toBeGreaterThan(0)
+    expect(before.lensIdle).toBe(0)
+    expect(after).toMatchObject({lensWidth:0,lensHeight:0,lensBytes:0,lensIdle:0,submitted:before.submitted,warnings:before.warnings+1})
+    await expect.poll(async () => (await read()).submitted).toBeGreaterThan(before.submitted)
+    const next = await read()
+    expect(next.lensIdle).toBe(0)
+    expect([4,8]).toContain(next.lensBytes / (next.lensWidth * next.lensHeight))
+    expect((await g.peek()).cabin).toBe(true)
+  }
+  await g.capture('lens-after-pressure')
+  await g.tap('echo-close')
+  await g.tap('echo-back')
+  await g.reaches('sandbox')
+  expect(await g.peek()).toMatchObject({scene:'feast',lever:0,tick:saved.tick,hash:saved.hash,lines:saved.lines})
+  g.clean()
+})
+
+test('光子环 · 舷窗中回收图形设备，重载时保留黑洞所在的时刻',async({page,browserName},info)=>{
+  test.skip(browserName!=='chromium','Chromium WebGL 2 设备回收实验')
+  test.slow()
+  const g=await new Game(page,info).open()
+  await g.tap('table')
+  await g.reaches('sandbox')
+  await g.tap('scene:4')
+  await expect.poll(async()=>(await g.peek()).scene).toBe('feast')
+  await expect.poll(async()=>Number((await g.peek()).tick)).toBeGreaterThan(30)
+  await g.tap('lever')
+  await expect.poll(async()=>(await g.peek()).lever).toBe(0)
+  const {tick,hash,bodies,lines,active}=await g.peek()
+  await g.tap('photon-clock')
+  await g.reaches('bezel')
+  await g.tap('echo-eye')
+  await g.spot('echo-tilt')
+  await page.setViewportSize({width:568,height:320})
+  await g.fits(['echo-tilt','echo-close'])
+  await g.capture('lens-before-loss')
+  const reload=page.waitForEvent('load')
+  await page.evaluate(()=>{
+    const ext=document.querySelector<HTMLCanvasElement>('#view')!.getContext('webgl2')?.getExtension('WEBGL_lose_context')
+    if(!ext) throw new Error('缺少 WEBGL_lose_context')
+    ext.loseContext()
+  })
+  await reload
+  await page.waitForFunction(()=>((window as unknown as {infinity?:{frames:number}}).infinity?.frames??0)>2)
+  await g.reaches('sandbox')
+  expect(await g.peek()).toMatchObject({scene:'feast',lever:0,tick,hash,bodies,lines,active})
+  expect(await page.evaluate(()=>sessionStorage.getItem('losses'))).toBe('1')
+  await page.setViewportSize({width:320,height:568})
+  await g.fits(['photon-clock','menu','lever'])
+  await g.tap('photon-clock')
+  await g.reaches('bezel')
+  await g.tap('echo-eye')
+  await g.spot('echo-tilt')
+  await g.capture('lens-recovered')
+  g.clean()
+})

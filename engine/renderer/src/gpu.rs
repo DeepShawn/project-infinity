@@ -214,6 +214,8 @@ impl Stream {
 pub struct Shared {
     /// Two triangles for each sprite of [`Gpu::sprites`], and for how many there are.
     quads: Option<(Buffer, u32)>,
+    /// Also changes on offscreen passes that run before Renderer::render_to.
+    pub(crate) revision: u64,
     pub layout: BindGroupLayout, pub pipes: PipelineLayout,
     pub uni: Stream, pub stream: Stream,
     pub main: BindGroup, /** The same without textures that are being drawn into. */ pub plain: BindGroup,
@@ -261,7 +263,7 @@ impl Shared {
         let stream = Stream::new(g, "stream", BufferUsages::VERTEX, 1 << 19, 16, 0);
         let bind = |v: &Views| Self::bind(g, &layout, uni.buf(), v, &linear, &clamp, &compare);
         let (main, plain) = (bind(&views), bind(&views));
-        Shared { quads: None, main, plain, blank: views.clone(), views, caster: 0, layout, pipes, uni, stream, linear, clamp, compare }
+        Shared { quads: None, revision: 0, main, plain, blank: views.clone(), views, caster: 0, layout, pipes, uni, stream, linear, clamp, compare }
     }
     fn bind(g: &Gpu, l: &BindGroupLayout, u: &Buffer, v: &Views, a: &Sampler, b: &Sampler, c: &Sampler) -> BindGroup {
         let t = |b, v| BindGroupEntry { binding: b, resource: BindingResource::TextureView(v) };
@@ -275,6 +277,7 @@ impl Shared {
     pub fn set_bones(&mut self, g: &Gpu, v: &TextureView) { self.views.bones = v.clone(); self.blank.bones = v.clone(); self.rebind(g) }
     /// Call after changing `views` or when the uniform buffer was replaced.
     pub fn rebind(&mut self, g: &Gpu) {
+        self.revision = self.revision.wrapping_add(1);
         self.main = Self::bind(g, &self.layout, self.uni.buf(), &self.views, &self.linear, &self.clamp, &self.compare);
         self.plain = Self::bind(g, &self.layout, self.uni.buf(), &self.blank, &self.linear, &self.clamp, &self.compare);
     }
@@ -292,6 +295,13 @@ impl Shared {
     pub(crate) fn trim(&mut self, g: &Gpu) {
         // Index buffers are rebuilt in prepare_* before their next draw.
         self.quads = None;
+        // This stream may also have grown on a sky pass. Reduce both CPU
+        // and device capacity only once everything has been submitted.
+        if self.uni.cpu.is_empty() && self.uni.cap > 1 << 16 {
+            let u = &self.uni;
+            self.uni = Stream::new(g, u.name, u.usage, 1 << 16, u.align, u.tail);
+            self.rebind(g);
+        }
         if self.stream.cpu.is_empty() && self.stream.cap > 1024 * 1024 {
             let s = &self.stream;
             self.stream = Stream::new(g, s.name, s.usage, 1024 * 1024, s.align, s.tail);
@@ -350,11 +360,18 @@ impl<'a> Pipe<'a> {
             Blend::Add => { let k = c(BlendFactor::One, BlendFactor::One); Some(BlendState { color: k, alpha: alpha(k) }) }
             Blend::Multiply => { let k = c(BlendFactor::Zero, BlendFactor::Src); Some(BlendState { color: k, alpha: alpha(k) }) }
         };
+        // wgpu borrows the descriptor only during pipeline creation. An
+        // optional slot provides a slice of length zero or one on the stack.
+        let targets = self.format.map(|format| Some(ColorTargetState {
+            format, blend, write_mask: if self.blend == Blend::Hidden { ColorWrites::empty() } else { ColorWrites::ALL },
+        }));
         g.device.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some(self.name), layout: Some(&s.pipes),
             vertex: VertexState { module: self.module, entry_point: Some(self.vs), compilation_options: Default::default(), buffers: self.buffers },
             // Without colours a fragment shader is only needed to cut holes.
-            fragment: if self.format.is_none() && !self.fs.is_empty() { Some(FragmentState { module: self.module, entry_point: Some(self.fs), compilation_options: Default::default(), targets: &[] }) } else { self.format.map(|format| FragmentState { module: self.module, entry_point: Some(self.fs), compilation_options: Default::default(), targets: Box::leak(Box::new([Some(ColorTargetState { format, blend, write_mask: if self.blend == Blend::Hidden { ColorWrites::empty() } else { ColorWrites::ALL } })])) }) },
+            fragment: (targets.is_some() || !self.fs.is_empty()).then_some(FragmentState {
+                module: self.module, entry_point: Some(self.fs), compilation_options: Default::default(), targets: targets.as_slice(),
+            }),
             primitive: PrimitiveState { topology: if self.strip { PrimitiveTopology::TriangleStrip } else { PrimitiveTopology::TriangleList }, cull_mode: self.cull.map(|c| c.0), front_face: self.cull.map_or(FrontFace::Ccw, |c| c.1), ..Default::default() },
             depth_stencil: self.depth.map(|(write, cmp)| if self.format.is_none() {
                 DepthStencilState { format: TextureFormat::Depth32Float, depth_write_enabled: Some(write), depth_compare: Some(cmp), stencil: Default::default(), bias: DepthBiasState { constant: 2, slope_scale: 2.5, clamp: 0.0 } }

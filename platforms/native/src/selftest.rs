@@ -42,7 +42,7 @@ fn pictures(gpu: Gpu, tag: &str, dir: &Path, note: &mut String) -> Result<bool, 
         for _ in 0..150 { app.live(1.0 / 30.0) }
         if let Some(control) = lab::ready(name) {
             for _ in 0..240 { if app.spot(control).is_some() { break } app.live(1.0 / 30.0) }
-            if app.spot(control).is_none() { return Err(format!("{name} 没有加载到街道")) }
+            if app.spot(control).is_none() { return Err(format!("{name} 没有等到 {control}")) }
         }
         for _ in 0..4 { app.frame(1.0 / 60.0) }
         let wait = |a: &App| a.r.gpu.device.poll(PollType::wait_indefinitely()).map_err(|e| e.to_string());
@@ -52,6 +52,12 @@ fn pictures(gpu: Gpu, tag: &str, dir: &Path, note: &mut String) -> Result<bool, 
         let ms = from.elapsed().as_secs_f64() * 1000.0 / n as f64;
         let px = app.r.gpu.read(&canvas);
         let (spread, colours) = alive(&px);
+        let (lens_bytes, lens_idle) = app.r.lens_copy();
+        let (lens_w, lens_h) = app.r.lens_size();
+        if lab::ready(name) == Some("photon-clock") {
+            if lens_bytes == 0 || lens_idle != 0 { return Err(format!("{name} 没有活跃的透镜副本")) }
+            log::info!("{name} 持有透镜副本 {lens_bytes} 字节");
+        }
         let ok = app.screen() == screen && spread > 5.0 && colours > 60;
         all &= ok;
         let file = format!("{tag}-{i}.png");
@@ -59,6 +65,29 @@ fn pictures(gpu: Gpu, tag: &str, dir: &Path, note: &mut String) -> Result<bool, 
         let mark = if ok { "✓" } else { "✗" };
         log::info!("{mark} {name}：每帧 {ms:.1} 毫秒，{colours} 种颜色");
         let _ = writeln!(note, "| {mark} | {name} | {ms:.1} | {:.0} | {colours} | `{file}` |", 1000.0 / ms);
+        // Submit a native pressure signal between presentations. Only
+        // compare simulation state before the next advancing frame.
+        if lab::ready(name) == Some("photon-clock") {
+            let state = app.peek();
+            app.memory_warning();
+            if app.peek() != state || app.r.lens_copy() != (0, 0) {
+                return Err(format!("{name} 回收后透镜仍然存活或世界发生改变"));
+            }
+            app.frame(1.0 / 60.0);
+            wait(&app)?;
+            let (again, idle) = app.r.lens_copy();
+            let (w, h) = app.r.lens_size();
+            let (scene_w, scene_h) = app.r.scene_size();
+            let shot = app.r.gpu.read(&canvas);
+            let (variation, tones) = alive(&shot);
+            if again == 0 || again > lens_bytes || w < scene_w || h < scene_h || idle != 0 || variation <= 5. || tones <= 60 {
+                return Err(format!("{name} 内存预警后没有重建透镜画面"));
+            }
+            let recovered = format!("{tag}-lens.png");
+            let path = dir.join(&recovered);
+            std::fs::write(path, png(W,H,&shot).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+            let _ = writeln!(note, "\n✓ 透镜副本 {lens_bytes} → 0 → {again} 字节（{lens_w}×{lens_h} → {w}×{h}），世界保持原状，重建后读回 {tones} 种颜色，`{recovered}`。");
+        }
         app.home();
         for _ in 0..60 { app.live(1.0 / 30.0); if app.screen() == "home" { break } }
     }

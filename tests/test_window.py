@@ -16,6 +16,31 @@ class VerificationTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "different process"):
                 healthy(hit + "\nI/RustStdoutStderr(9908): INFO  " + event, "3202", "3202")
 
+    def test_logcat_attributes_only_an_unambiguous_foreign_exception(self):
+        # Observed before opening the Android 8 window, game PID 3084.
+        fatal = "E/AndroidRuntime( 3323): FATAL EXCEPTION: AsyncTask #1\n"
+        owner = "E/AndroidRuntime( 3323): Process: com.google.android.apps.messaging:rcs, PID: 3323\n"
+        game = "I/RustStdoutStderr( 3084): INFO PROBE shown\n"
+        foreign = fatal + owner
+        healthy(game + foreign * 2, "3084", "3084", android=True)
+        with self.assertRaisesRegex(RuntimeError, "FATAL EXCEPTION"):
+            healthy(foreign, "3084", "3084")  # No Android exemption on desktop.
+        for broken in (
+            fatal, fatal + owner[:-3], fatal + owner.replace("PID: 3323", "PID: 3084"),
+            fatal + owner.replace("( 3323)", "( 3322)"), fatal + fatal + owner,
+            fatal + "unrelated output\n" + owner, "FATAL EXCEPTION\n" + owner,
+            foreign.replace("3323", "3084"), foreign.replace("3323", "03084"),
+            *(fatal + owner.replace("com.google.android.apps.messaging:rcs", package)
+              for package in (ANDROID, ANDROID + ":service", "io.github.deepshawn.infinity")),
+            "Fatal signal 11", "ANR in " + ANDROID, "程序中断", "图形错误",
+        ):
+            with self.subTest(broken=broken), self.assertRaisesRegex(RuntimeError, "Unhealthy"):
+                healthy(game + foreign + broken, "3084", "3084", android=True)
+        with self.assertRaisesRegex(RuntimeError, "changed"):
+            healthy(game + foreign, "3084", "3210", android=True)
+        with self.assertRaisesRegex(RuntimeError, "different process"):
+            healthy(foreign + game.replace("3084", "3323"), "3084", "3084", android=True)
+
     def test_pidof_255_requires_an_independent_exact_pid(self):
         failure = CalledProcessError(255, ["pidof"])
         listing = f"PID ARGS\n38 {ANDROID}:service\n3202 {ANDROID}\n"

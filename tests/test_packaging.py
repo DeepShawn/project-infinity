@@ -8,7 +8,7 @@ import unittest
 from zipfile import ZipFile
 
 from tools.apple_profile import BUNDLE, options
-from tools.evidence import android_packages, check_web_engine, endurance, ferry_trip, hashes, relay_trip, round_trip, version, web
+from tools.evidence import android_packages, lens_proof, check_web_engine, endurance, ferry_trip, hashes, relay_trip, round_trip, version, web
 
 
 class TravelReportTests(unittest.TestCase):
@@ -285,6 +285,46 @@ class EvidenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 hashes(p)
 
+    def test_lens_recovery_is_bound_to_each_actual_adapter(self):
+        import struct
+        import zlib
+
+        def chunk(name, data):
+            return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+
+        # Inert container fixture. The live native readback and colour
+        # threshold are exercised by pictures() in the native self-test.
+        data = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 960, 540, 8, 0, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(bytes(961 * 540), 0)) + chunk(b"IEND", b""))
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            report = root / "report.md"
+            record = ("| ✓ | 黑洞之宴 | 10.0 | 100 | 768 | `gl-0-5.png` |\n"
+                      "✓ 透镜副本 4147200 → 0 → 2449408 字节（960×540 → 736×416），世界保持原状，重建后读回 815 种颜色，`gl-0-lens.png`。\n")
+            report.write_text(record)
+            (root / "gl-0-5.png").write_bytes(data)
+            restored = root / "gl-0-lens.png"
+            for corrupt in (None, data[:-1], data + b"x"):
+                if corrupt is not None:
+                    restored.write_bytes(corrupt)
+                with self.assertRaises(ValueError):
+                    lens_proof(report)
+            restored.write_bytes(data)
+            self.assertEqual(lens_proof(report), 1)
+            for bad in (record * 2, record.replace("→ 0", "→ 1"), record.replace("815", "0"),
+                        record.replace("4147200", "373"), record.replace("736×416", "736×400"), record.replace("gl-0-5", "gl-2-5"),
+                        record.replace("gl-0-lens", "../gl-0-lens")):
+                report.write_text(bad)
+                with self.assertRaises(ValueError):
+                    lens_proof(report)
+            report.write_text(record)
+            (root / "metal-0-5.png").write_bytes(data)
+            with self.assertRaises(ValueError):
+                lens_proof(report)
+            (root / "metal-0-lens.png").write_bytes(data)
+            report.write_text(record + record.replace("gl-0", "metal-0").replace("4147200", "2073600").replace("2449408", "1224704"))
+            self.assertEqual(lens_proof(report), 2)
+
     def test_endurance_rejects_shortened_interrupted_or_stale_runs(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -292,7 +332,9 @@ class EvidenceTests(unittest.TestCase):
             src.mkdir()
             (src / "summary.md").write_text("fixture")
             run = {"state": "complete", "elapsed": 127000}
-            sample = {"minute": 2.05, "frames": 144, "elapsed": 12000, "fps": 12}
+            sample = {"minute": 2.05, "frames": 144, "elapsed": 12000, "fps": 12,
+                      "view": "黑洞之宴", "width": 192, "height": 256, "lensWidth": 192, "lensHeight": 256,
+                      "lensBytes": 393216, "lensIdle": 0}
             report = {"schema": "infinity-lab/1", "build": "0.0.1 · aaaaabb", "quick": False,
                       "sessions": {"endurance": run}, "marks": [sample]}
 
@@ -303,7 +345,12 @@ class EvidenceTests(unittest.TestCase):
             check()
             for obj, key, bad in [(report, "build", "0.0.1 · local"), (report, "quick", True),
                                   (run, "state", "stopped"), (run, "elapsed", 3500),
-                                  (sample, "minute", 1.0), (sample, "fps", 45)]:
+                                  (sample, "minute", 1.0), (sample, "fps", 45),
+                                  (sample, "lensIdle", True), (sample, "lensIdle", 1),
+                                  (sample, "lensWidth", 0), (sample, "lensHeight", 252),
+                                  (sample, "lensHeight", False), (sample, "width", 193),
+                                  (sample, "lensBytes", 0), (sample, "lensBytes", 393217),
+                                  (sample, "lensBytes", 4096), (sample, "width", -10)]:
                 old = obj[key]
                 obj[key] = bad
                 with self.assertRaises(ValueError):

@@ -27,7 +27,9 @@ fn tap(t: texture_2d<f32>, uv: vec2<f32>) -> vec4<f32> { return textureSampleLev
 /// One sample that is no number must not spread over half the picture.
 fn clean(c: vec3<f32>) -> vec3<f32> { return select(vec3(0.0), c, abs(c) < vec3(1.0e5)); }
 
-@fragment fn copy(i: V) -> @location(0) vec4<f32> { return textureSampleLevel(t0, s_clamp, i.uv, 0.0); }
+// A lens may keep only the rendered corner of a larger scene. The copy
+// shares the source's pixel grid, so normalized UV would stretch the sky.
+@fragment fn copy(i: V) -> @location(0) vec4<f32> { return textureLoad(t0, vec2<i32>(i.pos.xy), 0); }
 
 @fragment fn down(i: V) -> @location(0) vec4<f32> {
     let d = u.uv.zw / u.uv.xy;
