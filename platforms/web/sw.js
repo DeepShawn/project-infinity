@@ -8,6 +8,7 @@ const SCOPE = self.registration.scope
 const PREFIX = `project-infinity:${SCOPE}:`
 const NAME = PREFIX + VERSION
 const url = f => new URL(f, SCOPE).href
+const engine = FILES.find(f => /^\.\/assets\/infinity_bg-[\w-]+\.zst$/.test(f))
 function request(f, repair = false) {
   return new Request(url(f), {
     cache: !repair && f.startsWith('./assets/') ? 'default' : 'no-cache',
@@ -67,7 +68,26 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || !u.href.startsWith(SCOPE)) return
   e.respondWith((async () => {
     const path = u.pathname.endsWith('/') ? `${u.pathname}index.html` : u.pathname
-    const cached = await caches.open(NAME).then(c => c.match(u.origin + path)).catch(() => undefined)
+    const cache = await caches.open(NAME).catch(() => undefined)
+    const key = u.origin + path
+    const cached = await cache?.match(key).catch(() => undefined)
+    // A second read from the loader must get past Cache Storage too. The
+    // manifest belongs to this running edition, so a rolling deployment
+    // cannot silently supply a different module. Write only verified bytes.
+    if (engine && key === url(engine) && e.request.cache === 'no-store') {
+      try {
+        const fresh = await fetch(new Request(request(engine), { cache: 'no-store' }))
+        if (fresh.ok && fresh.status === 200) {
+          if (cache) await cache.put(key, fresh.clone()).catch(() => {})
+          return fresh
+        }
+        return cached ?? fresh
+      } catch (error) {
+        // An offline retry can still succeed if only the first read broke.
+        if (cached) return cached
+        throw error
+      }
+    }
     return cached ?? fetch(e.request)
   })())
 })

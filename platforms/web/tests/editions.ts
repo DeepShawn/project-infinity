@@ -30,6 +30,10 @@ export async function editions() {
   let which = 0
   let corrupt = false
   let disconnected = false
+  let brokenEngine = false
+  let holdNext = false
+  let hangUp: undefined | (() => void)
+  let transfers = 0
   const prefix = '/project-infinity/'
   const requests: string[] = []
   const server = createServer((q,r)=>{
@@ -43,7 +47,21 @@ export async function editions() {
     }
     const bytes = releases[which].get(file)
     if(!bytes){r.writeHead(404);r.end();return}
+    if (holdNext && file.endsWith('.zst')) {
+      holdNext = false
+      transfers++
+      r.writeHead(200,{'content-type':'application/octet-stream','content-length':bytes.length,'cache-control':'no-store'})
+      // Hold a real response halfway through. The test releases the socket
+      // only after that portion of the stream has reached the progress ring.
+      hangUp = () => r.destroy()
+      r.write(bytes.subarray(0, Math.floor(bytes.length / 2)))
+      return
+    }
     r.writeHead(200,{'content-type':mime[extname(file)]??'text/plain','cache-control':'no-store'})
+    if (file.endsWith('.zst')) {
+      transfers++
+      if (brokenEngine) { r.end(bytes.subarray(0, bytes.length - 9)); return }
+    }
     if(corrupt && file==='./OFL.txt') r.end('incomplete')
     else r.end(bytes)
   })
@@ -58,6 +76,14 @@ export async function editions() {
     swap:()=>{which=1},
     corrupt:(on:boolean)=>{corrupt=on},
     cut:()=>{disconnected=true},
+    damageEngine:(on:boolean)=>{brokenEngine=on},
+    holdHalf:()=>{holdNext=true},
+    disconnectEngine:()=>{
+      if(!hangUp)throw new Error('没有等待中的引擎请求')
+      hangUp()
+      hangUp=undefined
+    },
+    transfers:()=>transfers,
     requests,
     close:()=>{ server.close(); server.closeAllConnections() },
   }

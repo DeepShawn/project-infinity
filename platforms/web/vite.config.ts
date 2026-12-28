@@ -1,3 +1,4 @@
+import { pack } from './pack.ts'
 import { manifest } from './offline-build.ts'
 import { copyFileSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
@@ -16,6 +17,7 @@ function offline(): Plugin {
     configResolved(c) { out = join(c.root, c.build.outDir) },
     closeBundle() {
       copyFileSync(join(import.meta.dirname, '../../assets/fonts/OFL.txt'), join(out, 'OFL.txt'))
+      copyFileSync(join(import.meta.dirname, 'node_modules/fzstd/LICENSE'), join(out, 'fzstd-LICENSE.txt'))
       const list = files(out).filter((f) => !f.endsWith('sw.js') && !f.endsWith('.map')).sort()
       const entries = new Map(list.map(f => ['./' + relative(out, f).replaceAll('\\', '/'), readFileSync(f)] as const))
       const code = manifest(readFileSync(join(import.meta.dirname, 'sw.js'), 'utf8'), entries, build)
@@ -23,12 +25,17 @@ function offline(): Plugin {
     },
   }
 }
-const size = (f: string) => { try { return statSync(join(import.meta.dirname, f)).size } catch { return 0 } }
+function parts() {
+  const name = join(import.meta.dirname, 'src/wasm/infinity_bg')
+  const {body, parts} = pack(readFileSync(name + '.wasm'))
+  writeFileSync(name + '.zst', body)
+  return parts
+}
 
 export default defineConfig({
   // Works under any path, such as https://name.github.io/project-infinity/.
   base: './',
-  define: { __WASM_SIZE__: size('src/wasm/infinity_bg.wasm'), __BUILD__: JSON.stringify(build) },
+  define: { __WASM_PARTS__: parts(), __BUILD__: JSON.stringify(build) },
   server: { fs: { allow: ['../..'] } },
   worker: { format: 'es' },
   build: {

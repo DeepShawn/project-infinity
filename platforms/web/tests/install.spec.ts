@@ -164,3 +164,62 @@ test('系统拒绝读取离线接口时仍能启动并进入游戏',async({page}
   await g.reaches('sandbox')
   g.clean()
 })
+
+test('已安装引擎损坏时只重取一次，修复后能断网启动', async ({page},info)=>{
+  test.slow()
+  const s=await editions()
+  const g=new Game(page,info)
+  const faults:string[]=[]
+  page.on('pageerror',error=>faults.push(error.message))
+  try{
+    await open(g,s)
+    await page.waitForFunction(()=>navigator.serviceWorker.controller?.state==='activated')
+    const expected=await page.evaluate(async()=>{
+      const keys=await caches.keys()
+      if(keys.length!==1)throw new Error('unexpected cache list')
+      const c=await caches.open(keys[0])
+      const engine=(await c.keys()).find(r=>new URL(r.url).pathname.endsWith('.zst'))
+      if(!engine)throw new Error('missing installed engine')
+      const data=await (await c.match(engine))!.arrayBuffer()
+      const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)))
+      const bytes=new Uint8Array(data)
+      bytes[Math.floor(bytes.length/2)]^=0x10
+      await c.put(engine,new Response(bytes))
+      return {url:engine.url,cache:keys[0],digest}
+    })
+    const digest=()=>page.evaluate(async ({url,cache})=>{
+      const bytes=await (await (await caches.open(cache)).match(url))!.arrayBuffer()
+      return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)))
+    },expected)
+    const broken=await digest()
+    expect(broken).not.toEqual(expected.digest)
+    const first=s.transfers()
+    expect(g.errors).toEqual([])
+    // A truncated network replacement must never overwrite the stored entry.
+    s.damageEngine(true)
+    await page.reload()
+    await expect(page.getByRole('button',{name:'再试一次'})).toBeVisible()
+    expect(s.transfers()).toBe(first+1)
+    await expect(page.locator('#note')).toContainText('引擎读取中断，请联网后重试。')
+    expect(await digest()).toEqual(broken)
+    // The normal error UI reports precisely the intentional failure to the
+    // console. Do not tolerate those messages during a successful recovery.
+    const rejected=g.errors.length
+    expect(g.errors.filter(e=>!/integrity|digest|checksum|Failed to fetch|引擎读取中断，请联网后重试。/i.test(e))).toEqual([])
+    s.damageEngine(false)
+    await page.getByRole('button',{name:'再试一次'}).click()
+    await frames(page)
+    await g.reaches('home')
+    expect(s.transfers()).toBe(first+2)
+    expect(await digest()).toEqual(expected.digest)
+    s.cut()
+    await page.reload()
+    await frames(page)
+    await g.reaches('home')
+    expect(await digest()).toEqual(expected.digest)
+    expect(s.requests.filter(f=>f.endsWith('.zst'))).toEqual([])
+    await g.capture('repaired')
+    expect(faults).toEqual([])
+    expect(g.errors.slice(rejected)).toEqual([])
+  }finally{s.close()}
+})

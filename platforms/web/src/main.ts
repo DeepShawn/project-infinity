@@ -15,12 +15,30 @@ declare const __BUILD__: string
 const el = <T extends Element>(id: string) => document.getElementById(id) as unknown as T
 const wait = el<HTMLDivElement>('wait'), note = el<HTMLParagraphElement>('note')
 const query = new URLSearchParams(location.search)
+const ticks = el<SVGGElement>('ticks'), reading = el('reading'), decoded = el('frame-count')
+
+// The arc follows bytes consumed. Each outer mark lights up only after
+// its frame passes CRC and decompression. Reading can run ahead of decoding.
+function unpacked(count: number, total: number) {
+  if (count === 0) {
+    if (ticks.childElementCount) reading.textContent = '重新读取'
+    ticks.replaceChildren()
+    for (let i = 0; i < total; i++) {
+      const tick = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+      tick.setAttribute('d', 'M0 -51V-55')
+      tick.setAttribute('transform', `rotate(${(i + 0.5) * 360 / total})`)
+      ticks.append(tick)
+    }
+  } else ticks.children[count - 1].classList.add('lit')
+  decoded.textContent = String(count).padStart(2, '0') + ' / ' + total
+}
 
 function progress(k: number): void { el<SVGCircleElement>('arc').style.strokeDashoffset = String(1 - Math.min(1, k)) }
 /** Says plainly that something is wrong, and what can be done. */
 function trouble(text: string, ...buttons: [string, () => void][]): void {
   note.textContent = text
   for (const [name, f] of buttons) { const b = document.createElement('button'); b.textContent = name; b.onclick = f; note.append(b) }
+  wait.inert = false
   wait.classList.remove('gone')
 }
 function safe(): [number, number, number, number] {
@@ -59,8 +77,9 @@ async function playerStore(store: Store): Promise<Store> {
 async function start(): Promise<void> {
   await coldStart()
   const voice = new Sound()
-  const [module, font, initial] = await Promise.all([engineModule(progress), fetch(fontUrl).then((r) => r.arrayBuffer()), query.has('lab') ? Store.blank() : Store.open()])
+  const [module, font, initial] = await Promise.all([engineModule(progress, unpacked), fetch(fontUrl).then((r) => r.arrayBuffer()), query.has('lab') ? Store.blank() : Store.open()])
   const { memory } = await init({ module_or_path: module })
+  reading.textContent = '启动引擎'
   progress(0.95)
   const store = await playerStore(initial)
   const phone = matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0
@@ -201,6 +220,7 @@ function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, grap
     if (w.infinity) { w.infinity.frames = frames; w.infinity.onPicture?.() }
     if (frames === 2) {
       progress(1)
+      wait.inert = true
       wait.classList.add('gone')
       performance.mark('infinity-visible')
       // An install also fetches the second typeface. Two rAFs may arrive

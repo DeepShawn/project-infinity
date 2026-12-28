@@ -127,11 +127,13 @@
 
 ## 网速慢时
 
+网页分段下载并编译引擎。如遇传输中断，会从头自动重试一次。已安装的引擎损坏时，请联网再点「再试一次」。通过完整性校验后，修复的副本可以断网重开。详见[传输实验](docs/research/parcel.md)。
+
 网页先显示首页需要的字。其余中文轮廓下载完成之前，内置点阵可以直接显示关卡和提示。断网前建议在「设置 → 离线与更新」里核对副本，确认所有文件都在。详见[两份字库](docs/research/lettering.md)。
 
 ## 在本机运行
 
-使用 `rustup` 读取 [rust-toolchain.toml](rust-toolchain.toml) 锁定的编译器。Web 构建需要 Node.js 22.12+ 和 npm。下列命令用于 x86-64 Linux，在仓库根目录开始。工具脚本会下载并校验 wasm-bindgen 与 Binaryen。其他主机可自行提供对应版本的 `WASM_BINDGEN` 和 `WASM_OPT` 可执行路径。
+使用 `rustup` 读取 [rust-toolchain.toml](rust-toolchain.toml) 锁定的编译器。Web 构建需要 Node.js 22.15+（建议使用 24，构建时使用 Node 的 Zstandard 压缩器）和 npm。下列命令用于 x86-64 Linux，在仓库根目录开始。工具脚本会下载并校验 wasm-bindgen 与 Binaryen。其他主机可自行提供对应版本的 `WASM_BINDGEN` 和 `WASM_OPT` 可执行路径。
 
 ```bash
 mkdir -p target

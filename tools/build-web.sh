@@ -11,8 +11,8 @@ OUT=platforms/web/src/wasm
 cargo build --locked --quiet --profile "$PROFILE" --target wasm32-unknown-unknown -p inf-web -p inf-worklet
 DIR=target/wasm32-unknown-unknown/$PROFILE
 mkdir -p "$OUT" platforms/web/public/wasm
-"$BINDGEN" --target web --no-typescript --out-dir "$OUT" --out-name infinity "$DIR/inf_web.wasm"
-"$BINDGEN" --target web --out-dir target/web-types --out-name infinity "$DIR/inf_web.wasm"
+"$BINDGEN" --target web --omit-default-module-path --no-typescript --out-dir "$OUT" --out-name infinity "$DIR/inf_web.wasm"
+"$BINDGEN" --target web --omit-default-module-path --out-dir target/web-types --out-name infinity "$DIR/inf_web.wasm"
 cp target/web-types/infinity.d.ts "$OUT/"
 FLAGS=(--enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue --strip-debug --strip-producers)
 if [ -n "$FAST" ]; then

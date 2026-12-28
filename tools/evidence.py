@@ -81,10 +81,24 @@ def check_plan(folder, browser, actual):
     return len(expected)
 
 
+def check_web_engine(site):
+    """Ensure the tested Pages artifact still contains one engine and its decoder license."""
+    packed = [p.relative_to(site).as_posix() for p in site.rglob("*.zst") if p.is_file()]
+    require(len(packed) == 1 and re.fullmatch(r"assets/infinity_bg-[A-Za-z0-9_-]+\.zst", packed[0]),
+            "需要一份分段主程序")
+    # The Node build already decodes every frame and compares the resulting bytes to Rust's output.
+    with (site / packed[0]).open("rb") as stream:
+        require(stream.read(4) == bytes.fromhex("28 b5 2f fd"), "主程序缺少 Zstandard 帧头")
+    wasm = {p.relative_to(site).as_posix() for p in site.rglob("*.wasm") if p.is_file()}
+    require(wasm == {"wasm/audio.wasm"}, "独立 Wasm 文件只应包含音频工作线程")
+    license_file = site / "fzstd-LICENSE.txt"
+    require(license_file.is_file() and license_file.stat().st_size > 0, "缺少 fzstd 许可")
+
+
 def web(folder, out):
     for name in ["index.html", "lab.html", "sw.js", "manifest.webmanifest", "wasm/audio.wasm"]:
         require((folder / "web" / name).is_file(), "缺少 " + name)
-    require(any((folder / "web/assets").glob("*.wasm")), "缺少主程序")
+    check_web_engine(folder / "web")
     reports = sorted(folder.glob("browser-*/report.json"))
     # 8 WebGL + 2 WebGPU + 2 expedition, then 2 WebKit runs. Keep
     # this independent of the matrix so a dropped job cannot pass unnoticed.

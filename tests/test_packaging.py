@@ -8,7 +8,7 @@ import unittest
 from zipfile import ZipFile
 
 from tools.apple_profile import BUNDLE, options
-from tools.evidence import android_packages, endurance, ferry_trip, hashes, relay_trip, round_trip, version, web
+from tools.evidence import android_packages, check_web_engine, endurance, ferry_trip, hashes, relay_trip, round_trip, version, web
 
 
 class TravelReportTests(unittest.TestCase):
@@ -268,15 +268,48 @@ class EvidenceTests(unittest.TestCase):
                     check()
                 obj[key] = old
 
+    def test_web_release_checks_exact_engine_path_and_license(self):
+        with tempfile.TemporaryDirectory() as d:
+            site = Path(d)
+            (site / "assets").mkdir()
+            (site / "wasm").mkdir()
+            (site / "wasm/audio.wasm").touch()
+            module = site / "assets/infinity_bg-x_VL-3.zst"
+            notice = site / "fzstd-LICENSE.txt"
+            # These small fixtures exercise packaging only. Node and browsers check the whole module.
+            module.write_bytes(bytes.fromhex("28 b5 2f fd"))
+            with self.assertRaisesRegex(ValueError, "许可"):
+                check_web_engine(site)
+            notice.write_bytes(b"license")
+            check_web_engine(site)
+            for name in ["duplicate.zst", "assets/infinity_bg-extra.zst", "assets/engine.wasm"]:
+                extra = site / name
+                extra.touch()
+                with self.assertRaises(ValueError):
+                    check_web_engine(site)
+                extra.unlink()
+            wrong = module.rename(site / module.name)
+            with self.assertRaisesRegex(ValueError, "分段主程序"):
+                check_web_engine(site)
+            wrong.rename(module)
+            module.write_bytes(b"oops")
+            with self.assertRaisesRegex(ValueError, "帧头"):
+                check_web_engine(site)
+            module.unlink()
+            with self.assertRaisesRegex(ValueError, "分段主程序"):
+                check_web_engine(site)
+
     def test_report_must_include_all_shards_and_cannot_hide_failures(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             out = root / "reports"
             out.mkdir()
-            for name in ("index.html", "lab.html", "sw.js", "manifest.webmanifest", "wasm/audio.wasm", "assets/engine.wasm"):
+            for name in ("index.html", "lab.html", "sw.js", "manifest.webmanifest", "wasm/audio.wasm", "assets/infinity_bg-test.zst"):
                 f = root / "web" / name
                 f.parent.mkdir(parents=True, exist_ok=True)
                 f.touch()
+            (root / "web/assets/infinity_bg-test.zst").write_bytes(bytes.fromhex("28 b5 2f fd"))
+            (root / "web/fzstd-LICENSE.txt").write_bytes(b"license")
             plans = root / "plans"
             plans.mkdir()
             catalog = {"chromium": [], "webkit": []}

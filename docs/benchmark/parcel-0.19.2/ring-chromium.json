@@ -1,0 +1,117 @@
+{
+  "family": "chromium",
+  "node": "v24.22.3",
+  "speed": 524288,
+  "raw": 5497082,
+  "sha256": "65287d59f5424b9a7ba916f0edf883cc15dec2dcbf028affe6c36f5c6194e391",
+  "samples": [
+    {
+      "format": ".wasm",
+      "version": "153.0.8010.12",
+      "engineMs": 4435,
+      "wire": 2325702,
+      "readyMs": 5564,
+      "backend": "Gl",
+      "frames": 6
+    },
+    {
+      "format": ".zst",
+      "version": "153.0.8010.12",
+      "engineMs": 3921,
+      "wire": 2055224,
+      "readyMs": 5096,
+      "backend": "Gl",
+      "frames": 7
+    },
+    {
+      "format": ".zst",
+      "version": "153.0.8010.12",
+      "engineMs": 3920,
+      "wire": 2055224,
+      "readyMs": 5140,
+      "backend": "Gl",
+      "frames": 7
+    },
+    {
+      "format": ".wasm",
+      "version": "153.0.8010.12",
+      "engineMs": 4436,
+      "wire": 2325702,
+      "readyMs": 5590,
+      "backend": "Gl",
+      "frames": 7
+    },
+    {
+      "format": ".wasm",
+      "version": "153.0.8010.12",
+      "engineMs": 4435,
+      "wire": 2325702,
+      "readyMs": 5554,
+      "backend": "Gl",
+      "frames": 7
+    },
+    {
+      "format": ".zst",
+      "version": "153.0.8010.12",
+      "engineMs": 3919,
+      "wire": 2055224,
+      "readyMs": 5217,
+      "backend": "Gl",
+      "frames": 7
+    },
+    {
+      "format": ".zst",
+      "version": "153.0.8010.12",
+      "engineMs": 3919,
+      "wire": 2055224,
+      "readyMs": 5216,
+      "backend": "Gl",
+      "frames": 8
+    },
+    {
+      "format": ".wasm",
+      "version": "153.0.8010.12",
+      "engineMs": 4435,
+      "wire": 2325702,
+      "readyMs": 5655,
+      "backend": "Gl",
+      "frames": 7
+    },
+    {
+      "format": ".wasm",
+      "version": "153.0.8010.12",
+      "engineMs": 4435,
+      "wire": 2325702,
+      "readyMs": 5476,
+      "backend": "Gl",
+      "frames": 6
+    },
+    {
+      "format": ".zst",
+      "version": "153.0.8010.12",
+      "engineMs": 3920,
+      "wire": 2055224,
+      "readyMs": 5073,
+      "backend": "Gl",
+      "frames": 7
+    },
+    {
+      "format": ".zst",
+      "version": "153.0.8010.12",
+      "engineMs": 3919,
+      "wire": 2055224,
+      "readyMs": 5580,
+      "backend": "Gl",
+      "frames": 7
+    },
+    {
+      "format": ".wasm",
+      "version": "153.0.8010.12",
+      "engineMs": 4436,
+      "wire": 2325702,
+      "readyMs": 5666,
+      "backend": "Gl",
+      "frames": 7
+    }
+  ]
+}

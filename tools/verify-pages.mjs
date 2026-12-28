@@ -17,7 +17,8 @@ const files = readdirSync(folder, { recursive: true, withFileTypes: true })
 for (const item of ['index.html', 'lab.html', 'sw.js', 'manifest.webmanifest', 'wasm/audio.wasm']) {
   if (!files.includes(item)) throw new Error('缺少 ' + item)
 }
-if (!files.some((f) => /^assets\/.*\.wasm$/.test(f))) throw new Error('缺少 Wasm 引擎')
+const packed = files.filter(f => f.endsWith('.zst'))
+if (packed.length !== 1 || !/^assets\/infinity_bg-[\w-]+\.zst$/.test(packed[0])) throw new Error('缺少唯一的分段 Wasm 引擎')
 async function compare(item) {
   const file = item || 'index.html'
   const expected = readFileSync(join(folder, file))

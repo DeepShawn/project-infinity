@@ -1,0 +1,60 @@
+{
+  "node": "v24.22.3",
+  "zstd": "1.5.7",
+  "brotli": "1.2.1",
+  "raw": 5493900,
+  "sha256": "f6efff89516032ba7452dd2d84d4f63490913a79f8dbfbfb62ba0d2646478171",
+  "gzip6": 2325039,
+  "gzip9": 2322780,
+  "br10": 1828397,
+  "windows": [
+    {
+      "Kib": 65536,
+      "level": 19,
+      "parts": 1,
+      "bytes": 1871089,
+      "largest": 1871089,
+      "packingMs": 2800.6
+    },
+    {
+      "Kib": 128,
+      "level": 16,
+      "parts": 42,
+      "bytes": 2115485,
+      "largest": 66115,
+      "packingMs": 1272.88
+    },
+    {
+      "Kib": 256,
+      "level": 16,
+      "parts": 21,
+      "bytes": 2053233,
+      "largest": 110705,
+      "packingMs": 2229.22
+    },
+    {
+      "Kib": 256,
+      "level": 19,
+      "parts": 21,
+      "bytes": 2050693,
+      "largest": 110596,
+      "packingMs": 1504.62
+    },
+    {
+      "Kib": 512,
+      "level": 16,
+      "parts": 11,
+      "bytes": 2095198,
+      "largest": 217065,
+      "packingMs": 851.29
+    },
+    {
+      "Kib": 1024,
+      "level": 16,
+      "parts": 6,
+      "bytes": 2045652,
+      "largest": 407671,
+      "packingMs": 973.41
+    }
+  ]
+}
