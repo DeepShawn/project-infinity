@@ -132,8 +132,35 @@ test('测速与放映：真正的游戏在实验室里运行', async ({ page }) 
 
 test('实验室在各种屏幕上都放得下 @layout', async ({ page }, info) => {
   const errors = await open(page)
-  const [wide, room] = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth])
-  expect(wide).toBeLessThanOrEqual(room!)
-  await page.screenshot({ path: info.outputPath('lab.png'), fullPage: true })
+  // A narrow screen can produce a document taller than WebKit's 32,767 px
+  // bitmap limit. Clip in document coordinates, without resizing the viewport
+  // or scrolling a sticky navigation bar across the content.
+  const size = () => page.evaluate(async () => {
+    await document.fonts.ready
+    const root = document.documentElement
+    return { width: root.scrollWidth, height: root.scrollHeight, room: innerWidth }
+  })
+  const { width, height, room } = await size()
+  expect(width).toBeLessThanOrEqual(room)
+  expect(width).toBeGreaterThan(0)
+  expect(height).toBeGreaterThan(0)
+  // Balance slices so a one-pixel remainder cannot become a standalone image.
+  const stride = Math.ceil(height / Math.ceil(height / 4096))
+  const tiles = []
+  let top = 0
+  while (top < height) {
+    const name = top === 0 ? 'lab.png' : 'lab-' + top + '.png'
+    const clip = { x: 0, y: top, width, height: Math.min(stride, height - top) }
+    const png = await page.screenshot({ path: info.outputPath(name), fullPage: true, scale: 'css', clip })
+    const pixels = [png.readUInt32BE(16), png.readUInt32BE(20)]
+    expect(pixels, name).toEqual([width, clip.height])
+    tiles.push({ name, ...clip })
+    top += clip.height
+  }
+  expect(top).toBe(height)
+  expect(await size()).toEqual({ width, height, room })
+  await info.attach('lab-tiles.json', {
+    body: JSON.stringify({ width, height, room, tiles }), contentType: 'application/json',
+  })
   expect(errors).toEqual([])
 })
