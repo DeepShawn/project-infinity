@@ -24,6 +24,7 @@ pub const TRIALS: &[Trial] = &[
     Trial { id: "maze", group: SHAPES, name: "四维迷宫", about: "三维里走不通、四维里走得通：四十座迷宫，每一座都验证两遍。", run: maze },
     Trial { id: "kepler", group: PULL, name: "开普勒轨道", about: "一颗很扁的行星绕三百圈。能量不能漏，位置要与四百年前的公式对得上。", run: kepler },
     Trial { id: "rain", group: PULL, name: "星雨容差", about: "甲乙各抵达 45 次，为什么只有 9 对双中？逐对核对相同初速，再看半格与整格的差别。", run: rain::trial },
+    Trial { id: "bezel", group: PULL, name: "归光钟", about: "在五倍视界半径处向两侧发射光脉冲，追上公转的接收台。晚发四分之一刻，两束光仍会命中，时钟还能对上吗？", run: bezel::trial },
     Trial { id: "photon", group: PULL, name: "光子环", about: "两束相差不到万分之一度的光，一束落进视界，另一束绕过两圈去往无穷远。用相机到黑洞的距离计算分界角。", run: photon::trial },
     Trial { id: "sling", group: PULL, name: "一箭双界", about: "同一初速，在两份三星历史里飞向不同的门。把初速前后左右各挪一格，还能同时抵达吗？", run: sling::trial },
     Trial { id: "reef", group: PULL, name: "绘海", about: "画一段礁石，在新的海岸上寻找两座灯塔，寄一道只有唯一解的题。对方能复算并寄回答案吗？", run: reef::trial },
@@ -568,6 +569,7 @@ mod ripple;
 mod reef;
 mod rain;
 mod sling;
+mod bezel;
 mod photon;
 mod chime;
 mod courier;

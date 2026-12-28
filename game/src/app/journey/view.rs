@@ -72,7 +72,7 @@ impl Screen for Passage {
         let empty = Summary::default();
         let s = self.pack.as_ref().map_or(&empty, |p| &p.info);
         format!(
-            r#"{{"preview":{},"confirm":{},"exportable":{},"tick":{},"bodies":{},"hash":"{:016x}","rooms":{},"marks":{},"drafts":{},"scripts":{},"charts":{},"coast":{},"plate":{},"casts":{},"claims":{},"pins":{},"shores":{},"reefs":{},"bows":{},"courier":{},"cities":{},"visit":{},"omitted":{}}}"#,
+            r#"{{"preview":{},"confirm":{},"exportable":{},"tick":{},"bodies":{},"hash":"{:016x}","rooms":{},"marks":{},"drafts":{},"scripts":{},"charts":{},"coast":{},"plate":{},"casts":{},"claims":{},"pins":{},"shores":{},"reefs":{},"bows":{},"rays":{},"courier":{},"cities":{},"visit":{},"omitted":{}}}"#,
             self.incoming,
             self.confirm,
             self.pack.is_some(),
@@ -92,6 +92,7 @@ impl Screen for Passage {
             s.shores.unwrap_or(0),
             s.rocks.unwrap_or(0),
             s.bows.unwrap_or(0),
+            s.rays.unwrap_or(0),
             s.courier,
             s.cities,
             s.visit.as_ref().map_or(0, |v| v.1),
@@ -249,6 +250,9 @@ impl Screen for Passage {
                     vec![]
                 };
                 let mut detail = detail;
+                if let Some(n) = s.rays {
+                    detail.push(("归光钟", format!("已校准 {n} 次 · 共三次")));
+                }
                 if let Some(n) = s.bows {
                     detail.push(("一箭双界", format!("已抵达 {n} 站 · 共三站")));
                 }

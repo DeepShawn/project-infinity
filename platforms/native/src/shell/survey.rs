@@ -50,6 +50,7 @@ impl Survey {
             "home" if self.optics => "table",
             "sandbox" if self.optics && app.spot("scene:4").is_some() => "scene:4",
             "sandbox" if self.optics => "lever",
+            "bezel" if self.optics => "echo-probe",
             "home" if self.coast || self.umbra => "rooms",
             "atlas" if self.umbra => "umbra",
             "umbra" if self.umbra && app.spot("sky-shot").is_some() => "sky-shot",
@@ -100,6 +101,7 @@ impl Survey {
         // navigation and validation fields. It runs in timed checks only.
         let flight = match view {
             "sandbox" if self.optics => app.optics_measure(),
+            "bezel" if self.optics => Some(app.peek()),
             "reef" | "sling" if self.travel => Some(app.peek()),
             "beacon" if self.coast => Some(app.peek()),
             "umbra" if self.umbra => Some(app.peek()),
@@ -223,7 +225,22 @@ impl Survey {
                     }
                 }
             }
+            if self.optics && view == "bezel" && let Some(value) = next.flight.as_ref() {
+                log::info!("PROBE clock {value}");
+            }
             log::info!("PROBE hit {view} {control} {} {} {} {}", at[0], at[1], size.0, size.1);
+            if self.optics {
+                let extras: &[&str] = match view {
+                    "sandbox" => &["photon-clock"],
+                    "bezel" => &["echo-room:2", "echo-back"],
+                    _ => &[],
+                };
+                for extra in extras {
+                    if let Some([x, y]) = app.spot(extra).and_then(|r| center(r, size, scale)) {
+                        log::info!("PROBE hit {view} {extra} {x} {y} {} {}", size.0, size.1);
+                    }
+                }
+            }
             #[cfg(target_os = "ios")]
             if view == "home" { crate::simulator::ready() }
         }

@@ -31,12 +31,20 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with: { shared-key: "tests-${{ strategy.job-index }}" }
       - run: cargo test --locked ${{ matrix.args }}
+      - name: 安装独立积分所需的测试依赖
+        if: matrix.optics || matrix.sling
+        run: |
+          python3 -m pip install --target "$RUNNER_TEMP/optics" --no-deps --only-binary=:all: --require-hashes -r benchmarks/optics.txt
       - name: 用 65 位精度的独立积分复核视界两侧
         if: matrix.optics
         run: |
           set -eo pipefail
-          python3 -m pip install --target "$RUNNER_TEMP/optics" --no-deps --only-binary=:all: --require-hashes -r benchmarks/optics.txt
           cargo run --locked --quiet -p inf-physics --example penumbra | PYTHONPATH="$RUNNER_TEMP/optics" python3 benchmarks/penumbra.py
+      - name: 独立复算归光钟、悬钟与三站全部解
+        if: matrix.sling
+        run: |
+          set -eo pipefail
+          cargo run --locked --quiet -p inf-game --example clock | PYTHONPATH="$RUNNER_TEMP/optics" python3 benchmarks/clock.py
       - name: 从实测三星星历重算双界的全部探针
         if: matrix.sling
         run: |

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { devices, expect, test, type TestInfo } from '@playwright/test'
 import { Game } from './game'
+import { tune } from './clock'
 
 async function review(g: Game) {
   await g.tap('inbox')
@@ -41,9 +42,12 @@ test('行囊小屏触控、旋转与退出 @layout', async ({ page }, info) => {
   g.clean()
 })
 
-async function portable(g: Game, info: TestInfo) {
+async function portable(g: Game, info: TestInfo, fromClock=false) {
   const page = g.page
-  await g.tap('table')
+  if(fromClock){
+    await g.tap('menu')
+    await g.tap('tab:0')
+  } else await g.tap('table')
   await g.tap('scene:2')
   await expect.poll(async () => Number((await g.peek()).tick)).toBeGreaterThan(12)
   const lever = await g.spot('lever')
@@ -155,6 +159,36 @@ test('沙盒里收到系统文件，退出预览仍在同一时刻，链接无�
 
 const binary = process.env.INFINITY_DESKTOP
 if (binary) {
+  async function calibrate(g:Game, first:boolean) {
+    if(first){
+      await g.tap('table')
+      await g.reaches('sandbox')
+    } else {
+      await g.tap('menu')
+      await g.tap('tab:0')
+    }
+    await g.tap('scene:4')
+    await expect.poll(()=>g.peek()).toMatchObject({scene:'feast'})
+    await g.tap('photon-clock')
+    await g.reaches('bezel')
+    await g.tap('echo-room:2')
+    await expect.poll(()=>g.peek()).toMatchObject({stage:2,book:first?0:1})
+    const dial=[292,35,116]
+    if(first){
+      for(const [j,v] of dial.entries()) await tune(g,j,v)
+      await expect.poll(()=>g.peek()).toMatchObject({dial,solved:true,judged:false})
+      await g.tap('echo-fire')
+    }
+    await expect.poll(()=>g.peek(),{timeout:45000}).toMatchObject({
+      stage:2,dial,book:1,solved:true,judged:first,running:false,rays:[true,true],probe:null,
+    })
+    const reading=await g.peek()
+    await g.capture(first?'sent-clock':'returned-clock')
+    await g.tap('echo-back')
+    await g.reaches('sandbox')
+    return reading
+  }
+
   async function thirdRoom(g: Game) {
     await g.tap('braid')
     await g.reaches('braid')
@@ -197,14 +231,15 @@ if (binary) {
     await expect.poll(() => origin.peek(), { timeout: 30_000 }).toMatchObject({ delivered: true, marked: true, done: 1 })
     const shot = await origin.peek()
     await leaveRoom(origin)
-    const { path, frozen } = await portable(origin, info)
+    const sentClock=await calibrate(origin,true)
+    const { path, frozen } = await portable(origin, info, true)
     origin.clean()
     const output = info.outputPath('native')
     const script = ['-a', '-s', '-screen 0 1280x800x24', 'python3', '../../tools/travel_check.py', binary, path, output]
     await promisify(execFile)('xvfb-run', script, { timeout: 190_000 })
     const record = JSON.parse(await readFile(join(output, 'travel.json'), 'utf8'))
     const expected = { tick: frozen.tick, hash: frozen.hash, bodies: 3 }
-    const transfer = { ...expected, bows: 1 }
+    const transfer = { ...expected, bows: 1, rays: 1 }
     expect(record.nativeRain).toMatchObject({ ...cloud, done: 1, marked: true })
     expect(record.nativeRain.duration).toBeCloseTo(Number(webRain.duration), 7)
     expect(record.imported).toMatchObject({ ...transfer, drafts: 0, preview: true })
@@ -216,7 +251,7 @@ if (binary) {
     const g = await new Game(await destination.newPage(), info).open()
     await review(g)
     const empty = await g.peek()
-    expect(empty).toMatchObject({ preview: false, bows: 0, bodies: 0, drafts: 0 })
+    expect(empty).toMatchObject({ preview: false, bows: 0, rays: 0, bodies: 0, drafts: 0 })
     await g.tap('back')
     await g.reaches('home')
     await openFile(g, join(output, 'infinity-journey.infinity'))
@@ -241,9 +276,15 @@ if (binary) {
     const reopened = await g.peek()
     expect(reopened).toMatchObject({ ...expected, scene: 'eight', lever: 0 })
     await g.capture('returned-world')
+    // Inspect the preserved three-body world before changing the scene on
+    // this disposable receiver. An old browser could not supply the dial.
+    const returnedClock=await calibrate(g,false)
+    expect(returnedClock.clock).toBe(0)
+    for(const k of ['dial','arrivals','lag','errors','seconds','solar'])
+      expect(returnedClock[k]).toEqual(sentClock[k])
     g.clean()
     await destination.close()
-    const evidence = { web: frozen, ...record, empty, preview, drawing, reopened, webRain, shot, returned }
+    const evidence = { web: frozen, ...record, empty, preview, drawing, reopened, webRain, shot, returned, sentClock, returnedClock }
     await writeFile(info.outputPath('round-trip.json'), JSON.stringify(evidence, null, 2) + '\n')
   })
 }

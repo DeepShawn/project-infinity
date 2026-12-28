@@ -158,6 +158,22 @@ def round_trip(folder, out):
     require(all(d[k].get("bows") == 1 for k in ("imported", "exported", "preview"))
             and all(d.get("empty", {}).get(k) == 0 for k in ("bows", "bodies", "drafts")),
             "未在空白旅程读回发射记录")
+    require(all(d[k].get("rays") == 1 for k in ("imported", "exported", "preview"))
+            and d["empty"].get("rays") == 0, "归光钟记录未随行囊往返")
+    # The independent radial quadrature in benchmarks/clock.py gives these
+    # station times at r=5, including a 29-tick wait for the second pulse.
+    times = [42.17902483337, 42.18693708710]
+    for label in ("sentClock", "returnedClock"):
+        q = d.get(label, {})
+        judged = label == "sentClock"
+        require(q.get("stage") == 2 and q.get("dial") == [292, 35, 116] and q.get("book") == 1
+                and q.get("running") is False and q.get("judged") is judged
+                and q.get("solved") is True and q.get("rays") == [True, True]
+                and len(q.get("arrivals", [])) == 2
+                and all(abs(x-y) < 1e-7 for x, y in zip(q["arrivals"], times))
+                and abs(q.get("lag", math.inf) - (times[0]-times[1])) < 1e-7
+                and q.get("clock") == (max(q["arrivals"]) if judged else 0),
+                f"归光钟回算不符 {label}")
     for stage in ("shot", "nativeAim", "nativeShot", "returned"):
         fired = stage in ("shot", "nativeShot")
         s = d.get(stage, {})
@@ -190,8 +206,9 @@ def round_trip(folder, out):
     shutil.copyfile(reports[0], out / "round-trip.json")
     return ["", "## 网页与原生文件往返", "",
             f"网页和 Linux 的 81 对试射均双中，最后一支在第 {d['nativeRain']['duration']:.6f} 步抵达。试射前后均保留原有进度。"
-            f"三体世界在第 {snapshot['tick']} 拍暂停。手机视口导出、Linux 窗口读入、按原速度再次发射、新建回声图纸并导出，"
-            f"另一空白手机视口复读第三关初速 (21, 35) 与四邻判定，世界摘要均为 `{snapshot['hash']}`。详见 [状态记录](round-trip.json)。"]
+            f"三体世界在第 {snapshot['tick']} 拍暂停。手机视口导出、Linux 窗口读入、按原速度再次发射、新建回声图纸并导出。"
+            f"空白手机视口用带回的归光钟刻度 (292, 35, 116) 重算两束光的抵达时刻，读数从零开始。"
+            f"同一视口还复核第三关初速 (21, 35) 与四邻判定，世界摘要均为 `{snapshot['hash']}`。详见 [状态记录](round-trip.json)。"]
 
 
 def relay_trip(folder, out):

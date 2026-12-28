@@ -118,14 +118,19 @@ class TravelReportTests(unittest.TestCase):
                           ends=[11, 1], moments=[103.1, 121.5], distances=[0.8, 1.2])
             rain = dict(record, rain=True, flying=False, delivered=False, counts=[81] * 3, pairs=81, ready=81,
                         clock=42.5, duration=42.5)
+            times = [42.17902483337, 42.18693708710]
+            clock = dict(stage=2, dial=[292, 35, 116], book=1, running=False,
+                         solved=True, rays=[True, True], arrivals=times, lag=times[0]-times[1])
             report = dict(web=world, drawing=dict(echo=True, slot=1), steps=[dict(name=n) for n in names],
+                          sentClock=dict(clock, judged=True, clock=max(times)),
+                          returnedClock=dict(clock, judged=False, clock=0),
                           webRain=dict(rain, done=0, marked=False), nativeRain=rain,
-                          empty=dict(bows=0, bodies=0, drafts=0), shot=dict(record, delivered=True, clock=103.1, duration=103.1),
+                          empty=dict(bows=0, rays=0, bodies=0, drafts=0), shot=dict(record, delivered=True, clock=103.1, duration=103.1),
                           nativeAim=dict(record, delivered=False, clock=0),
                           nativeShot=dict(record, delivered=True, clock=103.1, duration=103.1),
                           returned=dict(record, delivered=False, clock=0))
             for key in ("imported", "exported", "preview", "reopened"):
-                report[key] = dict(world, drafts=int(key != "imported"), bows=1)
+                report[key] = dict(world, drafts=int(key != "imported"), bows=1, rays=1)
             path.write_text(json.dumps(report))
             self.assertIn(world["hash"], round_trip(root, root)[-1])
             for key, field, bad, reason in [
@@ -135,6 +140,13 @@ class TravelReportTests(unittest.TestCase):
                 ("reopened", "bodies", 2, "迁移后状态改变"),
                 ("drawing", "echo", False, "未带回桌面创作的图纸"),
                 ("empty", "bows", 1, "未在空白旅程"),
+                ("empty", "rays", 1, "归光钟记录"),
+                ("exported", "rays", 0, "归光钟记录"),
+                ("sentClock", "dial", [292, 35, 117], "归光钟回算"),
+                ("sentClock", "judged", False, "归光钟回算"),
+                ("sentClock", "lag", 0.25, "归光钟回算"),
+                ("returnedClock", "arrivals", times[::-1], "归光钟回算"),
+                ("returnedClock", "clock", max(times), "归光钟回算"),
                 ("exported", "bows", 0, "未在空白旅程"),
                 ("shot", "delivered", False, "发射记录不符"),
                 ("nativeShot", "clock", 0, "发射记录不符"),

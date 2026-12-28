@@ -904,6 +904,82 @@ try {
     for(const key of ['hash','lg','lines','tick','pick','lever']) assert.equal(after[key],before[key])
     result.photon={radial,escape,tick:after.tick,hash:after.hash,afterCancel:after.needle}
   }
+  {
+    const again=async(restored=false)=>{
+      const ready=await page.goto(url.href,{waitUntil:'domcontentloaded'})
+      assert.equal(ready?.fromServiceWorker(),true)
+      await enter('home')
+      await tap('table')
+      await enter('sandbox')
+      if(!restored) {
+        const mode=await page.waitForFunction(()=>window.infinity.game.spot('scene:4')?'choose':window.infinity.game.spot('photon-clock')?'clock':null)
+        if((await mode.jsonValue())==='choose') await tap('scene:4')
+      }
+      await watch('scene','feast')
+      await tap('photon-clock')
+      await enter('bezel')
+    }
+    await again()
+    const initial=await read()
+    assert.equal(initial.solar,400)
+    assert.equal(initial.book,0)
+    assert.ok(Math.abs(initial.seconds-8*Math.PI**2*400*31557600/(63241.077*.01)**3)<1e-6)
+    const [x,y,w,h]=await page.evaluate(()=>[...window.infinity.game.spot('echo-dial:0')])
+    await page.touchscreen.tap(x+w*98/319,y+h/2)
+    await page.waitForFunction(()=>Math.abs(JSON.parse(window.infinity.game.peek()).dial[0]-99)<=2)
+    for(let i=0;i<2;i++){
+      const v=(await read()).dial[0]
+      if(v===99) break
+      await tap(v<99?'echo-inc:0':'echo-dec:0')
+      await page.waitForFunction(old=>JSON.parse(window.infinity.game.peek()).dial[0]!==old,v)
+    }
+    await watch('solved',true)
+    await tap('echo-fire')
+    await watch('book',1)
+    const stamp=await read()
+    assert.equal(stamp.judged,true)
+    assert.deepEqual(stamp.dial,[99,1,0])
+    await picture('offline-clock')
+    await page.goto('about:blank')
+    await again(true)
+    await watch('stage',1)
+    await tap('echo-room:0')
+    await watch('stage',0)
+    const recovered=await read()
+    assert.deepEqual(recovered.dial,stamp.dial)
+    assert.deepEqual(recovered.arrivals,stamp.arrivals)
+    assert.equal(recovered.solved,true)
+    assert.equal(recovered.book,1)
+    await tap('echo-room:2')
+    await watch('stage',2)
+    const pair=await read()
+    const [left,top,width,height]=await page.evaluate(()=>[...window.infinity.game.spot('echo-probe')])
+    const cx=left+width/2,cy=top+height/2
+    await pad.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:cx,y:cy,id:1}]})
+    await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).probe?.rate===null)
+    const inside=(await read()).probe
+    assert.ok(inside.r<1)
+    assert.deepEqual(inside.passages,[null,null])
+    await pad.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:cx+.36*width,y:cy,id:1}]})
+    await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).probe?.r>3)
+    const detector=(await read()).probe
+    assert.ok(Math.abs(detector.r-3.6)<.12)
+    assert.ok(Math.abs(detector.rate-Math.sqrt((1-1/detector.r)/.8))<1e-9)
+    assert.equal(detector.passages.length,2)
+    for (const [j,[[p,t],[q,v]]] of detector.passages.entries()){
+      const lag=j===1?pair.dial[2]/4:0
+      const phi=pair.arrivals[j]/Math.sqrt(200)
+      assert.ok(p>0 && q>p && t>0 && v>t)
+      assert.ok(Math.abs(t+v-detector.rate*(lag+pair.arrivals[j]))<1e-9)
+      assert.ok(Math.abs(p+q-pair.errors[j]-(j===0?4*Math.PI+phi:2*Math.PI-phi))<1e-9)
+    }
+    await picture('offline-ring')
+    await pad.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+    await watch('probe',null)
+    assert.deepEqual(await read(),pair)
+    result.clock={initial,stamp,recovered,pair,inside,detector}
+  }
+  await unreachable('clock')
   await pad.detach()
   await context.setOffline(false)
   const lab = await page.goto(new URL('lab.html', url).href)
@@ -924,11 +1000,12 @@ try {
   assert.equal(result.trials.find(t=>t.id==='sling')?.hash,'65f3b31dcb73ff8d')
   assert.equal(result.trials.find(t=>t.id==='rain')?.hash,'789d4beb7d43ec34')
   assert.equal(result.trials.find(t=>t.id==='photon')?.hash,'9c286bdb6ab662e7')
-  assert.ok(result.trials.length >= 47 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t=>t.id==='bezel')?.hash,'f13b36f2f189ccd1')
+  assert.ok(result.trials.length >= 48 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])
-  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯、三城同刻、指星、拓印、合唱时钟、星路、相位海、绘海、一箭双界、星雨与指尖测光通过')
+  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯、三城同刻、指星、拓印、合唱时钟、星路、相位海、绘海、一箭双界、星雨、指尖测光、归光钟与悬钟通过')
   result.complete = true
 } catch (e) {
   result.errors.push(String(e))

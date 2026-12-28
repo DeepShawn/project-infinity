@@ -62,6 +62,11 @@ test('光子环 · 指尖测光穿过临界角，松手不写入历史 @gpu @lay
     return (await read())!
   }
   const center=await waitFor('horizon')
+  // The temporary optical readout occupies part of the clock button.
+  const entrance=()=>page.evaluate(() => !!(window as Window & {
+    infinity?: {game: {spot(name:string): Float32Array | undefined}}
+  }).infinity?.game.spot('photon-clock'))
+  await expect.poll(entrance).toBe(false)
   expect(center.angle).toBeLessThan(.002)
   expect(center.inverse).toBe(1)
   expect(center.points).toBeGreaterThanOrEqual(2)
@@ -95,6 +100,7 @@ test('光子环 · 指尖测光穿过临界角，松手不写入历史 @gpu @lay
   if(c) await c.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
   else await page.mouse.up()
   await expect.poll(read).toBeNull()
+  await expect.poll(entrance).toBe(true)
   expect(await g.peek()).toMatchObject({tick:before.tick,hash:before.hash,pick:-1,lg:before.lg,lines:before.lines})
   if(c) {
     await c.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:2}]})

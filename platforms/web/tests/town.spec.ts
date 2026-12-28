@@ -5,7 +5,16 @@ import { Game } from './game'
 const SQUARE = '4oieVwF7p-IGowFkAkFERFKEAQcAAAGAgAQBBOMBALMCAQEDAAGe9bPAfwOBP7Ib36xiSK8_vczNZGnw7z8AcT0K16NwzT_rscouCOnRv8gpRnpUV9c_I_IyzbqsvT-j94qB3CzsP5gHrabG5Fw_AAcBLz2HRNRFsOu_ZKKGdzwG4D9rLgjW8AOYvyGwcmiR7bw_Rk9MSxOByfDzoKObpsABBTQEIbZAAA'
 type Street = { i: number; here: boolean; homes: number; ruins: number; walkers: number; x: number; z: number; age: number; subject: string | null }
 type Tale = { year: number; signs: number; waits: boolean; other: boolean; open: boolean; running: boolean; local: Street | null }
-async function tale(g: Game): Promise<Tale | null> { return (await g.peek()).folk as unknown as Tale | null }
+async function tale(g: Game): Promise<Tale | null> {
+  const data = (await g.peek()).folk as unknown as Tale | null
+  // annals reports metres to two decimal places. A return to the same
+  // centimetre can read -0.00 or 0.00. Keep every nonzero value exact.
+  if (data?.local) {
+    if (Object.is(data.local.x, -0)) data.local.x = 0
+    if (Object.is(data.local.z, -0)) data.local.z = 0
+  }
+  return data
+}
 const start = async (g: Game) => {
   await g.open('', `#w=${SQUARE}`)
   await g.reaches('explore')

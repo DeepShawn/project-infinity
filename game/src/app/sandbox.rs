@@ -748,6 +748,7 @@ impl Screen for Sandbox {
         // ---- the table ----
         let mut go = Go::Stay;
         let mut collect=None;
+        let mut optical = None;
         let mut order = Order::None;
         let writing = self.desk.is_some() || self.open > 0.0;
         // Whoever listens to fingers does not want to be handed stars.
@@ -780,6 +781,13 @@ impl Screen for Sandbox {
                 line += 4.0 * u;
             } else { p.text(mid, line, 11.0 * u, &format!("第 {}", span((years * self.w.unit.year).max(0.0))), Align::Center, of(BRASS, 0.85)); }
             if self.w.many.lines.len() > 1 { p.text(mid, line + 16.0 * u, 10.5 * u, &format!("时间线 {} / {}", self.w.many.active + 1, self.w.many.lines.len()), Align::Center, of([0.55, 0.76, 1.0], 0.85)); }
+            if free && self.sheet==Sheet::None && !self.hunt && !self.lean && ruled.is_none()
+                && !self.needle.active() && dim==3 && let Some(clock) = super::bezel::Source::at(&self.w, &self.eye)
+            {
+                let x = if tall { l+12.*u } else { l+58.*u };
+                let y = if !tall { 16. } else if self.w.many.lines.len()>1 { 100. } else { 59. };
+                if p.pill(id("photon-clock"),x,t+y*u,76.*u,32.*u,"归光钟",false) { optical=Some(clock); }
+            }
             if self.hunt && free && self.sheet==Sheet::None {
                 let top=line+if self.w.many.lines.len()>1 {26.0*u}else{9.0*u};
                 if let Some(hit)=self.spark {
@@ -840,6 +848,9 @@ impl Screen for Sandbox {
         self.lean_pad(cx, room);
         if free { self.draw_compass(cx, room); }
         if free && self.sheet == Sheet::None { self.needle.draw(&mut cx.pen(), room); }
+        if let Some(source)=optical {
+            go=Go::Push(Box::new(super::bezel::Watch::open(cx.host,source)));
+        }
         match order {
             Order::None => {}
             Order::Close => { self.shelve(cx); self.desk = None }

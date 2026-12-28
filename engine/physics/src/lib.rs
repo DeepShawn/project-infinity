@@ -7,6 +7,7 @@
 //! * [`rigid`]: rigid bodies whose native space has four dimensions.
 
 pub mod cosmos;
+pub mod echo;
 pub mod force;
 pub mod membrane;
 pub mod orbit;

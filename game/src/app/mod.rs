@@ -16,6 +16,7 @@ mod braid;
 mod ripple;
 mod reef;
 mod sling;
+mod bezel;
 pub mod beast;
 pub mod ride;
 pub mod explore;
@@ -434,8 +435,9 @@ impl App {
             match self.next.take() {
                 Some(Go::Push(s)) => {
                     // Preserve the active world at the last step before a
-                    // system file preview. Cancelling resumes this exact stack.
-                    if s.name() == "journey" && self.screen() != "home" {
+                    // system file preview or the optical bench, which points
+                    // its recovery checkpoint at this underlying world.
+                    if matches!(s.name(), "journey" | "bezel") && self.screen() != "home" {
                         self.preserve();
                     }
                     // A reef letter owns a complete wave history. Reading

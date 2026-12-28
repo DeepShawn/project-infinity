@@ -620,3 +620,31 @@ fn a_launch_journey_reshoots_both_paths_before_accepting_marks() {
     assert!(switch(&mut host, &mut player, None));
     assert!(host.load(SLOT).is_none());
 }
+
+#[test]
+fn an_echo_journey_checks_arrivals_and_the_station_clock() {
+    use crate::bezel::{Book, Course, Dials, SLOT};
+    let mut h = Quiet::default();
+    let mut p = Profile::default();
+    let mut book = Book::default();
+    let course = Course::new(2, Dials::new([292, 35, 116]).unwrap()).unwrap();
+    assert!(book.mark(&course));
+    let bytes = book.write();
+    h.save(SLOT, Some(&bytes));
+    let pack = Pack::collect(&h, &p).unwrap();
+    assert_eq!(pack.info.rays, Some(1));
+    assert_eq!(pack.base.get::<u16>(PASS), Ok(Some(WITH_RAYS)));
+    let mut wrong = pack.base.clone();
+    wrong.put(PASS, &WITH_BOWS);
+    assert!(Pack::inspect(wrong).is_none());
+    let mut bad = pack.base.clone();
+    let mut delay = bytes;
+    delay[15] += 1;
+    bad.put(b"RAYS", &delay);
+    assert!(Pack::inspect(bad).is_none());
+    h.save(SLOT, None);
+    assert!(switch(&mut h, &mut p, Some(pack)));
+    assert_eq!(h.load(SLOT).unwrap(), bytes);
+    assert!(switch(&mut h, &mut p, None));
+    assert_eq!(h.load(SLOT), None);
+}

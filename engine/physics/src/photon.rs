@@ -156,7 +156,7 @@ fn launch(
     if !(1.000_001..=1e12).contains(&observer) || !(0.0..=m::PI).contains(&angle) {
         return None;
     }
-    let (s, mut v) = m::sincos(angle);
+    let (s, v) = m::sincos(angle);
     let b = observer * s / m::sqrt((observer - 1.) / observer);
     let mut last = Sample {
         phi: 0.,
@@ -186,9 +186,46 @@ fn launch(
         m::sin(delta)
     };
     let z = sine / (CRITICAL * s);
-    if z.abs() < 0.001 {
-        return Some(along_rim(last, b, z, visit));
+    Some(propagate(observer, b, z, last, visit))
+}
+
+/// Launch inwards from an exterior station with the actual binary64
+/// impact parameter. Passing through asin first can discard a substantial
+/// fraction of the distance to the separatrix on a many-turn trajectory.
+pub(super) fn from_impact(observer: f64, b: f64, mut visit: impl FnMut(Sample)) -> Option<Flight> {
+    if !(3.0..=16.).contains(&observer) || !b.is_finite() || b <= CRITICAL {
+        return None;
     }
+    let u = 1. / observer;
+    let s = b * m::sqrt(1. - u) / observer;
+    if s >= 1. {
+        return None;
+    }
+    let v = m::sqrt((1. - s) * (1. + s));
+    let first = Sample {
+        phi: 0.,
+        inverse: u,
+        inward: v,
+    };
+    // z = v/b - cos(shadow)/b_c. Multiply by the conjugate so the
+    // small difference is confined to a single fused multiply-add.
+    let sum = v / b + (2. / 3. - u) * m::sqrt(u + 1. / 3.);
+    let z = (-4. * b).mul_add(b, 27.) / (27. * b * b * sum);
+    visit(first);
+    Some(propagate(observer, b, z, first, visit))
+}
+
+fn propagate(
+    observer: f64,
+    b: f64,
+    z: f64,
+    mut last: Sample,
+    mut visit: impl FnMut(Sample),
+) -> Flight {
+    if z.abs() < 0.001 {
+        return along_rim(last, b, z, visit);
+    }
+    let mut v = last.inward;
     let mut x = b / observer;
     let k = 1.5 / b;
     let h = (1.0_f64 / 128.).min(b / 32.);
@@ -215,11 +252,11 @@ fn launch(
                 inward: if hit { 1. } else { -1. },
             };
             visit(last);
-            return Some(Flight {
+            return Flight {
                 impact: b,
                 end: if hit { End::Horizon } else { End::Infinity },
                 last,
-            });
+            };
         }
         x = y;
         v = u;
@@ -237,11 +274,11 @@ fn launch(
         };
         visit(last);
     }
-    Some(Flight {
+    Flight {
         impact: b,
         end: End::Unresolved,
         last,
-    })
+    }
 }
 
 #[cfg(test)]
