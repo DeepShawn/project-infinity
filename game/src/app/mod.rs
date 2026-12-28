@@ -14,6 +14,7 @@ mod imprint;
 mod axiom;
 mod braid;
 mod ripple;
+mod reef;
 pub mod beast;
 pub mod ride;
 pub mod explore;
@@ -118,6 +119,9 @@ pub trait Screen {
     /// Numeric observations for cross-device testing; never include a
     /// room name, a player-authored title or any contents of a file.
     fn handoff_measure(&self) -> Option<String> { None }
+    /// For drawing tools that need every sample, including corners and
+    /// separate strokes that happen between two rendered frames.
+    fn pointer(&mut self, _touch: &Touch, _e: &Event) {}
     /// Answers to questions, and files.
     fn event(&mut self, _cx: &mut Cx, _e: &Event) {}
     /// Work that was submitted is done. Returns whether it was meant for this screen.
@@ -210,6 +214,12 @@ impl App {
         self.touch.now = at;
         if let Event::Up { id, x, y } = e { self.touch.event(&Event::Move { id, x, y }); if self.touch.unseen(id) { self.run(0.0, false); self.touch.now = at } }
         self.touch.event(&e);
+        if matches!(e, Event::Down { .. } | Event::Move { .. } | Event::Up { .. } | Event::Cancel { .. })
+            && !self.hidden && self.next.is_none() && self.ask.is_none()
+            && let Some(screen) = self.stack.last_mut()
+        {
+            screen.pointer(&self.touch, &e)
+        }
         match e {
             Event::Hide => { self.hidden = true; self.listen_motion(); self.preserve(); self.host.sound(vec![Cmd::Level(0.0, 0.0)]) }
             Event::Show => {
@@ -291,6 +301,11 @@ impl App {
             "atlas" => Box::new(atlas::Atlas::new(&self.profile)),
             "braid" => Box::<braid::Voyage>::default(),
             crate::ripple::SLOT => Box::new(ripple::Coast::open(self.host.as_ref())),
+            crate::reef::SLOT => Box::new(reef::Artist::new(self.host.as_ref())),
+            crate::reef::INCOMING => {
+                let Some(a) = reef::Artist::resume(self.host.as_ref()) else { return };
+                Box::new(a)
+            }
             crate::braid::exposure::SLOT => Box::new(braid::Voyage::resume()),
             "beacon" => {let Some(t)=beacon::Beacon::open(self.host.as_ref()) else {return}; Box::new(t)},
             "umbra" => Box::new(observatory::Desk::open(self.host.as_ref())),
@@ -372,6 +387,8 @@ impl App {
     }
     /// Seconds the game has lived.
     pub fn time(&self) -> f64 { self.time }
+    /// True until the destination frame is completely uncovered.
+    pub fn transitioning(&self) -> bool { self.veil > 0. || self.next.is_some() }
     /// Draws the present moment once more, into a picture of its own.
     pub fn picture(&mut self) -> wgpu::Texture {
         let t = self.r.gpu.canvas();
@@ -415,6 +432,16 @@ impl App {
                     // system file preview. Cancelling resumes this exact stack.
                     if s.name() == "journey" && self.screen() != "home" {
                         self.preserve();
+                    }
+                    // A reef letter owns a complete wave history. Reading
+                    // successive links must not accumulate histories under
+                    // the current card or displace an author's open canvas.
+                    if s.checkpoint() == Some(crate::reef::INCOMING) {
+                        if self.stack.last().and_then(|top| top.checkpoint()) == Some(crate::reef::INCOMING) {
+                            self.stack.pop();
+                        } else if self.screen() != "home" {
+                            self.preserve();
+                        }
                     }
                     self.stack.push(s)
                 }

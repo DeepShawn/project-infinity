@@ -68,6 +68,8 @@ impl Survey {
             "sandbox" if self.ferry && app.spot("export").is_some() => "export",
             "sandbox" if self.ferry && app.spot("tab:2").is_some() => "tab:2",
             "sandbox" if self.ferry => "menu",
+            "reef" if self.travel && app.spot("reef-file").is_some() => "reef-file",
+            "reef" if self.travel => "reef-send",
             "home" if self.travel && app.spot("journey").is_some() => "journey",
             "home" if self.travel => "table",
             "journey" if self.travel && app.spot("carry").is_some() => "carry",
@@ -90,6 +92,7 @@ impl Survey {
         // The ferry observation contains only the numeric dial, time,
         // navigation and validation fields. It runs in timed checks only.
         let flight = match view {
+            "reef" if self.travel => Some(app.peek()),
             "beacon" if self.coast => Some(app.peek()),
             "umbra" if self.umbra => Some(app.peek()),
             "loom" if self.loom => Some(app.peek()),
@@ -187,7 +190,11 @@ impl Survey {
                     if let Some(measure) = app.handoff_measure() {
                         log::info!("PROBE measure {measure}");
                     }
+                    if view == "reef" && let Some(value) = next.flight.as_ref() {
+                        log::info!("PROBE reef {} {} {value}", size.0, size.1);
+                    }
                     let extras: &[&str] = match (view, control) {
+                        ("reef", "reef-send") => &["reef-more"],
                         ("home", "table") => &["inbox", "studio"],
                         ("studio", "back") => &["echo"],
                         ("chamber", "m0") => &["relay"],

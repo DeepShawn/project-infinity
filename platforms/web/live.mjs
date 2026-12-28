@@ -31,8 +31,12 @@ const picture = async (name) => {
     const ready = name === 'home' ? Math.max(3.5, t + 1.2) : t + 0.75
     await page.waitForFunction(at => JSON.parse(window.infinity.game.stats()).time >= at, ready)
   }
+  if (name !== 'lab') {
+    await page.waitForFunction(() => JSON.parse(window.infinity.game.stats()).transitioning === false)
+  }
   const state = await page.evaluate(() => ({
     page: location.pathname, screen: window.infinity?.game.screen(),
+    transitioning: window.infinity && JSON.parse(window.infinity.game.stats()).transitioning,
     frames: window.infinity?.frames, online: navigator.onLine, time: performance.now(),
   }))
   result.steps.push({ name, ...state })
@@ -711,6 +715,55 @@ try {
     assert.equal((await read()).level,'合唱时钟')
     result.route=route
   }
+  {
+    await page.goto('about:blank')
+    const home=await page.goto(url.href,{waitUntil:'domcontentloaded'})
+    assert.equal(home?.fromServiceWorker(),true)
+    await enter('home')
+    await tap('braid')
+    await enter('braid')
+    await tap('phase-sea')
+    await enter('ripple')
+    await tap('draw-reef')
+    await enter('reef')
+    await watch('solving',false)
+    const [x,y,w,h]=await page.evaluate(()=>[...window.infinity.game.spot('reef-map')])
+    for(const [i,row] of [6,9,12,15].entries()){
+      await page.touchscreen.tap(x+w*23/48,y+h*row/32)
+      await watch('rocks',i+1)
+      await watch('painting',false)
+    }
+    await watch('solving',false)
+    const drawn=await read()
+    assert.deepEqual(drawn.sites,[862,926])
+    await picture('offline-reef')
+    await tap('reef-send')
+    const sent=page.waitForEvent('download')
+    await tap('reef-file')
+    const file=await sent
+    assert.equal(file.suggestedFilename(),'wave-map.infinity')
+    const paper=await readFile(await file.path())
+    assert.equal(paper.length,32)
+    assert.ok(paper.includes(Buffer.from('REEF')))
+    await writeFile(join(out,'wave-map.infinity'),paper)
+    const receipt=new URL(url)
+    receipt.hash='w='+paper.toString('base64url')
+    await page.goto('about:blank')
+    const opened=await page.goto(receipt.href,{waitUntil:'domcontentloaded'})
+    assert.equal(opened?.fromServiceWorker(),true)
+    await enter('reef')
+    await watch('guest',true)
+    const guest=await read()
+    assert.equal(guest.phase,0)
+    assert.equal(guest.correct,false)
+    const [px,py,pw,ph]=await page.evaluate(()=>[...window.infinity.game.spot('reef-phase')])
+    await page.touchscreen.tap(px+pw*15/23,py+ph/2)
+    await watch('phase',15)
+    const solution=await read()
+    assert.equal(solution.correct,true)
+    await picture('offline-reef-solution')
+    result.reef={drawn,guest,solution,code:paper.toString('base64url')}
+  }
   await context.setOffline(false)
   const lab = await page.goto(new URL('lab.html', url).href)
   assert.equal(lab?.status(), 200)
@@ -726,7 +779,8 @@ try {
   assert.equal(result.trials.find(t => t.id === 'axiom')?.hash,'145b92a6c9a404f9')
   assert.equal(result.trials.find(t=>t.id==='braid')?.hash,'8bf193f2ad8b3e2a')
   assert.equal(result.trials.find(t=>t.id==='ripple')?.hash,'49acfd16b2471eb1')
-  assert.ok(result.trials.length >= 43 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t=>t.id==='reef')?.hash,'03223a6a8702e737')
+  assert.ok(result.trials.length >= 44 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])

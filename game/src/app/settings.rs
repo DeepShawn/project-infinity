@@ -408,7 +408,7 @@ impl Screen for Settings {
         }
         if wipe {
             clear_journey(&mut q);
-            for k in ["visit", "explore", "annals", crate::courier::KEY, crate::braid::exposure::SLOT, crate::ripple::SLOT] {
+            for k in ["visit", "explore", "annals", crate::courier::KEY, crate::braid::exposure::SLOT, crate::ripple::SLOT,crate::reef::SLOT,crate::reef::INCOMING] {
                 cx.host.save(k, None)
             }
             self.cleared = 3.0;

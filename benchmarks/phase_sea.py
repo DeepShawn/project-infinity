@@ -40,7 +40,7 @@ def edges(room, port):
 def measure(connections, towers, phase):
     height = [0.] * (WIDTH * HEIGHT)
     velocity = height.copy()
-    samples = ([], [])
+    samples = [[] for _ in towers]
     for tick in range(192):
         velocity = [v * 0.96 for v in velocity]
         for i, j in connections:

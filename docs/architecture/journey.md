@@ -59,6 +59,20 @@
 
 底片文件上限 64 字节。它是一个只有 `UMB1` 的 `Profile`，内容是两个小端 u16。相对起点的秒数范围为 0 至 720。取史开关在 0 至 7 之间，最低位对应科贡斯，其次为娜玛港、苏玛。值 1 代表留书后的历史。先按上述范围和完整重编码校验，进入观测台后再按本机生成的星历与两段历史检验成片。随档案带入的数字本身不足以点亮成功提示。
 
+## 行囊版本 7 至 11
+
+写出时按实际包含的最高版本区块选择 `PASS`。读取时检查标记与内容是否对应，旧版本的区块可以共存。
+
+| 行囊版本 | 引入版本 | 区块 | 内容 |
+| --- | --- | --- | --- |
+| 7 | 0.13.0 | `ROCK` | 四维拓印 |
+| 8 | 0.15.0 | `TEST` | 世界校样 |
+| 9 | 0.16.0 | `SEAM` | 星路曝光记录 |
+| 10 | 0.18.0 | `WAVE` | 三片海岸的[潮印](../research/ripple.md) |
+| 11 | 0.19.0 | `ISLE` | [绘海](../research/reef.md)的个人草稿 |
+
+`ISLE` 是 20 字节的位图。按行优先顺序依次编号 160 格，每字节从低位起读。两个波源所在格必须为海水。清空或撤销最后一笔后删除这个区块。在副本中删除时，覆盖记录会屏蔽底稿的原值，切回本机不影响另一份旅程。撤销栈、接收的题卡、试调角度与回信都不随旅程导出。独立分享使用单块 `REEF` 世界文件，收件设备重新解算两座塔。
+
 ## 复测
 
 用 `cargo test --locked -p inf-game app::journey` 测试损坏、过新、错代、覆盖、重启、改动后再次导出和设备设置隔离。在 Linux 安装 Xvfb、xdotool、ImageMagick 及项目桌面依赖，编译静态网页和原生窗口，在仓库根目录执行以下命令。
@@ -67,7 +81,7 @@
 cargo build --locked -p inf-native
 export INFINITY_DESKTOP="$PWD/target/debug/infinity"
 cd platforms/web
-npx playwright test --project=phone-webgl --workers=1 --retries=0 --grep @travel tests/journey.spec.ts tests/relay.spec.ts tests/ferry-trip.spec.ts tests/loom-trip.spec.ts
+npx playwright test --project=phone-webgl --workers=1 --retries=0 --grep @travel tests/journey.spec.ts tests/relay.spec.ts tests/ferry-trip.spec.ts tests/loom-trip.spec.ts tests/imprint.spec.ts tests/reef.spec.ts
 ```
 
 浏览器用触摸控制暂停三体世界并下载文件。独立 Linux 进程用系统参数打开文件，通过 X11 点击进入、查看沙盒、打开图纸并切换回声，再导出一份新文件。浏览器重新选择新文件，读回回声图纸和三体世界。程序只向测试驱动提供已经绘制的触控位置和数字摘要。测试驱动不改游戏状态或写入存档目录。

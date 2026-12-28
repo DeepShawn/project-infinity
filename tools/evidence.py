@@ -305,6 +305,57 @@ def imprint_trip(folder, out):
             "各层面数相同，越界差值小于十亿分之一。详见[逐步读数](imprint-trip.json)。"]
 
 
+def reef_trip(folder, out):
+    """The native guest gets only the chart. Check it against the direct solver."""
+    import base64
+    import csv
+    reports = list((folder / "travel").rglob("reef-trip.json"))
+    require(len(reports) == 1, "缺少绘海往返记录")
+    root = reports[0].parent
+    data = json.loads(reports[0].read_text())
+    native = root / "native"
+    record = json.loads((native / "native-reef.json").read_text())
+    require(data["record"] == record, "网页与原生记录不一致")
+    with (ROOT / "tests/reef.csv").open() as f:
+        ref = next(row for row in csv.DictReader(f) if row["chart"] == "infinity")
+    sites = [int(ref[k]) for k in ("dark", "bright")]
+    expected = int(ref["degrees"]) // 15
+    table = [list(map(int, ref[k].split())) for k in ("dark_readings", "bright_readings")]
+
+    def check(q, phase, guest, reply):
+        require(q["guest"] == guest and q["reply"] == reply and q["phase"] == phase
+                and q["panel"] == "water" and not q["painting"] and not q["solving"]
+                and q["rocks"] == len(ref["tiles"].split()) and q["sites"] == sites
+                and q["readings"] == [row[phase] for row in table]
+                and q["correct"] == (phase == expected), f"绘海复测不一致，档位 {phase}")
+
+    check(data["author"], 0, False, False)
+    check(data["verified"], expected, True, True)
+    check(data["restored"], 0, False, False)
+    require(len(record["readings"]) == expected + 1, "缺少逐档调相记录")
+    for i, reading in enumerate(record["readings"]):
+        check(reading, i, True, False)
+    names = [f"phase-{i}" for i in range(expected + 1)] + ["reply"]
+    require([s["name"] for s in record["steps"]] == names, "绘海原生窗口操作不完整")
+    for step in record["steps"]:
+        shot = native / (step["name"] + ".png")
+        require(hashlib.sha256(shot.read_bytes()).hexdigest() == step["sha256"], "绘海截图不符")
+    card, answer = root / "wave-map.infinity", native / "wave-answer.infinity"
+    require(card.read_bytes() != answer.read_bytes()
+            and base64.urlsafe_b64encode(card.read_bytes()).decode().rstrip("=") == data["code"],
+            "海图和回信错误")
+    for paper, key in [(card, "sha256"), (answer, "replySha256")]:
+        raw = paper.read_bytes()
+        require(0 < len(raw) <= 64 and b"REEF" in raw and hashlib.sha256(raw).hexdigest() == data[key],
+                "绘海文件不符")
+        shutil.copyfile(paper, out / paper.name)
+    shutil.copyfile(reports[0], out / "reef-trip.json")
+    return ["", "## 绘海", "",
+            f"触控视口一笔画出 ∞，导出 [{card.stat().st_size} 字节海图](wave-map.infinity)。"
+            "Linux 窗口逐档调相，按两座塔的实测强度判定并[回信](wave-answer.infinity)。"
+            "网页重开核对正确相位和原稿，读数与独立积分一致。详见[往返记录](reef-trip.json)。"]
+
+
 def loom_trip(folder, out):
     import base64
     reports = list((folder / "travel").rglob("loom-trip.json"))
@@ -452,6 +503,7 @@ def collect(kind, folder, out):
         summary += ferry_trip(folder, out)
         summary += loom_trip(folder, out)
         summary += imprint_trip(folder, out)
+        summary += reef_trip(folder, out)
     (out / "TEST-REPORT.md").write_text("\n".join(summary) + "\n")
     for src in ["CHANGELOG.md", "docs/review/devices.md", "assets/fonts/OFL.txt"]:
         shutil.copyfile(ROOT / src, out / Path(src).name)

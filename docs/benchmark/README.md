@@ -1,5 +1,6 @@
 # 测量方式与结果
 
+- [0.19.0 绘海](reef-0.19.0/README.md) 复测五轮，每轮 321 张海图。分开记录解波、塔位搜索及题卡编解码。
 - [0.7.1 地形逐帧对照](terrain-0.7.1/README.md) 复测地表与两生街。绘制调用、像素读回和单独计时分开记录。
 - [0.2.1 半小时实测](endurance-0.2.1/README.md) 涵盖五个实时场景，含原始采样、统计口径和软件渲染限制。
 - [正式实验室](https://deepshawn.github.io/project-infinity/lab.html) 可以导出本机 JSON。读数含义与降档条件见[性能架构](../architecture/performance.md)。

@@ -19,7 +19,7 @@ mod view;
 pub(super) use view::Passage;
 
 // These names are private to the engine. No untrusted file chooses a storage key.
-const FILES: [(&str, &[u8; 4]); 19] = [
+const FILES: [(&str, &[u8; 4]); 20] = [
     ("profile", b"PROF"),
     ("explore", b"EXPL"),
     ("annals", b"ANNA"),
@@ -39,6 +39,7 @@ const FILES: [(&str, &[u8; 4]); 19] = [
     (crate::axiom::book::SLOT, b"TEST"),
     (crate::braid::exposure::SLOT, b"SEAM"),
     (crate::ripple::SLOT, b"WAVE"),
+    (crate::reef::SLOT, b"ISLE"),
 ];
 const PASS: &[u8; 4] = b"PASS";
 const V1: u16 = 1;
@@ -51,6 +52,7 @@ const WITH_CASTS: u16 = 7;
 const WITH_CLAIMS: u16 = 8;
 const WITH_CUT: u16 = 9;
 const WITH_WAVES: u16 = 10;
+const WITH_REEFS: u16 = 11;
 const LIMIT: usize = 24 << 20;
 const INDEX: &str = "transfer_index";
 const BASE: &str = "transfer_base";
@@ -89,6 +91,7 @@ struct Summary {
     claims: Option<usize>,
     pins: Option<usize>,
     shores: Option<usize>,
+    rocks: Option<u32>,
     scripts: usize,
     courier: usize,
     world: Option<(u64, usize)>,
@@ -263,6 +266,9 @@ impl Pack {
         if s.raw(b"WAVE").is_some() {
             s.put(PASS, &WITH_WAVES);
         }
+        if s.raw(b"ISLE").is_some() {
+            s.put(PASS, &WITH_REEFS);
+        }
         let mut pack = Self::inspect(s)?;
         pack.info.omitted = omitted;
         Some(pack)
@@ -278,7 +284,9 @@ impl Pack {
     fn inspect(mut s: Save) -> Option<Self> {
         if s.kind != Kind::Profile
             || s.get::<u16>(PASS).ok()??
-                != if s.raw(b"WAVE").is_some() {
+                != if s.raw(b"ISLE").is_some() {
+                    WITH_REEFS
+                } else if s.raw(b"WAVE").is_some() {
                     WITH_WAVES
                 } else if s.raw(b"SEAM").is_some() {
                     WITH_CUT
@@ -354,6 +362,9 @@ impl Pack {
                     info.cities = eras.len()
                 }
             }
+        }
+        if let Some(d) = s.raw(b"ISLE") {
+            info.rocks = Some(crate::reef::Chart::read(d)?.count());
         }
         if let Some(d) = s.raw(b"WAVE") {
             info.shores = Some(crate::ripple::Plates::read(d)?.count());

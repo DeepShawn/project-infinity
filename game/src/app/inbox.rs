@@ -14,6 +14,9 @@ use inf_renderer::Align;
 
 fn open(save: &Save, tier: usize, file: bool) -> Option<Box<dyn Screen>> {
     match save.kind {
+        Kind2::World if save.raw(crate::reef::mail::KEY).is_some() => {
+            Some(Box::new(super::reef::Artist::guest(crate::reef::mail::Letter::read(save)?)?))
+        }
         Kind2::World if save.raw(crate::axiom::rule::KEY).is_some() => {
             Some(Box::new(super::axiom::Desk::guest(crate::axiom::rule::Note::read(save)?)?))
         }
@@ -54,6 +57,10 @@ pub(super) fn letter(code: &str, tier: usize) -> Option<Box<dyn Screen>> {
     let body = text.split_once("#w=").map_or(text, |x| x.1).split('&').next()?;
     open(&Save::from_code(body, &[]).ok()?, tier, false)
 }
+fn reef(bytes:&[u8])->Option<crate::reef::mail::Letter>{
+    if bytes.len()>64 || !bytes.starts_with("∞W".as_bytes()){return None;}
+    crate::reef::mail::Letter::read(&Save::bounded(bytes,&[],64).ok()?)
+}
 fn axiom(bytes:&[u8])->Option<crate::axiom::rule::Note>{
     if bytes.len()>64 || !bytes.starts_with("∞W".as_bytes()){return None;}
     crate::axiom::rule::Note::read(&Save::bounded(bytes,&[],64).ok()?)
@@ -73,9 +80,10 @@ fn cast(bytes:&[u8])->Option<Save>{
     Some(s)
 }
 pub(super) fn is_preview(bytes: &[u8]) -> bool {
-    bytes.starts_with("∞P".as_bytes()) || bytes.starts_with("∞R".as_bytes()) || flight_card(bytes).is_some() || puzzle(bytes).is_some() || cast(bytes).is_some() || axiom(bytes).is_some()
+    bytes.starts_with("∞P".as_bytes()) || bytes.starts_with("∞R".as_bytes()) || flight_card(bytes).is_some() || puzzle(bytes).is_some() || cast(bytes).is_some() || axiom(bytes).is_some() || reef(bytes).is_some()
 }
 pub(super) fn preview(bytes: &[u8]) -> Option<Box<dyn Screen>> {
+    if let Some(c)=reef(bytes){return Some(Box::new(super::reef::Artist::guest(c)?))}
     if let Some(c)=axiom(bytes){return Some(Box::new(super::axiom::Desk::guest(c)?))}
     if let Some(c) = cast(bytes) {return Some(Box::new(super::imprint::Desk::guest(&c)?))}
     if let Some(c) = puzzle(bytes) { return Some(Box::new(super::loom::Desk::guest(c))) }

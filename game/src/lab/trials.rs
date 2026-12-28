@@ -23,6 +23,7 @@ pub const TRIALS: &[Trial] = &[
     Trial { id: "braid", group: SHAPES, name: "星路 · 同一刻", about: "用十种三体开局留下三束不同时的信号，转动切面让它们同时出现。逐个求出一张底片与三条星轨的全部交点。", run: braid::trial },
     Trial { id: "maze", group: SHAPES, name: "四维迷宫", about: "三维里走不通、四维里走得通：四十座迷宫，每一座都验证两遍。", run: maze },
     Trial { id: "kepler", group: PULL, name: "开普勒轨道", about: "一颗很扁的行星绕三百圈。能量不能漏，位置要与四百年前的公式对得上。", run: kepler },
+    Trial { id: "reef", group: PULL, name: "绘海", about: "画一段礁石，在新的海岸上寻找两座灯塔，寄一道只有唯一解的题。对方能复算并寄回答案吗？", run: reef::trial },
     Trial { id: "ripple", group: PULL, name: "相位海", about: "同一座海岸，两个信号源。改变它们的相位，穿过一对门，在一座灯塔平息波动，在另一座让波动变强。", run: ripple::trial },
     Trial { id: "axiom", group: PULL, name: "世界校样", about: "七档引力与七档初速，从同一条八字轨道推演 49 年样本。实测哪些能推翻猜想，再用一封回信独立复算。", run: axiom::trial },
     Trial { id: "eight", group: PULL, name: "三体「8」字", about: "三颗同样重的星追着彼此走一个 8 字。走完一圈，要回到出发的地方。", run: eight },
@@ -561,6 +562,7 @@ pub(super) fn township() -> (Land, Gifts) {
 mod axiom;
 mod braid;
 mod ripple;
+mod reef;
 mod chime;
 mod courier;
 mod relay;

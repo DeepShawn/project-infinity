@@ -22,7 +22,7 @@ export class Game {
   }
   screen(): Promise<string> { return this.page.evaluate(() => (window as Hooks).infinity!.game.screen()) }
   async peek(): Promise<Record<string, number | string | boolean>> { return JSON.parse(await this.page.evaluate(() => (window as Hooks).infinity!.game.peek())) }
-  async stats(): Promise<{ backend: string; width: number; height: number; time: number }> { return JSON.parse(await this.page.evaluate(() => (window as Hooks).infinity!.game.stats())) }
+  async stats(): Promise<{ backend: string; width: number; height: number; time: number; transitioning: boolean }> { return JSON.parse(await this.page.evaluate(() => (window as Hooks).infinity!.game.stats())) }
   frames(): Promise<number> { return this.page.evaluate(() => (window as Hooks).infinity!.frames) }
   /** Where a control is, once it has come to rest: many of them glide into place. */
   async spot(name: string): Promise<{ x: number; y: number; w: number; h: number }> {
@@ -101,6 +101,11 @@ export class Game {
   /** Keep the browser capture and WebGPU texture readback separate. On a
    * software adapter Chromium can omit the GPU surface from the former. */
   async capture(name: string) {
+    // A newly interactive screen can still be covered by the outgoing
+    // frame. Wait only while the engine reports a transition.
+    if ((await this.stats()).transitioning) {
+      await this.page.waitForFunction(() => JSON.parse((window as Hooks).infinity!.game.stats()).transitioning === false)
+    }
     const surface = await this.page.screenshot({path:this.info.outputPath(name + '.png')})
     if (!this.webgpu) return
     expect((await this.stats()).backend).toBe('BrowserWebGpu')

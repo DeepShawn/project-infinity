@@ -161,11 +161,11 @@ impl Game {
         let cached = r.deep.cached();
         let (candidates, drawn) = r.land.terrain_counts();
         let q = r.quality();
-        format!(r#"{{"backend":{},"gpu":{},"tier":{},"choice":{},"scale":{:.3},"depth":{},"views":{},"warnings":{},"limited":{},"webs":{},"galaxies":{},"submitted":{},"characters":{},"terrain":{candidates},"terrainDrawn":{drawn},"ms":{:.2},"time":{:.3},"width":{},"height":{}}}"#,
+        format!(r#"{{"backend":{},"gpu":{},"tier":{},"choice":{},"scale":{:.3},"depth":{},"views":{},"warnings":{},"limited":{},"webs":{},"galaxies":{},"submitted":{},"characters":{},"terrain":{candidates},"terrainDrawn":{drawn},"ms":{:.2},"time":{:.3},"transitioning":{},"width":{},"height":{}}}"#,
             quoted(&r.gpu.caps.backend), quoted(&r.gpu.caps.name),
             g.tier, g.choice(), q.scale, q.depth, q.views,
             g.warnings, g.constrained(), cached.0, cached.1, r.presented, r.text.character_count(),
-            g.ms, self.app.time(), s.0, s.1)
+            g.ms, self.app.time(), self.app.transitioning(), s.0, s.1)
     }
     /// What the engine draws right now, as RGBA at the full canvas width and height, read back
     /// from the graphics card. Shows what was computed even where the page's canvas cannot be seen.

@@ -71,17 +71,28 @@ impl Coast {
             a = Act::Help
         }
         let head = Box2 {
-            x: l + 48. * u,
+            x: l + 50. * u,
             y: t,
-            w: w - 96. * u,
+            w: w - 159. * u,
             h: 50. * u,
         };
         let pool = &self.pool;
+        if p.pill(
+            id("draw-reef"),
+            l + w - 107. * u,
+            y - 16. * u,
+            54. * u,
+            32. * u,
+            "绘海",
+            false,
+        ) {
+            a = Act::Draw
+        }
         head.label(
             p,
             y,
             18. * u,
-            &format!("相位海   /   0{}  {}", pool.room + 1, NAMES[pool.room]),
+            &format!("相位海 · {}", NAMES[pool.room]),
             IVORY,
         );
         let rest = h - 58. * u;
@@ -150,13 +161,7 @@ impl Coast {
         };
         let v: [f32; N] = std::array::from_fn(|i| phase.value(slice[i]));
         let position = |i: usize| (x + pitch * (i % W) as f32, y + pitch * (i / W) as f32);
-        for row in 0..H - 1 {
-            for col in 0..W - 1 {
-                let i = cell(col, row);
-                let (l, t) = position(i);
-                p.ui.ripple(l, t, pitch, pitch, [v[i], v[i + 1], v[i + W], v[i + W + 1]]);
-            }
-        }
+        super::surface(p, x, y, pitch, &v);
         if b.room != 0 {
             let mid = x + 0.5 * w;
             for row in 0..H {

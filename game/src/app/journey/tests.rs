@@ -568,3 +568,30 @@ fn the_wave_page_carries_four_bytes_and_checks_each_shore(){
     assert!(switch(&mut host,&mut player,None));
     assert!(host.load(SLOT).is_none());
 }
+
+#[test]
+fn a_chart_saves_only_the_coast_not_the_other_players_answer(){
+    use crate::reef::{Chart,INCOMING,SLOT};
+    let mut host=Quiet::default();
+    let mut player=Profile::default();
+    let mut chart=Chart::default();
+    chart.line(23,71,true);
+    let bytes=chart.write();
+    host.save(SLOT,Some(&bytes));
+    host.save(INCOMING, Some(b"guest"));
+    let pack=Pack::collect(&host,&player).unwrap();
+    assert_eq!(pack.info.rocks,Some(4));
+    assert_eq!(pack.base.raw(b"ISLE"),Some(bytes.as_slice()));
+    assert_eq!(pack.base.get::<u16>(PASS),Ok(Some(WITH_REEFS)));
+    let mut old=pack.base.clone();
+    old.put(PASS,&WITH_WAVES);
+    assert!(Pack::inspect(old).is_none());
+    let mut forged=pack.base.clone();
+    forged.put(b"ISLE",&[1u8,12,6,20]);
+    assert!(Pack::inspect(forged).is_none());
+    host.save(SLOT,None);
+    assert!(switch(&mut host,&mut player,Some(pack)));
+    assert_eq!(host.load(SLOT).unwrap(),bytes);
+    assert!(switch(&mut host,&mut player,None));
+    assert!(host.load(SLOT).is_none());
+}
