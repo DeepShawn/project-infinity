@@ -307,7 +307,9 @@ if (binary) {
   }
 
   test('网页行囊在 Linux 修改图纸后回到手机浏览器 @travel', async ({ browser, page }, info) => {
-    test.setTimeout(360_000)
+    // Entire tour on a software WebGL runner, including a second profile.
+    // Keep individual interaction and native process limits independent.
+    test.setTimeout(600_000)
     const origin = await new Game(page, info).open()
     const sentArray=await listen(origin,true)
     const sentTape=await calibratedCoast(origin,true)
@@ -340,6 +342,9 @@ if (binary) {
     await leaveRoom(origin)
     const sentClock=await calibrate(origin,true)
     const { path, frozen } = await portable(origin, info, true)
+    // After the download survives the sender's exit, the native window
+    // and the clean receiver can use the full software renderer budget.
+    await page.close()
     origin.clean()
     const output = info.outputPath('native')
     const script = ['-a', '-s', '-screen 0 1280x800x24', 'python3', '../../tools/travel_check.py', binary, path, output]

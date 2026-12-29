@@ -37,11 +37,26 @@ cleanup() {
 }
 trap cleanup EXIT
 sim 300 bootstatus "$phone" -b >"$out/boot.txt"
-sim 90 install "$phone" "$app"
+# CoreSimulator can finish installing after its client times out. Accept
+# this case only if the installed version and executable bytes match.
+if sim 90 install "$phone" "$app"; then
+    :
+else
+    code=$?
+    [[ $code -eq 124 ]] || exit "$code"
+    printf '%s install timed out, checking installed code\n' "$(date -u +%FT%TZ)" | tee -a "$out/stages.txt" >&2
+    installed=$(sim 60 get_app_container "$phone" "$id" app)
+    python3 -c '
+import json, sys
+from pathlib import Path
+from tools.ios_check import installation
+print(json.dumps(installation(Path(sys.argv[1]), Path(sys.argv[2])), indent=2))
+' "$app" "$installed" > "$out/installed.json"
+fi
 # Resolve the fresh installation's container before the app competes with
 # CoreSimulator for the machine. Never copy artifacts from a previous test.
 folder=$(sim 45 get_app_container "$phone" "$id" data)
-test -d "$folder"
+test -d "$folder" && test ! -e "$folder/Library/Application Support/Infinity/selftest" || exit 1
 test ! -e "$out/title.png" && test ! -e "$out/selftest" || exit 1
 # The log of the app comes through its console.
 printf '%s simctl launch\n' "$(date -u +%FT%TZ)" | tee -a "$out/stages.txt"

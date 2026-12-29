@@ -280,7 +280,7 @@ jobs:
     name: 网页与原生双向迁移
     needs: web
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       CARGO_PROFILE_DEV_DEBUG: 0
       LP_NUM_THREADS: 3

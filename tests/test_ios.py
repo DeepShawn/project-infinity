@@ -5,7 +5,7 @@ import tempfile
 import unittest
 import zlib
 
-from tools.ios_check import BUNDLE, confirm_ios, screen
+from tools.ios_check import BUNDLE, confirm_ios, installation, screen
 
 
 def chunk(name, data):
@@ -52,3 +52,49 @@ class SimulatorCheckTests(unittest.TestCase):
                 console.write_text(broken)
                 with self.assertRaises(ValueError):
                     confirm_ios(root)
+
+
+class InstallationTests(unittest.TestCase):
+    def setUp(self):
+        import plistlib
+        from shutil import copytree
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.built = Path(tmp.name) / "built.app"
+        self.inside = Path(tmp.name) / "installed.app"
+        self.built.mkdir()
+        self.info = dict(CFBundleIdentifier=BUNDLE, CFBundleExecutable="Infinity",
+                         CFBundleShortVersionString="1.2.3", CFBundleVersion="101")
+        (self.built / "Info.plist").write_bytes(plistlib.dumps(self.info))
+        for name in ("Infinity", "Infinity.debug.dylib"):
+            (self.built / name).write_bytes(name.encode())
+        copytree(self.built, self.inside)
+
+    def test_installed_debug_code_must_come_from_the_current_build(self):
+        evidence = installation(self.built, self.inside)
+        self.assertEqual(set(evidence["files"]), {"Infinity", "Infinity.debug.dylib"})
+        for name in evidence["files"]:
+            path = self.inside / name
+            data = path.read_bytes()
+            path.write_bytes(data[::-1])
+            with self.assertRaises(ValueError):
+                installation(self.built, self.inside)
+            path.write_bytes(data)
+        (self.inside / "Infinity.debug.dylib").unlink()
+        with self.assertRaises(ValueError):
+            installation(self.built, self.inside)
+
+    def test_only_an_independent_app_container_can_confirm_installation(self):
+        import plistlib
+        with self.assertRaises(ValueError):
+            installation(self.built, self.built)
+        for k in self.info:
+            (self.inside / "Info.plist").write_bytes(plistlib.dumps(dict(self.info, **{k:"wrong"})))
+            with self.assertRaises(ValueError):
+                installation(self.built, self.inside)
+        (self.inside / "Info.plist").write_bytes((self.built / "Info.plist").read_bytes())
+        p = self.inside / "Infinity"
+        p.unlink()
+        p.symlink_to(self.built / "Infinity")
+        with self.assertRaises(ValueError):
+            installation(self.built, self.inside)

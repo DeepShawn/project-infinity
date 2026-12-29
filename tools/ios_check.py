@@ -11,6 +11,38 @@ import zlib
 BUNDLE = "io.github.deepshawn.infinity"
 
 
+def installation(built, installed):
+    """A timed-out install can be recovered only with the exact simulator code."""
+    import plistlib
+
+    if built.resolve() == installed.resolve():
+        raise ValueError("模拟器安装位置指向构建目录")
+
+    def read(root):
+        with (root / "Info.plist").open("rb") as f:
+            info = plistlib.load(f)
+        if info["CFBundleIdentifier"] != BUNDLE or info["CFBundleExecutable"] != "Infinity":
+            raise ValueError("模拟器应用标识不符")
+        result = dict(version=info["CFBundleShortVersionString"], build=info["CFBundleVersion"])
+        # In recent Xcode versions the launcher may delegate to a debug dylib.
+        files = [root / "Infinity", *sorted(root.glob("*.dylib"))]
+        result["files"] = {}
+        for p in files:
+            if p.is_symlink() or not p.is_file() or not p.stat().st_size:
+                raise ValueError("模拟器可执行文件不完整")
+            h = hashlib.sha256()
+            with p.open("rb") as f:
+                for buf in iter(lambda: f.read(1 << 20), b""):
+                    h.update(buf)
+            result["files"][p.name] = h.hexdigest()
+        return result
+
+    reference = read(built)
+    if read(installed) != reference:
+        raise ValueError("模拟器中的构建或代码不同")
+    return reference
+
+
 def screen(png):
     # A busy Mac can write the image but stall while simctl closes the connection.
     # Only accept a complete image from this invocation. Check every chunk including IEND.
