@@ -31,7 +31,7 @@ export function handbook(finish: (code?: string) => void): HTMLDialogElement {
         modal.close()
       }
     })
-    // Read only the five pre-authored local game addresses. Never load the
+    // Read only the pre-authored local game addresses. Never load the
     // game inside its own reader. Browser Back closes the whole handbook.
     content.addEventListener('click', e => {
       const link = (e.target as Element).closest('a')

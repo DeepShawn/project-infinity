@@ -190,7 +190,7 @@ try {
     const articles=await book.locator('article:visible').count()
     const stations=await book.locator('.stations a').count()
     const answers=await book.locator('details.answer[open]').count()
-    assert.ok(articles>=40)
+    assert.ok(articles>=41)
     assert.equal(stations,24)
     assert.equal(answers,0)
     assert.equal(await book.locator('#edition').textContent(),result.build)
@@ -205,6 +205,46 @@ try {
     await page.waitForFunction(n=>window.infinity.frames>n,opened[0])
     result.wiki={match,articles,stations,answers,bookmark,opened,read,resumed:await stamp()}
   }
+  // Follow the installed reader's actual link without replacing the game.
+  // A subscriber can reconstruct the two paths from this evidence alone.
+  {
+    await tap('wiki')
+    const book=page.frameLocator('dialog.handbook iframe')
+    await book.locator('.lesson').tap()
+    assert.equal(await book.locator('#twins .answer[open]').count(),0)
+    await book.locator('#twins a[href^="./#w="]').tap()
+    await enter('twins')
+    const read=()=>page.evaluate(()=>JSON.parse(window.infinity.game.peek()))
+    const start=await read()
+    assert.deepEqual(start.next,[1,2,10,11,12,14,21,23])
+    assert.equal(start.received,false)
+    const trace=[]
+    for(const [i,port] of [1,11,0,14,21,0].entries()){
+      if(i===3){
+        await tap('twin-hint')
+        await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).guide)
+        await picture('twin-mirror')
+      }
+      if(i>=3)assert.equal((await read()).clue,port)
+      await tap('twin-port:'+port)
+      await page.waitForFunction(n=>{
+        const s=JSON.parse(window.infinity.game.peek())
+        return s.path.length===n && !s.moving
+      },i+2)
+      const now=await read()
+      assert.equal(now.path.at(-1),port)
+      assert.equal(now.solved,i===5)
+      trace.push(now)
+    }
+    assert.ok(Math.abs(trace[2].angle-31.586338096528)<1e-9)
+    assert.deepEqual(trace[2].blocked,[1,11])
+    assert.equal(trace[5].angle,0)
+    await picture('twin-home')
+    result.twins={start,trace}
+    await tap('twin-back')
+    await enter('home')
+  }
+  await unreachable('twins')
   await tap('letter')
   await enter('letter')
   await page.waitForFunction(() => JSON.parse(window.infinity.game.peek()).stage === 1)
@@ -1765,11 +1805,12 @@ try {
   assert.equal(result.trials.find(t=>t.id==='narrows')?.hash,'24000becec071245')
   assert.equal(result.trials.find(t=>t.id==='returning')?.hash,'3cff55c93bede970')
   assert.equal(result.trials.find(t=>t.id==='caustic')?.hash,'d8b2b304dfa7ceaf')
-  assert.ok(result.trials.length >= 59 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t=>t.id==='twins')?.hash,'73ae93d19d053785')
+  assert.ok(result.trials.length >= 60 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])
-  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯、三城同刻、指星、拓印、合唱时钟、星路、相位海、绘海、一箭双界、星雨、指尖测光、归光钟、悬钟、叩门、听见第四维、盲听寻址、逆潮、双灯求救、第七星、四次补拍、暗星天平、万象星盘、再转一圈、断星来信、引力渡口、先到的我与一星五影通过')
+  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯、三城同刻、指星、拓印、合唱时钟、星路、相位海、绘海、一箭双界、星雨、指尖测光、归光钟、悬钟、叩门、听见第四维、盲听寻址、逆潮、双灯求救、第七星、四次补拍、暗星天平、万象星盘、再转一圈、断星来信、引力渡口、先到的我、一星五影与双生星港通过')
   result.complete = true
 } catch (e) {
   result.errors.push(String(e))

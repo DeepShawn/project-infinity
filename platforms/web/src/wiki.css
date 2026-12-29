@@ -64,6 +64,11 @@ p, li { color: var(--body); }
   background: #f5c8870b;
 }
 .first:hover { background: #f5c8871e; }
+.courses { display: flex; flex-wrap: wrap; gap: .55rem 1rem; margin-top: 1.05rem; align-items:center; }
+.courses a { margin-top: 0; min-height: 44px; font-size: .93rem; }
+.lesson { display:inline-flex; align-items:center; text-decoration: none; }
+.lesson:hover { text-decoration: underline; }
+@media print { .courses { display:none; } }
 .search {
   display: flex;
   gap: .8rem;

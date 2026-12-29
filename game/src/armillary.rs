@@ -391,6 +391,7 @@ pub struct Guide {
 
 pub mod spin;
 pub mod detour;
+pub mod twins;
 mod log;
 pub use log::{Log, SLOT};
 

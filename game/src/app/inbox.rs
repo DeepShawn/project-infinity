@@ -14,6 +14,9 @@ use inf_renderer::Align;
 
 fn open(save: &Save, tier: usize, file: bool) -> Option<Box<dyn Screen>> {
     match save.kind {
+        Kind2::World if save.raw(crate::armillary::twins::KEY).is_some() => {
+            Some(Box::new(super::twins::Ports::new(crate::armillary::twins::Course::read(save)?)))
+        }
         Kind2::World if save.raw(crate::armillary::detour::KEY).is_some() => {
             Some(Box::new(super::armillary::Chart::letter(crate::armillary::detour::Card::read(save)?)))
         }
@@ -60,6 +63,10 @@ pub(super) fn letter(code: &str, tier: usize) -> Option<Box<dyn Screen>> {
     let body = text.split_once("#w=").map_or(text, |x| x.1).split('&').next()?;
     open(&Save::from_code(body, &[]).ok()?, tier, false)
 }
+fn twins(bytes:&[u8]) -> Option<crate::armillary::twins::Course> {
+    if bytes.len()>64 || !bytes.starts_with("∞W".as_bytes()) {return None}
+    crate::armillary::twins::Course::read(&Save::bounded(bytes,&[],64).ok()?)
+}
 fn crossing(bytes:&[u8]) -> Option<crate::armillary::detour::Card> {
     if bytes.len()>64 || !bytes.starts_with("∞W".as_bytes()) {return None}
     crate::armillary::detour::Card::read(&Save::bounded(bytes,&[],64).ok()?)
@@ -87,9 +94,10 @@ fn cast(bytes:&[u8])->Option<Save>{
     Some(s)
 }
 pub(super) fn is_preview(bytes: &[u8]) -> bool {
-    bytes.starts_with("∞P".as_bytes()) || bytes.starts_with("∞R".as_bytes()) || flight_card(bytes).is_some() || puzzle(bytes).is_some() || cast(bytes).is_some() || axiom(bytes).is_some() || reef(bytes).is_some() || crossing(bytes).is_some()
+    bytes.starts_with("∞P".as_bytes()) || bytes.starts_with("∞R".as_bytes()) || flight_card(bytes).is_some() || puzzle(bytes).is_some() || cast(bytes).is_some() || axiom(bytes).is_some() || reef(bytes).is_some() || crossing(bytes).is_some() || twins(bytes).is_some()
 }
 pub(super) fn preview(bytes: &[u8]) -> Option<Box<dyn Screen>> {
+    if let Some(c)=twins(bytes) {return Some(Box::new(super::twins::Ports::new(c)))}
     if let Some(c)=crossing(bytes){return Some(Box::new(super::armillary::Chart::letter(c)))}
     if let Some(c)=reef(bytes){return Some(Box::new(super::reef::Artist::guest(c)?))}
     if let Some(c)=axiom(bytes){return Some(Box::new(super::axiom::Desk::guest(c)?))}

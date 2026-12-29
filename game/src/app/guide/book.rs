@@ -207,7 +207,7 @@ mod tests {
                 articles.push(i);
             }
         }
-        assert_eq!(articles.len(), 40);
+        assert_eq!(articles.len(), 41);
         let mut numbers: Vec<_> = articles
             .iter()
             .filter_map(|&i| b.pages[i].station)
@@ -224,9 +224,9 @@ mod tests {
                 .filter(|it| matches(it.ink))
                 .count()
         };
-        assert_eq!(count(|i| matches!(i, Ink::Answer(_))), 9);
-        assert_eq!(count(|i| matches!(i, Ink::Hint(_))), 18);
-        assert_eq!(count(|i| matches!(i, Ink::Card(_))), 5);
+        assert_eq!(count(|i| matches!(i, Ink::Answer(_))), 10);
+        assert_eq!(count(|i| matches!(i, Ink::Hint(_))), 19);
+        assert_eq!(count(|i| matches!(i, Ink::Card(_))), 6);
         assert_eq!(count(|i| matches!(i, Ink::Link(0))), 0);
     }
 
@@ -262,8 +262,9 @@ mod tests {
         }
         assert_eq!(b.search("02 → 12 → 01"), 0);
         assert_eq!(b.search("2.1837"), 0);
+        assert_eq!(b.search("15 → 22 → 01"), 0);
         assert_eq!(b.search("4oieVw"), 0);
-        assert_eq!(b.search("    "), 40);
+        assert_eq!(b.search("    "), 41);
         let t = &b.pages[b.find("triangle")];
         let Ink::Answer(id) = t.items.last().unwrap().ink else {
             panic!()

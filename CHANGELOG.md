@@ -1,5 +1,12 @@
 # 更新记录
 
+## 0.34.0 · 双生星港
+
+- 在首页点 Wiki，选[双生星港](https://deepshawn.github.io/project-infinity/wiki.html#twins)就能跟着手册练习。九颗星，走两圈，让偏转的指北针归零。长按蓝星能先看这一跳的结果。
+- 自选 24 个起点。每条去程都会封住两座星港，可以试错、撤步、只重走后半程，或者找出镜港的规律。过关后从「去星盘」接着玩。
+- 去程结束就能发题，归零后可以寄回双程。网页和原生共用同一份分享码与 `twins.infinity`。旧版无法读这类题卡，行囊格式不变。
+- [技术实验室](https://deepshawn.github.io/project-infinity/lab.html)可以对照同一起点 336 条完整航线，图上按回程编号显示实际偏角。
+
 ## 0.33.1 · 贴身手册
 
 - 原生版首页也能点「Wiki」。同一份[玩家手册](https://deepshawn.github.io/project-infinity/wiki.html)收进本地安装包，目录、关键词、站号、提示和完整解法全都能离线读。可直接试玩文中的五张题卡。

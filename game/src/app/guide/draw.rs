@@ -248,12 +248,23 @@ impl Reader {
                 id("wiki-first"),
                 x,
                 content - 10. * u,
-                w,
+                w * 0.46,
                 45. * u,
-                "第一次玩  ·  三步回家",
+                "三步回家",
                 true,
             ) {
                 action = Action::First
+            }
+            if p.pill(
+                id("wiki-practice"),
+                x + w * 0.46 + 8. * u,
+                content - 10. * u,
+                w * 0.54 - 8. * u,
+                45. * u,
+                "双生星港",
+                true,
+            ) {
+                action = Action::Practice
             }
             content += 48. * u;
         }

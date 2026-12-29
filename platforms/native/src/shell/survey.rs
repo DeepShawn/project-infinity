@@ -69,6 +69,8 @@ impl Survey {
         let control = match view {
             "home" if self.guide => "wiki",
             "guide" if self.guide => "wiki-back",
+            "twins" if self.guide && app.spot("twin-close").is_some() => "twin-close",
+            "twins" if self.guide => "twin-back",
             "armillary" if self.guide && app.spot("post-close").is_some() => "post-close",
             "armillary" if self.guide => "orbit-back",
             "home" if self.documents && app.spot("open-file").is_some() => "open-file",
@@ -166,7 +168,7 @@ impl Survey {
         // The ferry observation contains only the numeric dial, time,
         // navigation and validation fields. It runs in timed checks only.
         let flight = match view {
-            "guide" | "armillary" if self.guide => Some(app.peek()),
+            "guide" | "armillary" | "twins" if self.guide => Some(app.peek()),
             "chamber" if self.acoustic && control!="ruler" => app.acoustic_measure(),
             "sonar" if self.acoustic => Some(app.peek()),
             "axiom" if self.documents => app.handoff_measure(),
@@ -244,11 +246,19 @@ impl Survey {
                     }
                 };
                 if view == "guide" {
-                    for name in ["wiki-first", "wiki-contents", "wiki-pin", "wiki-mark", "wiki-search", "wiki-prev", "wiki-next", "wiki-exit"] {
+                    for name in ["wiki-first", "wiki-practice", "wiki-contents", "wiki-pin", "wiki-mark", "wiki-search", "wiki-prev", "wiki-next", "wiki-exit"] {
                         hit(name);
                     }
-                    for index in 0..40 {
+                    for index in 0..64 {
                         hit(&format!("wiki-item:{index}"));
+                    }
+                } else if view == "twins" {
+                    for name in ["twin-hint", "twin-help", "twin-prev", "twin-next", "twin-again", "twin-undo",
+                                 "twin-launch", "twin-mail", "twin-copy", "twin-link", "twin-file", "twin-reset"] {
+                        hit(name);
+                    }
+                    for index in 0..24 {
+                        hit(&format!("twin-port:{index}"));
                     }
                 }
             }
