@@ -205,3 +205,51 @@ test('光子环 · 舷窗中回收图形设备，重载时保留黑洞所在的�
   await g.capture('lens-recovered')
   g.clean()
 })
+
+test('时间杆 · 按住中点、拖回与松手后停表 @gpu @layout', async ({page, browserName}, info) => {
+  test.slow()
+  const g = await new Game(page, info).open()
+  await g.tap('table')
+  await g.reaches('sandbox')
+  await g.tap('scene:4')
+  await expect.poll(async () => (await g.peek()).scene).toBe('feast')
+  await expect.poll(async () => Number((await g.peek()).tick)).toBeGreaterThan(5)
+  const s = await g.spot('lever')
+  const x = s.x + s.w/2, y = s.y + s.h/2
+  const stopped = async () => {
+    await expect.poll(async () => (await g.peek()).lever).toBe(0)
+    const parked = await g.peek()
+    await g.settle(.22)
+    expect(await g.peek()).toMatchObject({lever:0, tick:parked.tick, hash:parked.hash})
+  }
+  const mouse = browserName !== 'chromium' || info.project.name === 'desktop'
+  const pad = mouse ? null : await page.context().newCDPSession(page)
+  for (const drag of [false, true]) {
+    const from = drag ? y - s.h*.22 : y
+    if (pad) {
+      await pad.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y:from,id:1}]})
+      if (drag) await pad.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y,id:1}]})
+    } else {
+      await page.mouse.move(x,from)
+      await page.mouse.down()
+      if (drag) await page.mouse.move(x,y)
+    }
+    // Release as soon as the handle first reaches zero. The old code
+    // toggled it back on if that happened in the first 300 ms.
+    await page.waitForFunction(() => {
+      const game = (window as unknown as { infinity: { game: { peek():string } } }).infinity.game
+      return JSON.parse(game.peek()).lever === 0
+    })
+    if (pad) await pad.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+    else await page.mouse.up()
+    await stopped()
+    if (!drag) {
+      // Select the forward track, deliberately clear of the handle.
+      if (pad) await page.touchscreen.tap(x,y-s.h*.3)
+      else await page.mouse.click(x,y-s.h*.3)
+      await expect.poll(async () => Number((await g.peek()).lever)).toBeGreaterThan(0)
+    }
+  }
+  await pad?.detach()
+  g.clean()
+})

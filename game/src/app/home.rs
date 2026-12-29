@@ -130,6 +130,7 @@ impl Screen for Home {
         }
         let mut go = Go::Stay;
         let mut read = false;
+        let mut chart = false;
         let (mut enter, mut table, mut studio) = (false, false, false);
         let t = self.t;
         let visit = self.visit.is_some();
@@ -349,11 +350,17 @@ impl Screen for Home {
                         0.0,
                     )
                     .clicked;
+                // Keep all three destinations beside the two corner orbs
+                // when a side inset shortens the title bar.
+                let space = w - sl - sr;
+                let short = space < 331. * u;
+                let lw = if short { 67. } else { 89. } * u;
+                let hw = if short { 44. } else { 68. } * u;
                 if p.pill(
                     id("letter"),
                     sl + 56.0 * u,
                     st + 16.0 * u,
-                    89.0 * u,
+                    lw,
                     32.0 * u,
                     "落星信差",
                     false,
@@ -362,15 +369,28 @@ impl Screen for Home {
                 }
                 if p.pill(
                     id("harbor"),
-                    sl + 153.0 * u,
+                    sl + 64.0 * u + lw,
                     st + 16.0 * u,
-                    68.0 * u,
+                    hw,
                     32.0 * u,
                     "渡星",
                     false,
                 ) && let Some(h) = super::harbor::Harbor::new(p.time.to_bits())
                 {
                     go = Go::Push(Box::new(h))
+                }
+                let cx = 72. * u + lw + hw;
+                let cw = (space - cx - 55. * u).min(92. * u);
+                if cw >= 40. * u {
+                    chart = p.pill(
+                        id("armillary"),
+                        sl + cx,
+                        st + 16. * u,
+                        cw,
+                        32. * u,
+                        if cw >= 74. * u { "万象星盘" } else { "星盘" },
+                        true,
+                    );
                 }
                 if p.orb(
                     id("set"),
@@ -419,6 +439,9 @@ impl Screen for Home {
         }
         if let Some(next) = self.sky.go(cx, self.seed, &aim) {
             go = next
+        }
+        if chart {
+            go = Go::Push(Box::new(super::armillary::Chart::open(cx.host, false)));
         }
         if let Some(g) = self.mail.draw(cx, read) {
             go = g;

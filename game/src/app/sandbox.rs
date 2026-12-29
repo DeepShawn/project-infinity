@@ -7,6 +7,7 @@
 mod ruled;
 mod compass;
 mod needle;
+mod lever;
 
 use super::{Cx, Go, Reply, Screen, pen::*, scribe::{Order, Scribe}, touch::*, work::Done};
 use crate::{explore::path::{length, span}, sandbox::{*, book::Shelf, realm, scenes::{self, Recipe, SCENES, WIDE}, view::{Painter, Plan}}};
@@ -38,6 +39,7 @@ impl Visit {
 }
 pub struct Sandbox {
     clock: Clock,
+    handle: lever::Lever,
     needle: needle::Needle,
     hunt: bool,
     visit: Option<Visit>,
@@ -65,7 +67,7 @@ impl Sandbox {
         let far = eye.d();
         let size = std::array::from_fn(|i| m::ln(TOOLS[i].range(far, &w.unit).1));
         let first = Recipe { grains: 0, ..w.recipe }.build().laws;
-        Sandbox { needle: needle::Needle::default(), clock: Clock::default(), hunt:false, visit:None, spark:None, guest: false, w, eye, first, fit: false, art: Painter::new(), tan: [0.3, 0.62], win: [0.0, 0.0, 1.0, 1.0], open: 0.0, placed: false, part: 0.86, desk: None, stage: Stage::default(), shelf: None, pages: 0.0, lost_page: false, tool: None, size, pick: None, aim: false, drag: None, plan: Plan::default(), sheet: Sheet::None, said: vec![], heard: false, kept: 0.0, sing: 0.0, tray: 0.0, glide: 0.0, lean: false, compass: compass::Compass::default(), count: 0, notch: 1, buzz: 0, t: 0.0, taught: 0.0, loud: 0.0, spin: [0.0; 2] }
+        Sandbox { needle: needle::Needle::default(), clock: Clock::default(), handle: lever::Lever::default(), hunt:false, visit:None, spark:None, guest: false, w, eye, first, fit: false, art: Painter::new(), tan: [0.3, 0.62], win: [0.0, 0.0, 1.0, 1.0], open: 0.0, placed: false, part: 0.86, desk: None, stage: Stage::default(), shelf: None, pages: 0.0, lost_page: false, tool: None, size, pick: None, aim: false, drag: None, plan: Plan::default(), sheet: Sheet::None, said: vec![], heard: false, kept: 0.0, sing: 0.0, tray: 0.0, glide: 0.0, lean: false, compass: compass::Compass::default(), count: 0, notch: 1, buzz: 0, t: 0.0, taught: 0.0, loud: 0.0, spin: [0.0; 2] }
     }
     /// Do not overwrite the player's world or the last received parcel.
     pub(super) fn crossing(w: &World, tier: usize) -> Option<Self> {
@@ -336,13 +338,11 @@ impl Sandbox {
         let (mid, half) = (0.5 * (y0 + y1), 0.5 * (y1 - y0) - 12.0 * u);
         let q = p.press(id("lever"), x - 28.0 * u, y0, 50.0 * u, y1 - y0);
         if q.fresh { p.play(Kind::Grab, 0.5, 1.2) }
-        if q.down && (q.age > 0.12 || q.by[1].abs() > 0.5) {
-            let v = ((mid - q.at[1]) / half).clamp(-1.0, 1.0) as f64;
-            // It catches where time stands still and where it runs as usual.
-            self.w.lever = [0.0, DETENT, -DETENT].into_iter().find(|d| (v - d).abs() < 0.055).unwrap_or(v);
+        if let Some(action) = self.handle.read(p.touch.on(id("lever")), self.w.lever, mid, half, u) {
+            self.w.lever = action.value;
             self.w.goal = None;
+            if action.toggle { p.play(Kind::Tick, 1., 1.) }
         }
-        if q.clicked && q.age < 0.3 { let y = mid - self.w.lever as f32 * half; if (q.at[1] - y).abs() < 24.0 * u { self.w.lever = if self.w.lever == 0.0 { DETENT } else { 0.0 }; p.play(Kind::Tick, 1.0, 1.0) } else { self.w.lever = ((mid - q.at[1]) / half).clamp(-1.0, 1.0) as f64; if self.w.lever.abs() < 0.12 { self.w.lever = 0.0 } } }
         let n = (self.w.lever / DETENT).round() as i32 + if self.w.lever == 0.0 { 10 } else { 0 };
         if n != self.notch { self.notch = n; if q.down { p.play(Kind::Tick, 0.9, if self.w.lever < 0.0 { 0.8 } else { 1.1 }); self.buzz = self.buzz.max(6) } }
         let dt = p.dt;

@@ -1344,6 +1344,48 @@ try {
     result.darkStar={chart,flat,perpendicular,weak,split,locked,cosmos,restored}
   }
   await unreachable('dark-star')
+  {
+    const visit = async () => {
+      await page.goto('about:blank')
+      const app = await page.goto(url.href, {waitUntil:'domcontentloaded'})
+      assert.equal(app?.fromServiceWorker(),true)
+      await enter('home')
+      await tap('armillary')
+      await enter('armillary')
+      await tap('orbit-mode:1')
+      await watch('loop',true)
+    }
+    await visit()
+    await tap('loop-stage:2')
+    await watch('test',2)
+    const stops = [1,2,0,12,14,0]
+    for(const [j,k] of stops.entries()){
+      await tap('port:'+k)
+      await watch('count',j+1)
+    }
+    const a=await read()
+    assert.deepEqual([a.steps,a.raw,a.met,a.marks],[stops,[-521,521,-400,-600],true,1])
+    await picture('offline-ring-forward')
+    await tap('orbit-swap')
+    await watch('met',false)
+    const b=await read()
+    assert.deepEqual([b.steps,b.raw,b.marks],[[12,14,0,1,2,0],[-521,521,-600,-400],1])
+    assert.equal(a.angle,b.angle)
+    assert.equal(b.error,15.76872569)
+    await picture('offline-ring-reverse')
+    await visit()
+    const restored=await read()
+    assert.deepEqual(restored,b)
+    await tap('orbit-undo')
+    await watch('count',5)
+    await tap('orbit-recall')
+    await watch('met',true)
+    const recalled=await read()
+    assert.deepEqual(recalled,a)
+    await picture('offline-ring-recalled')
+    result.armillary={a,b,restored,recalled}
+  }
+  await unreachable('armillary')
 
   await pad.detach()
   await context.setOffline(false)
@@ -1371,11 +1413,12 @@ try {
   assert.equal(result.trials.find(t=>t.id==='undertow')?.hash,'0f9c200b449aa2ff')
   assert.equal(result.trials.find(t=>t.id==='meridian')?.hash,'d756dfa2fd4229b8')
   assert.equal(result.trials.find(t=>t.id==='dark-star')?.hash,'c9fb339f920435bd')
-  assert.ok(result.trials.length >= 53 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t=>t.id==='armillary')?.hash,'52f9a8593ab936d3')
+  assert.ok(result.trials.length >= 54 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])
-  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯、三城同刻、指星、拓印、合唱时钟、星路、相位海、绘海、一箭双界、星雨、指尖测光、归光钟、悬钟、叩门、听见第四维、盲听寻址、逆潮、双灯求救、第七星、四次补拍与暗星天平通过')
+  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯、三城同刻、指星、拓印、合唱时钟、星路、相位海、绘海、一箭双界、星雨、指尖测光、归光钟、悬钟、叩门、听见第四维、盲听寻址、逆潮、双灯求救、第七星、四次补拍、暗星天平与万象星盘通过')
   result.complete = true
 } catch (e) {
   result.errors.push(String(e))

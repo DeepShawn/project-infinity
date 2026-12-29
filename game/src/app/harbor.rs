@@ -86,6 +86,10 @@ pub(super) struct Harbor {
 }
 
 impl Harbor {
+    /// The star chart uses the same unmodified sky as the first voyage.
+    pub(super) fn office() -> Option<Box<dyn Screen>> {
+        Some(Box::new(post::Mailbox::new((MISSIONS[0].sky, Dial::FIRST), false)?))
+    }
     pub(super) fn new(seed: u64) -> Option<Self> {
         Self::build(Mode::Mission(0), Some(MISSIONS[0]), MISSIONS[0].sky, seed)
     }

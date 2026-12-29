@@ -25,6 +25,7 @@ if __package__:
     from .undertow_check import complete as confirm_tape
     from .meridian_check import complete as confirm_stars
     from .dark_check import complete as confirm_dark
+    from .armillary_check import complete as confirm_ring
     from .document_check import complete as confirm_inbox, validate_bridges
 else:
     from trials import device, golden
@@ -37,6 +38,7 @@ else:
     from undertow_check import complete as confirm_tape
     from meridian_check import complete as confirm_stars
     from dark_check import complete as confirm_dark
+    from armillary_check import complete as confirm_ring
     from document_check import complete as confirm_inbox, validate_bridges
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -115,8 +117,8 @@ def web(folder, out):
     check_web_engine(folder / "web")
     # Keep an independent release contract. The packaging test exercises it
     # with the actual workflow's browser names and global strategy.job-index.
-    # 5 phone + 2 landscape + 2 tablet + 2 desktop + 2 GPU + 2 expedition.
-    required = {f"browser-chromium-{i}" for i in range(15)} | {"browser-webkit-15", "browser-webkit-16"}
+    # 7 phone + 2 landscape + 2 tablet + 2 desktop + 2 GPU + 2 expedition.
+    required = {f"browser-chromium-{i}" for i in range(17)} | {"browser-webkit-17", "browser-webkit-18"}
     tasks = {p.name for p in folder.glob("browser-*")}
     require(tasks == required, f"浏览器分片不匹配 {sorted(tasks ^ required)}")
     reports = [folder / name / "report.json" for name in sorted(required)]
@@ -213,6 +215,14 @@ def round_trip(folder, out):
             and (d["empty"].get("depth"), d["empty"].get("second")) == (-1, -1), "定星记录未随行囊往返")
     require(all(d[k].get("dark")==1 for k in ("imported","exported","preview"))
             and d["empty"].get("dark")==-1, "暗星天平记录未随行囊往返")
+    require(all(d[k].get("rings") == 1 for k in ("imported", "exported", "preview"))
+            and d["empty"].get("rings") == -1, "星盘回环未随行囊往返")
+    loop = d.get("sentLoop")
+    require(isinstance(loop, dict) and loop == d.get("returnedLoop")
+            and loop.get("met") is False and loop.get("test") == 2 and loop.get("marks") == 1
+            and loop.get("kept") == [False, False, True, False]
+            and loop.get("steps") == [12, 14, 0, 1, 2, 0] and loop.get("raw") == [-521, 521, -600, -400]
+            and loop.get("error") == 15.76872569, "星盘换序后指针或凭证改变")
     observation = d.get("sentBalance")
     require(isinstance(observation, dict) and observation == d.get("returnedBalance")
             and all(observation.get(k)==v for k,v in dict(
@@ -289,6 +299,7 @@ def round_trip(folder, out):
             f"三体世界在第 {snapshot['tick']} 拍暂停。手机视口导出、Linux 窗口读入、按原速度再次发射、新建回声图纸并导出。"
             f"空白手机视口用带回的归光钟刻度 (292, 35, 116) 重算两束光的抵达时刻，读数从零开始。"
             "折声阵带回两只斜向听筒和出口方向，两处镜像的第一声分别在 28 与 22.25 毫秒抵达。"
+            "星盘保留了一份通关凭证，当前路线仍按相反顺序绕两圈，针尖相差 15.77°。"
             "暗星天平仍在第四维。沿 W 推第三颗亮星后，模型和镜像在第 60 天分别为 990 和 947 像素。"
             "第七星的 16 天文单位及补拍的 14.63 天文单位保留，七档三镜的 21 个判断一致。"
             "逆潮在第二声重新计算 35 座塔的混合相关，离开和返回网页的读数逐项一致。"
@@ -668,6 +679,8 @@ def native(folder, out):
             shutil.copyfile(proof / "documents/documents.json", out / "native-documents.json")
             confirm_dark(proof / "dark")
             shutil.copyfile(proof / "dark/balance.json", out / "native-dark.json")
+            confirm_ring(proof / "armillary")
+            shutil.copyfile(proof / "armillary/compass.json", out / "native-ring.json")
             confirm_stars(proof / "meridian")
             shutil.copyfile(proof / "meridian/stars.json", out / "native-stars.json")
             confirm_tape(proof / "undertow")
@@ -700,6 +713,7 @@ def native(folder, out):
     require(len(set(unsigned)) == 1, "Android 签名状态不一致")
     rows += ["", "- Android 模拟器和 Linux 虚拟显示器均用系统输入完成取火、收集与转屏。Android 另验前后台恢复。",
              "- Linux X11 窗口通过按住和移动鼠标测量临界角两侧的轨迹。松开后时间、选择、视距及世界摘要不变。",
+             "- Linux X11 分别用系统输入沿 W 方向推第三颗亮星、绕星盘飞两圈。换序后指针相差 15.77°，撤回并调回后与原指向一致。",
              "- Linux X11 使用可控的外部选取器延迟第一封来信，关闭重开后接收第二封。校样的两项复算结果均为 21。",
              f"- Linux 桌面 JVM 用 {heap_limit:,} 字节堆验证 JNI 读取及取消，128 MiB 输入只取前 67,108,865 字节。"
              "另由 C 调用 iOS 所用的 Rust 入口。未测试系统文件提供方、授权、弹窗或真实手机内存。",

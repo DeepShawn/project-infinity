@@ -67,6 +67,11 @@ jobs:
         run: |
           set -eo pipefail
           cargo run --locked --quiet -p inf-game --example dark_star | python3 benchmarks/dark_star.py
+      - name: 用四维旋转矩阵复算星盘全部路线和引航
+        if: matrix.sling
+        run: |
+          set -eo pipefail
+          cargo run --locked --quiet -p inf-game --example armillary | python3 benchmarks/armillary.py
       - name: 从三关实测星历核对三档星谱与角度明暗
         if: matrix.sling
         run: |
@@ -181,14 +186,16 @@ jobs:
         include:
           # Split software GPU rendering independently of WebGL. The evidence
           # collector compares every test ID with the unfiltered catalog.
-          # On d6361e3 desktop needed 22m58s, a phone shard 19m03s,
-          # landscape 15m01s. Keep one worker per runner and the same
-          # 30-minute limit. Validate every ID against the full catalog.
-          - { browser: chromium, suite: WebGL 手机, part: 1/5, filter: '--project=phone-webgl --project=small-phone --grep-invert @expedition' }
-          - { browser: chromium, suite: WebGL 手机, part: 2/5, filter: '--project=phone-webgl --project=small-phone --grep-invert @expedition' }
-          - { browser: chromium, suite: WebGL 手机, part: 3/5, filter: '--project=phone-webgl --project=small-phone --grep-invert @expedition' }
-          - { browser: chromium, suite: WebGL 手机, part: 4/5, filter: '--project=phone-webgl --project=small-phone --grep-invert @expedition' }
-          - { browser: chromium, suite: WebGL 手机, part: 5/5, filter: '--project=phone-webgl --project=small-phone --grep-invert @expedition' }
+          # ebd146d ran out of 30 min on phone 1/5 after 9m18 of setup.
+          # Keep the same budget and one worker per runner. Partition the
+          # phone suite further and avoid a redundant apt transaction.
+          - { browser: chromium, suite: WebGL 手机, part: 1/7, filter: '--project=phone-webgl --project=small-phone --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL 手机, part: 2/7, filter: '--project=phone-webgl --project=small-phone --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL 手机, part: 3/7, filter: '--project=phone-webgl --project=small-phone --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL 手机, part: 4/7, filter: '--project=phone-webgl --project=small-phone --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL 手机, part: 5/7, filter: '--project=phone-webgl --project=small-phone --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL 手机, part: 6/7, filter: '--project=phone-webgl --project=small-phone --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL 手机, part: 7/7, filter: '--project=phone-webgl --project=small-phone --grep-invert @expedition' }
           - { browser: chromium, suite: WebGL 横屏, part: 1/2, filter: '--project=sideways --grep-invert @expedition' }
           - { browser: chromium, suite: WebGL 横屏, part: 2/2, filter: '--project=sideways --grep-invert @expedition' }
           - { browser: chromium, suite: WebGL 平板, part: 1/2, filter: '--project=tablet --grep-invert @expedition' }
@@ -215,7 +222,16 @@ jobs:
         working-directory: platforms/web
       # WebGPU uses the full browser in an X display for actual composited pixels.
       - if: matrix.browser == 'chromium'
-        run: sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers xvfb xauth
+        run: |
+          missing=()
+          for package in mesa-vulkan-drivers xvfb xauth; do
+            if [[ "$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null)" != installed ]]; then
+              missing+=("$package")
+            fi
+          done
+          if (( ${#missing[@]} )); then
+            sudo apt-get install -y --no-install-recommends "${missing[@]}"
+          fi
       - run: |
           runner=()
           if [ "$BROWSER" = "chromium" ]; then runner=(xvfb-run -a -s "-screen 0 1280x1100x24"); fi

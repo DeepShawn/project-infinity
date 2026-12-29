@@ -105,6 +105,9 @@ jobs:
       - name: X11 暗星天平、双面观测与干预
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/dark_check.py target/release/infinity proof/dark
+      - name: X11 万象星盘起航、换序与复原
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/armillary_check.py target/release/infinity proof/armillary
       - name: X11 来信关闭、重开与重选
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/document_check.py target/release/infinity proof/documents

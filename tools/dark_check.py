@@ -1,20 +1,11 @@
 """Observe one causal measurement through a real, empty Linux window."""
-import json
-import os
-from pathlib import Path
 import re
-import subprocess
 import sys
-import tempfile
 
 if __package__:
-    from .window_check import Window, command, healthy
-    from .tide_check import verify_images
-    from .ios_check import screen
+    from .route_check import MeasuredRoute
 else:
-    from window_check import Window, command, healthy
-    from tide_check import verify_images
-    from ios_check import screen
+    from route_check import MeasuredRoute
 
 ENTRY = [("home", "home", "braid"), ("choice", "braid", "dark-star")]
 ROUTE = [
@@ -70,55 +61,9 @@ def states_match(states):
     print("Detector", states["solved"]["signal"], "universe", states["universe"]["hash"])
 
 
-def complete(out):
-    report = json.loads((out / "balance.json").read_bytes())
-    log = (out / "log.txt").read_text()
-    healthy(log, report["pid"], report["pid"])
-    states_match(report["states"])
-    require([(s["name"], s["screen"], s["control"]) for s in report["steps"]] == ENTRY + ROUTE, "route")
-    cursor = 0
-    for step in report["steps"]:
-        name, view = step["name"], step["screen"]
-        if name in report["states"]:
-            prefix = f"PROBE measure {view} "
-            cursor = log.index(prefix, cursor) + len(prefix)
-            require(json.loads(log[cursor:].splitlines()[0]) == report["states"][name], name)
-        mark = "PROBE hit {screen} {control} {x} {y} {width} {height}".format(**step)
-        cursor = log.index(mark, cursor) + len(mark)
-        image = (out / (name + ".png")).read_bytes()
-        require(screen(image) == (step["width"], step["height"]), name)
-    verify_images(out, report, log)
-    return report
-
-
-def observe(executable, folder):
-    out = Path(folder).resolve()
-    out.mkdir(parents=True, exist_ok=False)
-    with tempfile.TemporaryDirectory() as data:
-        env = dict(os.environ, INFINITY_DATA=data, INFINITY_BALANCE_TEST="1")
-        app = subprocess.Popen([executable, "--window", "72", "--out", str(out)], env=env)
-        try:
-            w = Window(out, app=app)
-            w.xid = command("xdotool", "search", "--sync", "--onlyvisible", "--pid", w.pid).decode().splitlines()[-1]
-            command("xdotool", "windowsize", "--sync", w.xid, "390", "720")
-            for step in ENTRY:
-                w.tap(w.hit(*step, wide=False))
-            states = {}
-            for name, view, control in ROUTE:
-                prefix = f"PROBE measure {view} "
-                states[name] = w.wait(name, lambda line: json.loads(line.split(prefix, 1)[1]) if prefix in line else None)
-                w.tap(w.hit(name, view, control))
-            states_match(states)
-            if app.wait(timeout=98) != 0 or not (out/"window.png").is_file():
-                raise RuntimeError("Missing final frame")
-            report = dict(pid=w.pid, steps=w.steps, states=states)
-            (out/"balance.json").write_text(json.dumps(report, indent=2)+"\n")
-            complete(out)
-        finally:
-            if app.poll() is None:
-                app.terminate()
-                app.wait(timeout=15)
-
+case = MeasuredRoute(ENTRY, ROUTE, states_match, "balance.json", "INFINITY_BALANCE_TEST", 72)
+complete = case.complete
+observe = case.observe
 
 if __name__ == "__main__":
     observe(*sys.argv[1:])

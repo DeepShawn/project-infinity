@@ -99,7 +99,7 @@ fn only_portable_documents_and_progress_travel() {
     for tag in v1 {
         assert!(trip.base.raw(tag).is_some(), "missing {tag:?}");
     }
-    for (key, tag) in &FILES[1..] {
+    for (key, tag, _) in &FILES[1..] {
         if !v1.contains(tag) {
             assert!(trip.base.raw(tag).is_none());
             continue;
@@ -803,4 +803,57 @@ fn dark_receipts_are_recomputed_before_switching_journeys() {
     assert_eq!(h.load(SLOT), Some(bytes));
     assert!(switch(&mut h, &mut p, None));
     assert_eq!(h.load(SLOT), None);
+}
+
+#[test]
+fn minimum_reader_ignores_document_order() {
+    use std::collections::BTreeSet;
+    let mut tags = BTreeSet::from([PASS]);
+    let mut keys = BTreeSet::new();
+    for (key, code, v) in FILES {
+        assert!(tags.insert(code));
+        assert!(keys.insert(key));
+        let mut s = Save::new(Kind::Profile);
+        s.put(code, &7_u8);
+        assert_eq!(required(&s), v);
+    }
+    let mut s = Save::new(Kind::Profile);
+    for (_, code, _) in FILES.into_iter().rev() {
+        s.put(code, &0_u16);
+        assert_eq!(required(&s), 18);
+    }
+}
+
+#[test]
+fn a_voyage_carries_paths_and_independent_certificates() {
+    use crate::armillary::{Log, SLOT, Test};
+    let mut h = Quiet::default();
+    let mut p = Profile::default();
+    let mut l = Log::default();
+    l.select(Test::Order);
+    for i in [1, 2, 0, 12, 14, 0] {
+        assert!(l.sail(i));
+    }
+    assert!(l.exchange()); // A wrong attempt plus the successful witness.
+    h.save(SLOT, Some(&l.write()));
+    let pack = Pack::collect(&h, &p).unwrap();
+    assert_eq!(pack.base.get::<u16>(PASS), Ok(Some(18)));
+    assert_eq!(pack.info.rings, Some(1));
+    let mut corrupt = pack.base.clone();
+    corrupt.put(PASS, &WITH_DARK);
+    assert!(Pack::inspect(corrupt).is_none());
+    let mut corrupt = pack.base.clone();
+    let (_, d) = corrupt.chunks.iter_mut().find(|(k, _)| *k == tag(b"RING")).unwrap();
+    let tail = d.len() - 7;
+    d[tail..tail + 6].copy_from_slice(l.route().hops());
+    assert!(Pack::read(&corrupt.encode()).is_none());
+    h.save(SLOT, None);
+    assert!(switch(&mut h, &mut p, Some(pack)));
+    assert_eq!(h.load(SLOT), Some(l.write()));
+    assert!(l.recall() && l.route().meets(Test::Order));
+    h.save(SLOT, Some(&l.write()));
+    assert!(switch(&mut h, &mut p, None));
+    assert_eq!(h.load(SLOT), None);
+    assert!(switch(&mut h, &mut p, None));
+    assert_eq!(h.load(SLOT), Some(l.write()));
 }

@@ -5,11 +5,11 @@
 ## Web
 
 1. 根目录用 `tools/build-web.sh` 编译同源游戏和音频工作线程。在 `platforms/web` 运行 `npm ci` 和 `npm run build`。Vite 生成相对资源路径、离线清单、字体与两个页面。校验脚本检查静态引用和体积预算。
-2. Playwright 使用 `/project-infinity/` 子路径运行 Chromium 的八个 WebGL 分片、两个 WebGPU 分片、两组长流程触控任务，以及两个 WebKit 分片，每台虚拟机运行一个浏览器工作进程以避免软件渲染互相争用。各 JSON 与 JUnit 报告随对应任务保存。构建时还分别对两个浏览器家族执行不带筛选条件的 Playwright 列表命令。发行前按项目名、文件、源码位置、嵌套组名和条目名逐项对照。任何遗漏或重复都会阻止发布。WebGPU 测试在 Xvfb 提供的完整 Chromium 窗口运行，ANGLE 和 Dawn 使用浏览器自带的 SwiftShader。渡星逐张检查合成窗口与 GPU 纹理读回，文件名分别为 `*.png` 和 `*.webgpu.png`。缩小后的像素会吞掉细笔画，检查点使用原始分辨率。脚本按报告分别列出首过、重试后通过、跳过与失败。
+2. Playwright 使用 `/project-infinity/` 子路径运行 Chromium 的十三个 WebGL 分片（手机七组，横屏、平板、桌面各两组）、两个 WebGPU 分片、两组长流程触控任务，以及两个 WebKit 分片，每台虚拟机运行一个浏览器工作进程以避免软件渲染互相争用。各 JSON 与 JUnit 报告随对应任务保存。构建时还分别对两个浏览器家族执行不带筛选条件的 Playwright 列表命令。发行前按项目名、文件、源码位置、嵌套组名和条目名逐项对照。任何遗漏或重复都会阻止发布。WebGPU 测试在 Xvfb 提供的完整 Chromium 窗口运行，ANGLE 和 Dawn 使用浏览器自带的 SwiftShader。渡星逐张检查合成窗口与 GPU 纹理读回，文件名分别为 `*.png` 和 `*.webgpu.png`。缩小后的像素会吞掉细笔画，检查点使用原始分辨率。脚本按报告分别列出首过、重试后通过、跳过与失败。
 3. 默认分支还会检查 Pages 是否启用且源为 GitHub Actions。条件满足时部署实际通过测试的工件。未启用时会标注跳过，不能用整个工作流的绿色状态判断是否上线。
 4. 发布后运行 `node tools/verify-pages.mjs dist https://站点/项目路径/` 核对实际响应。Service Worker 使用部署范围及内容版本标记缓存，同源多个仓库互不清理。重要内容不要只放在浏览器缓存里。
 
-5. 另起只读任务用 Playwright 在正式网址启动验证。触屏操作触发碰撞，收集能量，断网重新加载，读取本机任务进度，保持断网重启，调节并发射冰星，检查会合后的时间线和摘要，再联网访问实验室并核对实验摘要。保留真实状态和截图到 `live-evidence`。发布成功与上线后验收分开报告。
+5. 另起只读任务用 Playwright 在正式网址启动验证。触屏操作触发碰撞，收集能量，断网重新加载，读取本机任务进度，保持断网重启，调节并发射冰星，检查会合后的时间线和摘要，再联网访问实验室并核对实验摘要。离线进入万象星盘，比较两圈交换前后的三个方向分量。再启动一次核对航线，并调回成功记录。保留真实状态和截图到 `live-evidence`。发布成功与上线后验收分开报告。
 
 跨平台迁移使用独立的干净浏览器和 Linux 存档目录。发布前检查 [行囊文件往返](journey.md) 的原生图纸修改、浏览器回读和五个状态摘要。[房间接力](relay.md) 在同一个工作流内独立走一遍文件往返。对照 `relay-trip.json` 中两次终点的拍数、房间位置和物理摘要，确认原生窗口中实际多走了一段路、旧路线保持不变、网页能重演新路线。
 
@@ -56,6 +56,8 @@ tools/archive-ios.sh
 
 Linux 在 Xvfb 下还会用系统鼠标完成同一段操作。需要 xdotool 与 ImageMagick，命令是 `xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/window_check.py linux target/proof/touch target/release/infinity`。该检查使用临时存档目录。交付时会再次核对窗口日志、操作顺序、屏幕方向和逐张截图的校验值。常规启动时没有控件日志。
 
+原生窗口还分别运行 `tools/dark_check.py` 与 `tools/armillary_check.py`。二者共用 `tools/route_check.py`，从空目录启动，等待画面稳定，在系统窗口截屏并点击真实按钮。每一步都核对顺序、触点、窗口尺寸、图像摘要及日志里的测量值。万象星盘的回环先完成两圈，再交换、撤回和调回。用原始方向分量检验，平面上的针尖重合也不能误判。报告见 `native-dark.json` 和 `native-ring.json`。
+
 Windows 使用 MSVC，Linux 使用 GNU，macOS 使用 Apple Silicon。分别构建 Debug 和 Release，Windows 分开上传两个 EXE。Release 用 `--selftest` 做状态摘要、模拟基准和图形接口读回，用 `--window 12` 运行窗口。模拟器测试把游戏自己的报告和截屏取回。原生设备、模拟器、软件光栅器、浏览器视口应分栏解释。
 
 签名 Secrets 只对受控的默认分支和受保护的版本标签开放，PR 和普通开发分支无法获取。凭据不应出现在代码、命令记录、日志及测试目录中。配置不全会失败。使用签名作业前由仓库所有者检查工作流和分支保护。
@@ -74,4 +76,4 @@ python3 tools/trials.py live.json "$(git rev-parse HEAD)" native-evidence.zip
 
 可省略最后一个参数来单独复测网页。核对依赖同一提交的 `tests/golden.txt`，原生报告还要能与归档清单中的字节数和 SHA-256 对上。程序只读取本地文件。它能识别漏项或误用旧制品，不能代替实际运行、签名验证或设备测量。
 
-网页清单独立枚举全部用例。八组 WebGL、两组 WebGPU、一组长行程和两组 WebKit 分别运行后比对每个用例及项目名。显式跳过和重试单独记数。
+网页清单独立枚举全部用例。十三组 WebGL、两组 WebGPU、两组长行程和两组 WebKit 分别运行后比对每个用例及项目名。显式跳过和重试单独记数。

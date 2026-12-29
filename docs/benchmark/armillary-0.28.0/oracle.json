@@ -1,0 +1,43 @@
+{
+  "vertices": 24,
+  "arcs": 96,
+  "targetSpacingR": 0.366025404,
+  "stages": [
+    {
+      "hops": 3,
+      "walks": 512,
+      "closed": 24,
+      "hits": 2,
+      "viablePrefixes": 5,
+      "closestWrongDegrees": 17.5677392,
+      "errorBelow1eMinus12": true
+    },
+    {
+      "hops": 4,
+      "walks": 4096,
+      "closed": 240,
+      "hits": 2,
+      "viablePrefixes": 7,
+      "closestWrongDegrees": 28.5898972,
+      "errorBelow1eMinus12": true
+    },
+    {
+      "hops": 6,
+      "walks": 12288,
+      "closed": 576,
+      "hits": 4,
+      "viablePrefixes": 15,
+      "closestWrongDegrees": 4.7588024,
+      "errorBelow1eMinus12": true
+    },
+    {
+      "hops": 6,
+      "walks": 262144,
+      "closed": 11968,
+      "hits": 32,
+      "viablePrefixes": 121,
+      "closestWrongDegrees": 12.7587404,
+      "errorBelow1eMinus12": true
+    }
+  ]
+}

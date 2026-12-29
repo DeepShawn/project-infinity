@@ -9,6 +9,7 @@ pub mod maze;
 pub mod polytope;
 pub mod project;
 pub mod slice;
+pub mod transport;
 
 pub use polytope::{Kind, Polytope};
 pub use slice::{Hyperplane, Section};

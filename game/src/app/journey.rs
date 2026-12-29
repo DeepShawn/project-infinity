@@ -19,33 +19,37 @@ mod view;
 pub(super) use view::Passage;
 
 // These names are private to the engine. No untrusted file chooses a storage key.
-const FILES: [(&str, &[u8; 4]); 26] = [
-    ("profile", b"PROF"),
-    ("explore", b"EXPL"),
-    ("annals", b"ANNA"),
-    ("sandbox", b"LABS"),
-    ("scripts", b"BOOK"),
-    (crate::courier::KEY, b"POST"),
-    (SLOTS[0], b"DRF1"),
-    (SLOTS[1], b"DRF2"),
-    (SLOTS[2], b"DRF3"),
-    ("notebook", b"NOTE"),
-    ("visit", b"RLY1"),
-    (crate::harbor::Folio::SLOT, b"CHRT"),
-    (levels::loom::paper::SLOT, b"WEAV"),
-    (crate::tide::voyage::SLOT, b"COAS"),
-    (crate::umbra::SLOT, b"PLAT"),
-    (crate::facets::workshop::SLOT, b"ROCK"),
-    (crate::axiom::book::SLOT, b"TEST"),
-    (crate::braid::exposure::SLOT, b"SEAM"),
-    (crate::ripple::SLOT, b"WAVE"),
-    (crate::reef::SLOT, b"ISLE"),
-    (crate::sling::SLOT, b"BOWS"),
-    (crate::bezel::SLOT, b"RAYS"),
-    (crate::sonar::SLOT, b"EARS"),
-    (crate::undertow::SLOT, b"TAPE"),
-    (crate::meridian::SLOT, b"STAR"),
-    (crate::dark_star::SLOT, b"DARK"),
+// The third field is the first reader able to replay this document.
+// Both directions negotiate from the same table. Browsing a new activity
+// alone does not raise the minimum version of a journey.
+const FILES: [(&str, &[u8; 4], u16); 27] = [
+    ("profile", b"PROF", V1),
+    ("explore", b"EXPL", V1),
+    ("annals", b"ANNA", V1),
+    ("sandbox", b"LABS", V1),
+    ("scripts", b"BOOK", V1),
+    (crate::courier::KEY, b"POST", V1),
+    (SLOTS[0], b"DRF1", V1),
+    (SLOTS[1], b"DRF2", V1),
+    (SLOTS[2], b"DRF3", V1),
+    ("notebook", b"NOTE", V1),
+    ("visit", b"RLY1", WITH_VISIT),
+    (crate::harbor::Folio::SLOT, b"CHRT", WITH_CHARTS),
+    (levels::loom::paper::SLOT, b"WEAV", WITH_LOOM),
+    (crate::tide::voyage::SLOT, b"COAS", WITH_COAST),
+    (crate::umbra::SLOT, b"PLAT", WITH_PLATE),
+    (crate::facets::workshop::SLOT, b"ROCK", WITH_CASTS),
+    (crate::axiom::book::SLOT, b"TEST", WITH_CLAIMS),
+    (crate::braid::exposure::SLOT, b"SEAM", WITH_CUT),
+    (crate::ripple::SLOT, b"WAVE", WITH_WAVES),
+    (crate::reef::SLOT, b"ISLE", WITH_REEFS),
+    (crate::sling::SLOT, b"BOWS", WITH_BOWS),
+    (crate::bezel::SLOT, b"RAYS", WITH_RAYS),
+    (crate::sonar::SLOT, b"EARS", WITH_EARS),
+    (crate::undertow::SLOT, b"TAPE", WITH_TAPE),
+    (crate::meridian::SLOT, b"STAR", WITH_STAR),
+    (crate::dark_star::SLOT, b"DARK", WITH_DARK),
+    (crate::armillary::SLOT, b"RING", WITH_RING),
 ];
 const PASS: &[u8; 4] = b"PASS";
 const V1: u16 = 1;
@@ -65,6 +69,15 @@ const WITH_EARS: u16 = 14;
 const WITH_TAPE: u16 = 15;
 const WITH_STAR: u16 = 16;
 const WITH_DARK: u16 = 17;
+const WITH_RING: u16 = 18;
+
+fn required(s: &Save) -> u16 {
+    FILES.iter()
+        .filter_map(|(_, key, v)| s.raw(key).map(|_| *v))
+        .max()
+        .unwrap_or(V1)
+}
+
 const LIMIT: usize = 24 << 20;
 const INDEX: &str = "transfer_index";
 const BASE: &str = "transfer_base";
@@ -111,6 +124,7 @@ struct Summary {
     duets: usize,
     depth: Option<u8>,
     dark: Option<usize>,
+    rings: Option<usize>,
     second: Option<u8>,
     scripts: usize,
     courier: usize,
@@ -123,7 +137,7 @@ struct Summary {
 }
 
 fn tag_for(key: &str) -> Option<&'static [u8; 4]> {
-    FILES.iter().find_map(|(k, t)| (*k == key).then_some(*t))
+    FILES.iter().find_map(|(k, t, _)| (*k == key).then_some(*t))
 }
 
 fn overlay(key: &str) -> String {
@@ -240,7 +254,7 @@ impl Pack {
         let mut omitted = false;
         s.put(PASS, &V1);
         let mut size: usize = 64;
-        for (key, t) in FILES {
+        for (key, t, _) in FILES {
             let data = if key == "profile" {
                 portable(player)
             } else {
@@ -250,7 +264,6 @@ impl Pack {
                         omitted = true;
                         continue;
                     };
-                    s.put(PASS, &WITH_VISIT);
                     replay
                 } else {
                     d
@@ -262,51 +275,7 @@ impl Pack {
             }
             s.chunks.push((tag(t), data));
         }
-        if s.raw(b"CHRT").is_some() {
-            s.put(PASS, &WITH_CHARTS);
-        }
-        if s.raw(b"WEAV").is_some() {
-            s.put(PASS, &WITH_LOOM);
-        }
-        if s.raw(b"COAS").is_some() {
-            s.put(PASS, &WITH_COAST);
-        }
-        if s.raw(b"PLAT").is_some() {
-            s.put(PASS, &WITH_PLATE);
-        }
-        if s.raw(b"ROCK").is_some() {
-            s.put(PASS, &WITH_CASTS);
-        }
-        if s.raw(b"TEST").is_some() {
-            s.put(PASS, &WITH_CLAIMS);
-        }
-        if s.raw(b"SEAM").is_some() {
-            s.put(PASS, &WITH_CUT);
-        }
-        if s.raw(b"WAVE").is_some() {
-            s.put(PASS, &WITH_WAVES);
-        }
-        if s.raw(b"ISLE").is_some() {
-            s.put(PASS, &WITH_REEFS);
-        }
-        if s.raw(b"BOWS").is_some() {
-            s.put(PASS, &WITH_BOWS);
-        }
-        if s.raw(b"RAYS").is_some() {
-            s.put(PASS, &WITH_RAYS);
-        }
-        if s.raw(b"EARS").is_some() {
-            s.put(PASS, &WITH_EARS);
-        }
-        if s.raw(b"TAPE").is_some() {
-            s.put(PASS, &WITH_TAPE);
-        }
-        if s.raw(b"STAR").is_some() {
-            s.put(PASS, &WITH_STAR);
-        }
-        if s.raw(b"DARK").is_some() {
-            s.put(PASS, &WITH_DARK);
-        }
+        s.put(PASS, &required(&s));
         let mut pack = Self::inspect(s)?;
         pack.info.omitted = omitted;
         Some(pack)
@@ -321,45 +290,10 @@ impl Pack {
 
     fn inspect(mut s: Save) -> Option<Self> {
         if s.kind != Kind::Profile
-            || s.get::<u16>(PASS).ok()??
-                != if s.raw(b"DARK").is_some() {
-                    WITH_DARK
-                } else if s.raw(b"STAR").is_some() {
-                    WITH_STAR
-                } else if s.raw(b"TAPE").is_some() {
-                    WITH_TAPE
-                } else if s.raw(b"EARS").is_some() {
-                    WITH_EARS
-                } else if s.raw(b"RAYS").is_some() {
-                    WITH_RAYS
-                } else if s.raw(b"BOWS").is_some() {
-                    WITH_BOWS
-                } else if s.raw(b"ISLE").is_some() {
-                    WITH_REEFS
-                } else if s.raw(b"WAVE").is_some() {
-                    WITH_WAVES
-                } else if s.raw(b"SEAM").is_some() {
-                    WITH_CUT
-                } else if s.raw(b"TEST").is_some() {
-                    WITH_CLAIMS
-                } else if s.raw(b"ROCK").is_some() {
-                    WITH_CASTS
-                } else if s.raw(b"PLAT").is_some() {
-                    WITH_PLATE
-                } else if s.raw(b"COAS").is_some() {
-                    WITH_COAST
-                } else if s.raw(b"WEAV").is_some() {
-                    WITH_LOOM
-                } else if s.raw(b"CHRT").is_some() {
-                    WITH_CHARTS
-                } else if s.raw(b"RLY1").is_some() {
-                    WITH_VISIT
-                } else {
-                    V1
-                }
+            || s.get::<u16>(PASS).ok()?? != required(&s)
             || s.chunks
                 .iter()
-                .any(|(t, _)| *t != tag(PASS) && !FILES.iter().any(|(_, k)| tag(k) == *t))
+                .any(|(t, _)| *t != tag(PASS) && !FILES.iter().any(|(_, k, _)| tag(k) == *t))
         {
             return None;
         }
@@ -412,6 +346,9 @@ impl Pack {
                     info.cities = eras.len()
                 }
             }
+        }
+        if let Some(d) = s.raw(b"RING") {
+            info.rings = Some(crate::armillary::Log::read(d)?.count());
         }
         if let Some(d) = s.raw(b"DARK") {
             info.dark = Some(crate::dark_star::Log::read(d)?.count());
@@ -566,7 +503,7 @@ fn switch(h: &mut dyn Host, player: &mut Profile, incoming: Option<Pack>) -> boo
         // restart numbering at one while stale overlay files still exist.
         for key in FILES
             .iter()
-            .map(|(key, _)| *key)
+            .map(|(key, _, _)| *key)
             .chain(["received", "parcel", super::loom::INCOMING, super::imprint::INCOMING, crate::axiom::book::INCOMING])
         {
             h.write_disk(&overlay(key), None);

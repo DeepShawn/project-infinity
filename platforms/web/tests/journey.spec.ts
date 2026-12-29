@@ -278,12 +278,41 @@ if (binary) {
     await g.reaches('home')
   }
 
+  async function transported(g: Game, send: boolean) {
+    await g.tap('armillary')
+    await g.reaches('armillary')
+    await g.tap('orbit-mode:1')
+    await expect.poll(() => g.peek()).toMatchObject({loop: true})
+    if (send) {
+      await g.tap('loop-stage:2')
+      await expect.poll(() => g.peek()).toMatchObject({test: 2, count: 0})
+      for (const i of [1, 2, 0, 12, 14, 0]) await g.tap('port:' + i)
+      await expect.poll(() => g.peek()).toMatchObject({met: true, marks: 1})
+      await g.tap('orbit-swap')
+    }
+    // Keep the successful witness AND the current, differently ordered attempt.
+    await expect.poll(() => g.peek()).toMatchObject({
+      test: 2, steps: [12, 14, 0, 1, 2, 0], raw: [-521, 521, -600, -400],
+      met: false, marks: 1, kept: [false, false, true, false], error: 15.76872569,
+    })
+    const state = await g.peek()
+    if (!send) {
+      await g.tap('orbit-undo')
+      await g.tap('orbit-recall')
+      await expect.poll(() => g.peek()).toMatchObject({met: true, raw: [-521, 521, -400, -600]})
+    }
+    await g.tap('orbit-back')
+    await g.reaches('home')
+    return state
+  }
+
   test('网页行囊在 Linux 修改图纸后回到手机浏览器 @travel', async ({ browser, page }, info) => {
     test.setTimeout(360_000)
     const origin = await new Game(page, info).open()
     const sentArray=await listen(origin,true)
     const sentTape=await calibratedCoast(origin,true)
     const sentStar=await starPrint(origin,true)
+    const sentLoop=await transported(origin,true)
     const sentBalance=await solveBalance(origin,true)
     await thirdRoom(origin)
     const r = await origin.spot('shot-map')
@@ -317,7 +346,7 @@ if (binary) {
     await promisify(execFile)('xvfb-run', script, { timeout: 190_000 })
     const record = JSON.parse(await readFile(join(output, 'travel.json'), 'utf8'))
     const expected = { tick: frozen.tick, hash: frozen.hash, bodies: 3 }
-    const transfer = { ...expected, bows: 1, rays: 1, ears: 1, tapes: 1, duets: 1, dark: 1, depth: 48, second: 54 }
+    const transfer = { ...expected, bows: 1, rays: 1, ears: 1, tapes: 1, duets: 1, rings: 1, dark: 1, depth: 48, second: 54 }
     expect(record.nativeRain).toMatchObject({ ...cloud, done: 1, marked: true })
     expect(record.nativeRain.duration).toBeCloseTo(Number(webRain.duration), 7)
     expect(record.imported).toMatchObject({ ...transfer, drafts: 0, preview: true })
@@ -329,7 +358,7 @@ if (binary) {
     const g = await new Game(await destination.newPage(), info).open()
     await review(g)
     const empty = await g.peek()
-    expect(empty).toMatchObject({ preview: false, bows: 0, rays: 0, ears: 0, tapes: 0, duets: 0, dark: -1, depth: -1, second: -1, bodies: 0, drafts: 0 })
+    expect(empty).toMatchObject({ preview: false, bows: 0, rays: 0, ears: 0, tapes: 0, duets: 0, rings: -1, dark: -1, depth: -1, second: -1, bodies: 0, drafts: 0 })
     await g.tap('back')
     await g.reaches('home')
     await openFile(g, join(output, 'infinity-journey.infinity'))
@@ -352,8 +381,8 @@ if (binary) {
       const bytes = await readFile(file)
       return { bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
     }
-    expect(proof.pass).toBe(17)
-    expect(proof.chunks).toBe(11)
+    expect(proof.pass).toBe(18)
+    expect(proof.chunks).toBe(12)
     expect(proof.played[1]).toBeGreaterThanOrEqual(proof.played[0])
     await writeFile(info.outputPath('reexport.json'), JSON.stringify({
       ...proof, before: await describe(original), after: await describe(again),
@@ -366,6 +395,8 @@ if (binary) {
     expect(returnedTape).toEqual(sentTape)
     const returnedStar=await starPrint(g,false)
     expect(returnedStar).toEqual(sentStar)
+    const returnedLoop=await transported(g,false)
+    expect(returnedLoop).toEqual(sentLoop)
     const returnedBalance=await solveBalance(g,false)
     expect(returnedBalance).toEqual(sentBalance)
     await thirdRoom(g)
@@ -393,7 +424,7 @@ if (binary) {
       expect(returnedClock[k]).toEqual(sentClock[k])
     g.clean()
     await destination.close()
-    const evidence = { web: frozen, sentBalance, returnedBalance, ...record, empty, preview, drawing, reopened, webRain, shot, returned, sentClock, returnedClock, sentArray, returnedArray, sentTape, returnedTape, sentStar, returnedStar }
+    const evidence = { web: frozen, sentLoop, returnedLoop, sentBalance, returnedBalance, ...record, empty, preview, drawing, reopened, webRain, shot, returned, sentClock, returnedClock, sentArray, returnedArray, sentTape, returnedTape, sentStar, returnedStar }
     await writeFile(info.outputPath('round-trip.json'), JSON.stringify(evidence, null, 2) + '\n')
   })
 }
