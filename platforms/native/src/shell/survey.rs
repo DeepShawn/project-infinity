@@ -214,6 +214,9 @@ impl Survey {
                     "armillary" => &[
                         "orbit-mode:1", "loop-stage:2", "port:1", "port:2", "port:0",
                         "port:12", "port:14", "orbit-swap", "orbit-undo", "orbit-recall",
+                        "orbit-mode:2", "beam-stage:4", "port:4", "port:16", "port:21",
+                        "port:15", "port:6", "port:8", "port:10",
+                        "beam-keep", "phase-light", "beam-clear",
                     ],
                     _ => &[],
                 };

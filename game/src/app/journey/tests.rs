@@ -94,7 +94,8 @@ fn only_portable_documents_and_progress_travel() {
     );
     // Freeze the v1 allow-list independently of newer optional documents.
     let v1 = [
-        PASS, b"PROF", b"EXPL", b"ANNA", b"LABS", b"BOOK", b"POST", b"DRF1", b"DRF2", b"DRF3", b"NOTE",
+        PASS, b"PROF", b"EXPL", b"ANNA", b"LABS", b"BOOK", b"POST", b"DRF1", b"DRF2", b"DRF3",
+        b"NOTE",
     ];
     for tag in v1 {
         assert!(trip.base.raw(tag).is_some(), "missing {tag:?}");
@@ -463,28 +464,31 @@ fn the_four_casts_travel_with_their_poses_but_letters_stay_here() {
     assert!(start.change(0, 2));
     assert!(album.stamp(&start));
     host.save(SLOT, Some(&album.to_bytes()));
-    host.save(crate::app::imprint::INCOMING, Some(&[0,1]));
+    host.save(crate::app::imprint::INCOMING, Some(&[0, 1]));
     let pack = Pack::collect(&host, &player).unwrap();
     assert_eq!(pack.base.get::<u16>(PASS), Ok(Some(WITH_CASTS)));
     assert_eq!(pack.info.casts, Some(1));
-    let mut old=pack.base.clone();
+    let mut old = pack.base.clone();
     old.put(PASS, &WITH_PLATE);
     assert!(Pack::inspect(old).is_none());
-    let mut forged=pack.base.clone();
-    forged.put(b"ROCK",&[1u8,2,3]);
+    let mut forged = pack.base.clone();
+    forged.put(b"ROCK", &[1u8, 2, 3]);
     assert!(Pack::inspect(forged).is_none());
-    host.save(SLOT,None);
-    assert!(switch(&mut host,&mut player,Some(pack)));
-    assert_eq!(Album::read(&host.load(SLOT).unwrap()),Some(album));
-    assert_eq!(host.load(crate::app::imprint::INCOMING),None);
-    assert!(switch(&mut host,&mut player,None));
+    host.save(SLOT, None);
+    assert!(switch(&mut host, &mut player, Some(pack)));
+    assert_eq!(Album::read(&host.load(SLOT).unwrap()), Some(album));
+    assert_eq!(host.load(crate::app::imprint::INCOMING), None);
+    assert!(switch(&mut host, &mut player, None));
     assert!(host.load(SLOT).is_none());
-    assert_eq!(host.load(crate::app::imprint::INCOMING),Some(vec![0,1]));
+    assert_eq!(host.load(crate::app::imprint::INCOMING), Some(vec![0, 1]));
 }
 
 #[test]
 fn proof_notebooks_travel_only_when_their_witnesses_replay() {
-    use crate::axiom::{Point, TICKS, book::{Book, SLOT, INCOMING}};
+    use crate::axiom::{
+        Point, TICKS,
+        book::{Book, INCOMING, SLOT},
+    };
     let mut host = Quiet::default();
     let mut player = Profile::default();
     let mut book = Book::default();
@@ -516,7 +520,10 @@ fn proof_notebooks_travel_only_when_their_witnesses_replay() {
 fn a_pinned_plane_in_transit_has_to_touch_the_actual_stars() {
     use crate::{
         axiom::Point,
-        braid::{Record, exposure::{Exposure, SLOT}},
+        braid::{
+            Record,
+            exposure::{Exposure, SLOT},
+        },
     };
     let mut host = Quiet::default();
     let mut player = Profile::default();
@@ -547,52 +554,52 @@ fn a_pinned_plane_in_transit_has_to_touch_the_actual_stars() {
 }
 
 #[test]
-fn the_wave_page_carries_four_bytes_and_checks_each_shore(){
+fn the_wave_page_carries_four_bytes_and_checks_each_shore() {
     use crate::ripple::SLOT;
-    let mut host=Quiet::default();
-    let mut player=Profile::default();
-    let d=[1,12,6,92];
-    host.save(SLOT,Some(&d));
-    let pack=Pack::collect(&host,&player).unwrap();
-    assert_eq!(pack.info.shores,Some(3));
-    assert_eq!(pack.base.get::<u16>(PASS),Ok(Some(WITH_WAVES)));
-    let mut old=pack.base.clone();
-    old.put(PASS,&WITH_CUT);
+    let mut host = Quiet::default();
+    let mut player = Profile::default();
+    let d = [1, 12, 6, 92];
+    host.save(SLOT, Some(&d));
+    let pack = Pack::collect(&host, &player).unwrap();
+    assert_eq!(pack.info.shores, Some(3));
+    assert_eq!(pack.base.get::<u16>(PASS), Ok(Some(WITH_WAVES)));
+    let mut old = pack.base.clone();
+    old.put(PASS, &WITH_CUT);
     assert!(Pack::inspect(old).is_none());
-    let mut forged=pack.base.clone();
-    forged.put(b"WAVE",&[1u8,12,6,20]);
+    let mut forged = pack.base.clone();
+    forged.put(b"WAVE", &[1u8, 12, 6, 20]);
     assert!(Pack::inspect(forged).is_none());
-    host.save(SLOT,None);
-    assert!(switch(&mut host,&mut player,Some(pack)));
-    assert_eq!(host.load(SLOT).unwrap(),d);
-    assert!(switch(&mut host,&mut player,None));
+    host.save(SLOT, None);
+    assert!(switch(&mut host, &mut player, Some(pack)));
+    assert_eq!(host.load(SLOT).unwrap(), d);
+    assert!(switch(&mut host, &mut player, None));
     assert!(host.load(SLOT).is_none());
 }
 
 #[test]
-fn a_chart_saves_only_the_coast_not_the_other_players_answer(){
-    use crate::reef::{Chart,INCOMING,SLOT};
-    let mut host=Quiet::default();
-    let mut player=Profile::default();
-    let mut chart=Chart::default();
-    chart.line(23,71,true);
-    let bytes=chart.write();
-    host.save(SLOT,Some(&bytes));
+fn a_chart_saves_only_the_coast_not_the_other_players_answer() {
+    use crate::reef::{Chart, INCOMING, SLOT};
+    let mut host = Quiet::default();
+    let mut player = Profile::default();
+    let mut chart = Chart::default();
+    chart.line(23, 71, true);
+    let bytes = chart.write();
+    host.save(SLOT, Some(&bytes));
     host.save(INCOMING, Some(b"guest"));
-    let pack=Pack::collect(&host,&player).unwrap();
-    assert_eq!(pack.info.rocks,Some(4));
-    assert_eq!(pack.base.raw(b"ISLE"),Some(bytes.as_slice()));
-    assert_eq!(pack.base.get::<u16>(PASS),Ok(Some(WITH_REEFS)));
-    let mut old=pack.base.clone();
-    old.put(PASS,&WITH_WAVES);
+    let pack = Pack::collect(&host, &player).unwrap();
+    assert_eq!(pack.info.rocks, Some(4));
+    assert_eq!(pack.base.raw(b"ISLE"), Some(bytes.as_slice()));
+    assert_eq!(pack.base.get::<u16>(PASS), Ok(Some(WITH_REEFS)));
+    let mut old = pack.base.clone();
+    old.put(PASS, &WITH_WAVES);
     assert!(Pack::inspect(old).is_none());
-    let mut forged=pack.base.clone();
-    forged.put(b"ISLE",&[1u8,12,6,20]);
+    let mut forged = pack.base.clone();
+    forged.put(b"ISLE", &[1u8, 12, 6, 20]);
     assert!(Pack::inspect(forged).is_none());
-    host.save(SLOT,None);
-    assert!(switch(&mut host,&mut player,Some(pack)));
-    assert_eq!(host.load(SLOT).unwrap(),bytes);
-    assert!(switch(&mut host,&mut player,None));
+    host.save(SLOT, None);
+    assert!(switch(&mut host, &mut player, Some(pack)));
+    assert_eq!(host.load(SLOT).unwrap(), bytes);
+    assert!(switch(&mut host, &mut player, None));
     assert!(host.load(SLOT).is_none());
 }
 
@@ -651,12 +658,18 @@ fn an_echo_journey_checks_arrivals_and_the_station_clock() {
 
 #[test]
 fn listening_array_is_rebuilt_from_the_chosen_microphones() {
-    use crate::sonar::{Book, Field, Array, SLOT};
+    use crate::sonar::{Array, Book, Field, SLOT};
     let mut h = Quiet::default();
     let mut p = Profile::default();
     let mut book = Book::default();
     let room = Field::new(2, true).unwrap();
-    assert!(book.mark(&room, Array { selected: 192, turn: true }));
+    assert!(book.mark(
+        &room,
+        Array {
+            selected: 192,
+            turn: true
+        }
+    ));
     let bytes = book.write();
     h.save(SLOT, Some(&bytes));
     let pack = Pack::collect(&h, &p).unwrap();
@@ -679,11 +692,19 @@ fn listening_array_is_rebuilt_from_the_chosen_microphones() {
 
 #[test]
 fn reverse_wave_locations_are_replayed_at_import() {
-    use crate::undertow::{Book, Tuning, SLOT};
+    use crate::undertow::{Book, SLOT, Tuning};
     let mut h = Quiet::default();
     let mut p = Profile::default();
     let mut book = Book::default();
-    assert!(book.mark(2, Tuning { stereo: true, shift: -5, port: 3 }, 11));
+    assert!(book.mark(
+        2,
+        Tuning {
+            stereo: true,
+            shift: -5,
+            port: 3
+        },
+        11
+    ));
     let bytes = book.write();
     h.save(SLOT, Some(&bytes));
     let pack = Pack::collect(&h, &p).unwrap();
@@ -710,7 +731,11 @@ fn a_return_wave_bookmark_needs_the_original_profile_and_two_sources() {
     use inf_physics::membrane::mirror::SAMPLES;
     let mut h = Quiet::default();
     let mut p = Profile::default();
-    let tune = Tuning { stereo: true, port: 0, shift: 0 };
+    let tune = Tuning {
+        stereo: true,
+        port: 0,
+        shift: 0,
+    };
     let mut book = Book::default();
     assert!(book.mark(0, tune, 7));
     let sound = duet::distress(0, p.seed, 0).unwrap();
@@ -743,10 +768,9 @@ fn a_return_wave_bookmark_needs_the_original_profile_and_two_sources() {
     assert_eq!(h.load(SLOT), None);
 }
 
-
 #[test]
 fn carry_both_observations_after_the_original_island_changes() {
-    use crate::meridian::{Reading, Survey, SLOT};
+    use crate::meridian::{Reading, SLOT, Survey};
     let mut h = Quiet::default();
     let mut p = Profile::default();
     let mut sky = Survey::new(7);
@@ -795,7 +819,11 @@ fn dark_receipts_are_recomputed_before_switching_journeys() {
     let mut forged = bytes.clone();
     forged[27] += 1;
     let mut corrupt = pack.base.clone();
-    let (_, data) = corrupt.chunks.iter_mut().find(|(k, _)| *k == tag(b"DARK")).unwrap();
+    let (_, data) = corrupt
+        .chunks
+        .iter_mut()
+        .find(|(k, _)| *k == tag(b"DARK"))
+        .unwrap();
     *data = forged;
     assert!(Pack::read(&corrupt.encode()).is_none());
     h.save(SLOT, None);
@@ -820,7 +848,7 @@ fn minimum_reader_ignores_document_order() {
     let mut s = Save::new(Kind::Profile);
     for (_, code, _) in FILES.into_iter().rev() {
         s.put(code, &0_u16);
-        assert_eq!(required(&s), 18);
+        assert_eq!(required(&s), WITH_SPIN);
     }
 }
 
@@ -843,7 +871,11 @@ fn a_voyage_carries_paths_and_independent_certificates() {
     corrupt.put(PASS, &WITH_DARK);
     assert!(Pack::inspect(corrupt).is_none());
     let mut corrupt = pack.base.clone();
-    let (_, d) = corrupt.chunks.iter_mut().find(|(k, _)| *k == tag(b"RING")).unwrap();
+    let (_, d) = corrupt
+        .chunks
+        .iter_mut()
+        .find(|(k, _)| *k == tag(b"RING"))
+        .unwrap();
     let tail = d.len() - 7;
     d[tail..tail + 6].copy_from_slice(l.route().hops());
     assert!(Pack::read(&corrupt.encode()).is_none());
@@ -856,4 +888,54 @@ fn a_voyage_carries_paths_and_independent_certificates() {
     assert_eq!(h.load(SLOT), None);
     assert!(switch(&mut h, &mut p, None));
     assert_eq!(h.load(SLOT), Some(l.write()));
+}
+
+#[test]
+fn an_interference_experiment_has_separate_arms_and_certificates() {
+    use crate::armillary::spin::{Plate, SLOT, Task};
+    let mut h = Quiet::default();
+    let mut p = Profile::default();
+    let mut plate = Plate::default();
+    let negative = [1, 15, 6, 8, 10, 0];
+    let positive = [1, 2, 4, 16, 21, 0];
+    plate.book.select(Task::Bench);
+    for i in positive {
+        assert!(plate.book.sail(i));
+    }
+    assert!(plate.replace());
+    plate.book.select(Task::Twin);
+    for i in negative {
+        assert!(plate.book.sail(i));
+    }
+    plate.book.reset();
+    for i in positive {
+        assert!(plate.book.sail(i));
+    }
+    assert!(!Task::Twin.solved(plate.book.route()));
+    let bytes = plate.write();
+    h.save(SLOT, Some(&bytes));
+    let pack = Pack::collect(&h, &p).unwrap();
+    assert_eq!(pack.base.get::<u16>(PASS), Ok(Some(19)));
+    assert_eq!((pack.info.spins, pack.info.rings), (Some(1), None));
+    let mut old = pack.base.clone();
+    old.put(PASS, &WITH_RING);
+    assert!(Pack::inspect(old).is_none());
+
+    let mut altered = pack.base.clone();
+    let (_, d) = altered
+        .chunks
+        .iter_mut()
+        .find(|(k, _)| *k == tag(b"SPIN"))
+        .unwrap();
+    let tail = d.len() - 7;
+    assert_eq!(d[tail..tail + 6], negative.map(|i| i as u8));
+    d[tail..tail + 6].copy_from_slice(&positive.map(|i| i as u8));
+    assert!(Pack::read(&altered.encode()).is_none());
+    h.save(SLOT, None);
+    assert!(switch(&mut h, &mut p, Some(pack)));
+    assert_eq!(Plate::read(&h.load(SLOT).unwrap()), Some(plate));
+    assert!(switch(&mut h, &mut p, None));
+    assert_eq!(h.load(SLOT), None);
+    assert!(switch(&mut h, &mut p, None));
+    assert_eq!(h.load(SLOT), Some(bytes));
 }

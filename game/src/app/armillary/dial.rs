@@ -278,12 +278,11 @@ impl Chart {
         let u = p.u;
         let t = if calm { 0. } else { (p.time % 2048.) as f32 };
         let point = self.point();
-        let r = self.log.route();
-        let test = self.log.test();
-        let legal = if self.playing && r.count() == test.limit() {
-            0
-        } else if self.playing && test.split(r.count() + 1) {
-            chart().neighbours(point) & 1
+        let r = self.route();
+        let legal = if self.playing() {
+            ports(chart().neighbours(point))
+                .filter(|&i| self.preview_to(i).is_some())
+                .fold(0, |m, i| m | (1 << i))
         } else {
             chart().neighbours(point)
         };
@@ -294,7 +293,7 @@ impl Chart {
         let mut bearing = r.here().bearing();
         let mut traveller = None;
         if let Some(f) = self.flight
-            && let Some((a, b)) = f.start.transit(f.end, smooth(f.t) as f64)
+            && let Some((a, b)) = f.start.here().transit(f.end, smooth(f.t) as f64)
         {
             bearing = compass(a, b);
             traveller = Some(d.project(a));
@@ -304,19 +303,27 @@ impl Chart {
             bearing = q.here().bearing();
             traveller = None;
         }
+        if self.light() {
+            // Leave a cool outline either side of a coincident gold route.
+            let mut last = 0;
+            for &i in self.plate.arm().hops() {
+                d.edge(p, last, usize::from(i), 5.6 * u, of([0.46, 0.60, 1.], 0.31));
+                last = usize::from(i);
+            }
+        }
         for i in ports(legal) {
             let (c, z, k) = if trial == Some(i) {
                 (MINT, 1., 2.6)
             } else if on_path & 1 << i != 0 {
                 (MINT, 0.85, 1.75)
-            } else if self.playing {
+            } else if self.playing() {
                 (BLUE, 0.51, 1.)
             } else {
                 (BLUE, 0.27, 0.98)
             };
             d.edge(p, point, i, k * u, of(c, z));
         }
-        if self.playing {
+        if self.playing() {
             let mut at = 0;
             for &next in r.hops() {
                 d.edge(p, at, usize::from(next), 1.85 * u, of(SUN, 0.85));
@@ -325,8 +332,10 @@ impl Chart {
         }
         p.ui.disc(x, y, 0.509 * radius, of(NIGHT, 0.87));
         p.ui.ring(x, y, 0.508 * radius, 1.27 * u, of(BRASS, 0.38));
-        if self.playing {
-            d.needle(p, bearing, test.target())
+        if self.light() {
+            self.lamps(p, d);
+        } else if self.playing() {
+            d.needle(p, bearing, self.log.test().target())
         } else {
             d.crystal(p, t, point)
         }
@@ -335,9 +344,9 @@ impl Chart {
         for i in 0..PORTS {
             let active = point == i;
             let good = trial.map_or(on_path & 1 << i != 0, |to| to == i);
-            let home = self.playing && i == 0;
-            let family = !self.playing && group == places::group(i);
-            let access = !self.playing || legal & 1 << i != 0;
+            let home = self.playing() && i == 0;
+            let family = !self.playing() && group == places::group(i);
+            let access = !self.playing() || legal & 1 << i != 0;
             let [x, y] = d.place(i);
             let c = if active {
                 SUN
@@ -410,7 +419,17 @@ impl Chart {
             p.ui.glow(a, b, 14. * u, of(IVORY, 0.95));
             p.ui.disc(a, b, 3. * u, of(IVORY, 1.));
         }
-        d.touch(p, self.playing)
+        let mut act = d.touch(p, self.playing());
+        if self.light() && self.plate.book.test() == crate::armillary::spin::Task::Bench {
+            let k = d.r * 0.66;
+            let key = id("phase-light");
+            if p.press(key, d.x - k / 2., d.y - k / 2., k, k).clicked
+                && p.touch.on(key).is_some_and(|f| f.tapped())
+            {
+                act = Act::Phase;
+            }
+        }
+        act
     }
 }
 

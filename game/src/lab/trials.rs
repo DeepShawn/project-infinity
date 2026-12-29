@@ -40,6 +40,7 @@ pub const TRIALS: &[Trial] = &[
     Trial { id: "gates", group: SPACE, name: "穿门再穿回来", about: "三千扇大小不一、朝向任意的门。走过去再走回来，必须站在原处；也不能把人变成镜像。", run: gates },
     Trial { id: "fall", group: SPACE, name: "永远下落", about: "地上一扇门，天上一扇门，连在一起。小球落了十秒还没落地，速度正好是 g 乘以十秒。", run: fall },
     Trial { id: "stack", group: SPACE, name: "四维积木", about: "五块超立方体叠在四维的地面上，五秒后还要立着；墙在我们这一层挡得住球，隔壁那一层挡不住。", run: stack },
+    Trial { id: "spin", group: SPACE, name: "再转一圈", about: "比较一圈和两圈的旋量。在参照臂上加相位，看同路与双生的金灯如何交替明暗。", run: spin::trial },
     Trial { id: "armillary", group: SPACE, name: "万象星盘", about: "走过四维球面上的两条三角航线。交换两圈的顺序，测量指针方向与北方的夹角。", run: armillary::trial },
     Trial { id: "dark-star", group: SPACE, name: "暗星天平", about: "从三颗星的弯曲轨道称出暗星。把一颗亮星推向第四维，比较两条镜像历史。", run: dark_star::trial },
     Trial { id: "meridian", group: SPACE, name: "第七星", about: "借两座远方观测台排除近星。再移动相机，比较同排与对角线补拍的误差，重测另一颗星。", run: meridian::trial },
@@ -586,6 +587,7 @@ mod aural;
 mod sonar;
 mod undertow;
 mod armillary;
+mod spin;
 mod dark_star;
 mod meridian;
 mod ruler;

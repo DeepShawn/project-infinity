@@ -67,6 +67,11 @@ jobs:
         run: |
           set -eo pipefail
           cargo run --locked --quiet -p inf-game --example dark_star | python3 benchmarks/dark_star.py
+      - name: 连续追踪旋量符号并独立复算两个输出端
+        if: matrix.sling
+        run: |
+          set -eo pipefail
+          cargo run --locked --quiet -p inf-game --example spin | python3 benchmarks/spin.py
       - name: 用四维旋转矩阵复算星盘全部路线和引航
         if: matrix.sling
         run: |

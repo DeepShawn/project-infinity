@@ -2,13 +2,32 @@
 //! Movement commits a port immediately. The interpolated pointer is never
 //! read back for a decision, even on a second tap in the middle of a hop.
 use super::{Cx, Go, Host, Reply, Screen, touch::Key};
-use crate::armillary::{Guide, Log, Needle, Route, SLOT, Test, chart};
+use crate::armillary::{
+    Guide, Log, Route, SLOT, Test, chart,
+    spin::{self, Plate, Spin, Task},
+};
 use inf_audio::{Cmd, Hit, Kind};
 use inf_renderer::Look;
 
 mod dial;
 mod draw;
+mod interferometer;
 mod places;
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+enum Mode {
+    #[default]
+    Map,
+    Loop,
+    Light,
+}
+
+impl Mode {
+    const ALL: [Self; 3] = [Self::Map, Self::Loop, Self::Light];
+    fn next(self) -> Self {
+        Self::ALL[(self as usize + 1) % 3]
+    }
+}
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Act {
@@ -16,11 +35,15 @@ enum Act {
     None,
     Back,
     Help,
-    Mode,
+    Select(Mode),
     Launch,
     Page(i32),
     Port(usize),
-    Pick(Test),
+    Pick(usize),
+    Capture,
+    SwapArms,
+    Clear,
+    Phase,
     Undo,
     Reset,
     Hint,
@@ -31,14 +54,16 @@ enum Act {
 
 #[derive(Clone, Copy)]
 struct Flight {
-    start: Needle,
+    start: Route,
     end: usize,
     t: f32,
 }
 
 pub(super) struct Chart {
     place: usize,
-    playing: bool,
+    mode: Mode,
+    plate: Plate,
+    phase: u8,
     log: Log,
     help: bool,
     hint: bool,
@@ -49,10 +74,19 @@ pub(super) struct Chart {
 }
 
 impl Chart {
-    pub(super) fn open(host: &dyn Host, playing: bool) -> Self {
+    pub(super) fn open(host: &dyn Host, screen: &str) -> Self {
         Self {
             place: 0,
-            playing,
+            mode: match screen {
+                "star-loop" => Mode::Loop,
+                "star-light" => Mode::Light,
+                _ => Mode::Map,
+            },
+            plate: host
+                .load(spin::SLOT)
+                .and_then(|d| Plate::read(&d))
+                .unwrap_or_default(),
+            phase: 0,
             log: host
                 .load(SLOT)
                 .and_then(|b| Log::read(&b))
@@ -65,18 +99,76 @@ impl Chart {
             preview: None,
         }
     }
+    fn playing(&self) -> bool {
+        self.mode != Mode::Map
+    }
+    fn light(&self) -> bool {
+        self.mode == Mode::Light
+    }
+    fn route(&self) -> Route {
+        if self.light() {
+            self.plate.book.route()
+        } else {
+            self.log.route()
+        }
+    }
     fn point(&self) -> usize {
-        if self.playing {
-            self.log.route().here().port()
+        if self.playing() {
+            self.route().here().port()
         } else {
             self.place
         }
     }
+    fn limit(&self) -> usize {
+        if self.light() {
+            self.plate.book.test().limit()
+        } else {
+            self.log.test().limit()
+        }
+    }
+    fn index_of_task(&self) -> usize {
+        if self.light() {
+            self.plate.book.test() as usize
+        } else {
+            self.log.test() as usize
+        }
+    }
+    fn preview_to(&self, to: usize) -> Option<Route> {
+        if self.light() {
+            self.plate.book.test().step(self.route(), to)
+        } else {
+            self.route().follow(self.log.test(), to)
+        }
+    }
     fn guidance(&self) -> Option<Guide> {
-        let t = self.log.test();
-        let r = self.log.route();
-        (self.playing && self.hint && t != Test::Free && r.count() < t.limit())
-            .then(|| r.guidance(t))
+        if !self.playing()
+            || !self.hint
+            || self.index_of_task() == 4
+            || self.route().count() >= self.limit()
+        {
+            return None;
+        }
+        Some(if self.light() {
+            self.plate.book.test().guidance(self.route())
+        } else {
+            self.route().guidance(self.log.test())
+        })
+    }
+    fn pick(&mut self, i: usize) {
+        self.hint = false;
+        self.phase = 0;
+        if self.light() {
+            self.plate.book.select(Task::ALL[i]);
+        } else {
+            self.log.select(Test::ALL[i]);
+        }
+    }
+    fn aligned(&self) -> bool {
+        if self.light() {
+            self.plate.book.test().solved(self.route())
+        } else {
+            self.route().meets(self.log.test())
+        }
     }
     fn warn(&mut self, cx: &mut Cx, what: &'static str) {
         self.warning = Some((what, 2.4));
@@ -94,7 +186,7 @@ impl Chart {
             return Act::None;
         }
         if key(Key::Tab) {
-            return Act::Mode;
+            return Act::Select(self.mode.next());
         }
         if key(Key::Left) {
             return Act::Page(-1);
@@ -102,10 +194,10 @@ impl Chart {
         if key(Key::Right) {
             return Act::Page(1);
         }
-        if !self.playing && key(Key::Enter) {
+        if !self.playing() && key(Key::Enter) {
             return Act::Launch;
         }
-        if self.playing {
+        if self.playing() {
             if key(Key::Backspace) || key(Key::Z) {
                 return Act::Undo;
             }
@@ -118,8 +210,8 @@ impl Chart {
         }
         for i in 0..5 {
             if key(Key::Digit(i as u8 + 1)) {
-                return if self.playing {
-                    Act::Pick(Test::ALL[i])
+                return if self.playing() {
+                    Act::Pick(i)
                 } else if i < 4 {
                     Act::Port(places::page(places::group(self.place))[i])
                 } else {
@@ -137,15 +229,18 @@ impl Chart {
         self.flight = None;
         self.preview = None;
         let was = self.log;
+        let plate = self.plate;
         match a {
             Act::Back if self.help => self.help = false,
             Act::Back => return Go::Pop(Reply::Left),
             Act::Help => self.help = !self.help,
-            Act::Mode => {
-                if self.playing && self.log.route().count() != 0 {
-                    self.place = self.point();
+            Act::Select(page) => {
+                if self.playing() && page == Mode::Map && self.route().count() != 0 {
+                    self.place = self.point()
                 }
-                self.playing = !self.playing;
+                self.hint = false;
+                self.phase = 0;
+                self.mode = page;
             }
             Act::Launch => {
                 if let Some(s) = places::open(cx, self.place) {
@@ -153,27 +248,42 @@ impl Chart {
                 }
                 self.warn(cx, "未能打开这一站。可返回后重试。")
             }
-            Act::Page(delta) if self.playing => {
-                let i = (self.log.test() as i32 + delta).rem_euclid(5) as usize;
-                self.log.select(Test::ALL[i]);
-                self.hint = false;
+            Act::Page(delta) if self.playing() => {
+                let i = (self.index_of_task() as i32 + delta).rem_euclid(5) as usize;
+                self.pick(i)
             }
             Act::Page(delta) => {
                 let g = (places::group(self.place) as i32 + delta).rem_euclid(6);
                 self.place = 2 * g as usize;
             }
-            Act::Pick(t) => {
-                self.log.select(t);
-                self.hint = false;
+            Act::Pick(i) => self.pick(i),
+            Act::Capture => {
+                if self.plate.replace() {
+                    self.phase = 0
+                } else {
+                    self.warn(cx, "先绕一圈回到 01，才能留下光路。")
+                }
             }
-            Act::Port(i) if !self.playing => {
+            Act::SwapArms => {
+                if !self.plate.exchange() {
+                    self.warn(cx, "回到 01 才能交换两条光路。")
+                }
+            }
+            Act::Clear => self.plate.clear(),
+            Act::Phase => self.phase = (self.phase + 1) % 4,
+            Act::Port(i) if !self.playing() => {
                 self.place = i;
                 cx.play(Kind::Tick, 0.72, 1.);
             }
             Act::Port(to) => {
-                let start = was.route().here();
-                let step = was.route().count() + 1;
-                if self.log.sail(to) {
+                let start = self.route();
+                let step = start.count() + 1;
+                let moved = if self.light() {
+                    self.plate.book.sail(to)
+                } else {
+                    self.log.sail(to)
+                };
+                if moved {
                     if !cx.profile.calm {
                         self.flight = Some(Flight {
                             start,
@@ -181,7 +291,7 @@ impl Chart {
                             t: 0.,
                         });
                     }
-                    let done = self.log.route().meets(self.log.test());
+                    let done = self.aligned();
                     let [_, x] = crate::armillary::diagram(chart().point(to).expect("legal hop"));
                     cx.sound.push(Cmd::Hit(Hit {
                         kind: if done { Kind::Goal } else { Kind::Glass },
@@ -189,23 +299,32 @@ impl Chart {
                         gain: 0.77,
                         pitch: 1.,
                     }));
-                } else if step > was.test().limit() {
+                } else if step > self.limit() {
                     self.warn(cx, "已到步数上限。撤回一步或重走。");
-                } else if was.test().split(step) {
+                } else if self.light() && self.plate.book.test() == Task::Double && step == 6 {
+                    self.warn(cx, "第六步要回到 01。无路时请撤回。");
+                } else if !self.light() && was.test().split(step) {
                     self.warn(cx, "第三步要回到 01。无路时请撤回。");
                 } else {
                     self.warn(cx, "两星之间没有航线。点亮着的星。");
                 }
             }
-            Act::Retry => {
-                self.log.reset();
-                self.hint = true;
-            }
-            Act::Reset => {
-                self.log.reset();
+            Act::Retry | Act::Reset => {
+                if self.light() {
+                    self.plate.book.reset();
+                } else {
+                    self.log.reset();
+                }
+                if a == Act::Retry {
+                    self.hint = true;
+                }
             }
             Act::Undo => {
-                self.log.undo();
+                if self.light() {
+                    self.plate.book.undo();
+                } else {
+                    self.log.undo();
+                }
             }
             Act::Exchange => {
                 if !self.log.exchange() {
@@ -213,14 +332,21 @@ impl Chart {
                 }
             }
             Act::Recall => {
-                self.log.recall();
+                if self.light() {
+                    self.plate.book.recall();
+                } else {
+                    self.log.recall();
+                }
             }
             Act::Hint => {
-                if was.test() != Test::Free {
+                if self.index_of_task() != 4 {
                     self.hint = !self.hint
                 }
             }
             Act::None => {}
+        }
+        if plate != self.plate {
+            cx.host.save(spin::SLOT, Some(&self.plate.write()));
         }
         if was != self.log {
             cx.host.save(SLOT, Some(&self.log.write()));
@@ -234,7 +360,11 @@ impl Screen for Chart {
         SLOT
     }
     fn checkpoint(&self) -> Option<&'static str> {
-        Some(if self.playing { "star-loop" } else { SLOT })
+        Some(match self.mode {
+            Mode::Map => SLOT,
+            Mode::Loop => "star-loop",
+            Mode::Light => "star-light",
+        })
     }
     fn back(&mut self, _: &mut Cx, _: &Reply) {
         self.entry = true;
@@ -278,13 +408,16 @@ impl Screen for Chart {
         result
     }
     fn peek(&self) -> String {
+        if self.light() {
+            return self.light_state();
+        }
         let r = self.log.route();
         let t = self.log.test();
         let g = self.guidance();
         let kept: [bool; 4] = std::array::from_fn(|i| self.log.kept(Test::ALL[i]).is_some());
         format!(
             r#"{{"loop":{},"help":{},"place":{},"group":{},"test":{},"count":{},"port":{},"to":{},"steps":{:?},"raw":{:?},"bearing":{:?},"angle":{:.8},"error":{:.8},"met":{},"marks":{},"kept":{:?},"hint":{},"next":{},"routes":{},"warning":{},"trial":{},"trialRaw":{:?}}}"#,
-            self.playing,
+            self.playing(),
             self.help,
             self.place,
             places::group(self.place),

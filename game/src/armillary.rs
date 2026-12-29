@@ -178,12 +178,7 @@ impl Needle {
     }
 }
 
-/// A smooth tangent frame on the 3-sphere, including both poles. Here
-/// the four coordinates are (real,i,j,k), and the frame is p*i,p*j,p*k.
-pub fn compass(p: V4, tangent: V4) -> [f64; 3] {
-    let (r, i, j, k) = (p.x, p.y, p.z, p.w);
-    [v4(-i, r, k, -j), v4(-j, -k, r, i), v4(-k, j, -i, r)].map(|v| tangent.dot(v))
-}
+pub use inf_dimension::transport::compass;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Test {
@@ -394,6 +389,7 @@ pub struct Guide {
     pub count: u32,
 }
 
+pub mod spin;
 mod log;
 pub use log::{Log, SLOT};
 

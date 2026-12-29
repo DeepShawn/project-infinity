@@ -22,7 +22,7 @@ pub(super) use view::Passage;
 // The third field is the first reader able to replay this document.
 // Both directions negotiate from the same table. Browsing a new activity
 // alone does not raise the minimum version of a journey.
-const FILES: [(&str, &[u8; 4], u16); 27] = [
+const FILES: [(&str, &[u8; 4], u16); 28] = [
     ("profile", b"PROF", V1),
     ("explore", b"EXPL", V1),
     ("annals", b"ANNA", V1),
@@ -50,6 +50,7 @@ const FILES: [(&str, &[u8; 4], u16); 27] = [
     (crate::meridian::SLOT, b"STAR", WITH_STAR),
     (crate::dark_star::SLOT, b"DARK", WITH_DARK),
     (crate::armillary::SLOT, b"RING", WITH_RING),
+    (crate::armillary::spin::SLOT, b"SPIN", WITH_SPIN),
 ];
 const PASS: &[u8; 4] = b"PASS";
 const V1: u16 = 1;
@@ -70,6 +71,7 @@ const WITH_TAPE: u16 = 15;
 const WITH_STAR: u16 = 16;
 const WITH_DARK: u16 = 17;
 const WITH_RING: u16 = 18;
+const WITH_SPIN: u16 = 19;
 
 fn required(s: &Save) -> u16 {
     FILES.iter()
@@ -125,6 +127,7 @@ struct Summary {
     depth: Option<u8>,
     dark: Option<usize>,
     rings: Option<usize>,
+    spins: Option<usize>,
     second: Option<u8>,
     scripts: usize,
     courier: usize,
@@ -346,6 +349,9 @@ impl Pack {
                     info.cities = eras.len()
                 }
             }
+        }
+        if let Some(d) = s.raw(b"SPIN") {
+            info.spins = Some(crate::armillary::spin::Plate::read(d)?.book.count());
         }
         if let Some(d) = s.raw(b"RING") {
             info.rings = Some(crate::armillary::Log::read(d)?.count());

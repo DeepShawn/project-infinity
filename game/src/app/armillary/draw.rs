@@ -1,5 +1,5 @@
 use super::{
-    Act, Chart,
+    Act, Chart, Mode,
     dial::{Dial, MINT, SUN},
     places::{GROUPS, PLACES, group, page},
 };
@@ -18,13 +18,13 @@ const CHART: [&str; 5] = ["三角", "转向", "换序", "南极", "漫游"];
 /// Geometry is in device points. Keep a full circle with 24 separate
 /// targets, even when the useful viewport excludes an asymmetric notch.
 #[derive(Clone, Copy)]
-struct Layout {
+pub(super) struct Layout {
     d: Dial,
-    x: f32,
+    pub(super) x: f32,
     head: f32,
-    y: f32,
-    w: f32,
-    u: f32,
+    pub(super) y: f32,
+    pub(super) w: f32,
+    pub(super) u: f32,
     extra: f32,
 }
 impl Layout {
@@ -83,7 +83,7 @@ impl Layout {
             extra,
         }
     }
-    fn line(self, p: &mut Pen, at: f32, px: f32, text: &str, c: [f32; 3]) {
+    pub(super) fn line(self, p: &mut Pen, at: f32, px: f32, text: &str, c: [f32; 3]) {
         let (u, w) = (self.u, self.w);
         let size = px * u * (w / p.width(text, px * u).max(1.)).min(1.);
         p.text(
@@ -95,7 +95,7 @@ impl Layout {
             of(c, 1.),
         );
     }
-    fn title(self, p: &mut Pen, play: bool, act: &mut Act) {
+    fn title(self, p: &mut Pen, mode: Mode, act: &mut Act) {
         let (x, y, w, u) = (self.x, self.head, self.w, self.u);
         if p.orb(id("orbit-back"), x + 18. * u, y, 17.5 * u, Icon::Back, 0.)
             .clicked
@@ -111,18 +111,16 @@ impl Layout {
             Left,
             of(IVORY, 1.),
         );
-        if p.choice(
+        if let Some(i) = p.choice(
             id("orbit-mode"),
-            x + w - 172. * u,
+            x + w - 191. * u,
             y - 18. * u,
-            123. * u,
+            145. * u,
             36. * u,
-            &["星图", "回环"],
-            play as usize,
-        )
-        .is_some()
-        {
-            *act = Act::Mode
+            &["星图", "回环", "干涉"],
+            mode as usize,
+        ) {
+            *act = Act::Select(Mode::ALL[i]);
         }
         if p.sign(id("orbit-help"), x + w - 18. * u, y, 17.5 * u, "?", 0.)
             .clicked
@@ -146,18 +144,19 @@ impl Chart {
             [0.022, 0.042, 0.086, 1.],
             [0.026, 0.03, 0.062, 1.],
         );
-        self.preview = if self.playing && !self.help {
-            l.d.probe(p)
-                .and_then(|i| self.log.route().follow(self.log.test(), i))
+        self.preview = if self.playing() && !self.help {
+            l.d.probe(p).and_then(|i| self.preview_to(i))
         } else {
             None
         };
         let guide = self.guidance();
         let mut act = self.dial(p, l.d, calm, guide);
-        l.title(p, self.playing, &mut act);
+        l.title(p, self.mode, &mut act);
         let side_gap = (l.y - l.head) / u;
         if l.extra > 58. || (l.d.x < l.x && side_gap > 63.) {
-            let name = if self.playing {
+            let name = if self.light() {
+                format!("再转一圈   ·   已收录  {} / 4", self.plate.book.count())
+            } else if self.playing() {
                 format!("回环   ·   已收录  {} / 4", self.log.count())
             } else {
                 String::from("二十四站   ·   触星选址，横滑换区")
@@ -176,7 +175,9 @@ impl Chart {
                 of(BLUE, 0.89),
             );
             if l.extra > 97. {
-                let words = if self.playing {
+                let words = if self.light() {
+                    "回到同一站，比较两束光。"
+                } else if self.playing() {
                     "白针跟随你，金环留在终点。"
                 } else {
                     "点中央晶体可直达这一站。"
@@ -184,7 +185,9 @@ impl Chart {
                 l.line(p, -14., 13.5, words, mix(IVORY, BLUE, 0.54));
             }
         }
-        if self.playing {
+        if self.light() {
+            self.interference(p, l, guide, &mut act)
+        } else if self.playing() {
             self.puzzle(p, l, guide, &mut act)
         } else {
             self.index(p, l, &mut act)
@@ -286,7 +289,7 @@ impl Chart {
             &CHART,
             t as usize,
         ) {
-            *act = Act::Pick(Test::ALL[k])
+            *act = Act::Pick(k)
         }
         for (i, s) in Test::ALL.into_iter().enumerate() {
             if self.log.kept(s).is_some() {
@@ -429,7 +432,7 @@ impl Chart {
             } else if kept {
                 pill(3, "orbit-recall", "调回", true, Act::Recall)
             } else {
-                pill(3, "orbit-index", "星图", false, Act::Mode)
+                pill(3, "orbit-index", "星图", false, Act::Select(Mode::Map))
             }
         }
     }
@@ -447,7 +450,9 @@ impl Chart {
             cy - 113. * u,
             20. * u,
             0.08,
-            if self.playing {
+            if self.light() {
+                "再转一圈"
+            } else if self.playing() {
                 "绕一圈，北方去了哪里？"
             } else {
                 "一颗星，一处世界"
@@ -455,7 +460,16 @@ impl Chart {
             Center,
             of(SUN, 1.),
         );
-        let notes = if self.playing {
+        let notes = if self.light() {
+            [
+                "一束粒子分两路。两灯显示各自占比。",
+                "沿金线回到 01，与蓝色参照路合束。",
+                "普通指针转一圈复原，旋量要转两圈。",
+                "指针实心，参照空心。看金灯的明暗。",
+                "在途按本站坐标预读，回到 01 才判定。",
+                "试验台可换臂。点中央灯调整相位。",
+            ]
+        } else if self.playing() {
             [
                 "每段航线都贴着四维空间里的球面。",
                 "沿弧线带着指针走，一路不主动转它。",

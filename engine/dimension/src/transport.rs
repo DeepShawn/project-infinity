@@ -4,7 +4,14 @@
 //! derivative along a great circle is radial, so only the component in
 //! the plane of that circle rotates. Normalising an interpolated chord
 //! would not give the same speed along the curve.
-use inf_core::{V4, m};
+use inf_core::{Quat, V4, m, v3, v4};
+
+/// A smooth tangent frame on the 3-sphere, including both poles. Here
+/// the four coordinates are (real,i,j,k), and the frame is p*i,p*j,p*k.
+pub fn compass(p: V4, tangent: V4) -> [f64; 3] {
+    let (r, i, j, k) = (p.x, p.y, p.z, p.w);
+    [v4(-i, r, k, -j), v4(-j, -k, r, i), v4(-k, j, -i, r)].map(|v| tangent.dot(v))
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Arc3 {
@@ -45,6 +52,22 @@ impl Arc3 {
         self.angle
     }
 
+    /// Continuous spin lift from the identity in the left-invariant
+    /// frame p*i, p*j, p*k. On p exp(tA) a parallel vector v satisfies
+    /// v' = -[A,v]/2. The rotor is exp(-tA/2), including its sign.
+    /// Left multiply earlier rotors. Never canonicalise the sign when
+    /// comparing coherent paths, even if the final axes are identical.
+    pub fn spin(self, fraction: f64) -> Option<Quat> {
+        if !(0.0..=1.0).contains(&fraction) {
+            return None;
+        }
+        if self.angle == 0. {
+            return Some(Quat::ID);
+        }
+        let [i, j, k] = compass(self.origin, self.along);
+        Some(Quat::axis_angle(v3(i, j, k), -fraction * self.angle))
+    }
+
     /// Position and transported tangent at a fraction of the arc length.
     /// Preserve the length of the input tangent, including zero.
     pub fn sample(self, tangent: V4, fraction: f64) -> Option<(V4, V4)> {
@@ -67,7 +90,45 @@ impl Arc3 {
 mod tests {
     use super::*;
     use crate::{Kind, Polytope};
-    use inf_core::v4;
+    #[test]
+    fn the_lift_agrees_with_all_three_transported_axes_off_the_lattice() {
+        for p in [V4::Y, V4::W, v4(-5., 1., 6., 8.).norm()] {
+            for q in [V4::Z, -V4::X, v4(0., -3., -3., 2.).norm()] {
+                let forward = Arc3::between(p, q).unwrap();
+                let reverse = Arc3::between(q, p).unwrap();
+                let both = reverse.spin(1.).unwrap() * forward.spin(1.).unwrap();
+                assert!(both.dot(Quat::ID) > 1. - 1e-13);
+                for raw in [V4::Z, V4::X, V4::Y, V4::W] {
+                    let v = raw - p * p.dot(raw);
+                    let [x, y, z] = compass(p, v);
+                    for step in 0..=13 {
+                        let t = f64::from(step) / 13.;
+                        let (a, b) = forward.sample(v, t).unwrap();
+                        let [i, j, k] = compass(a, b);
+                        let lifted = forward.spin(t).unwrap().rot(v3(x, y, z));
+                        assert!((lifted - v3(i, j, k)).len() < 2e-13);
+                    }
+                }
+            }
+        }
+        let flat = Arc3::between(V4::X, V4::X).unwrap();
+        assert_eq!(flat.spin(0.3).unwrap().w, 1.);
+        assert!(flat.spin(f64::NAN).is_none() && flat.spin(-0.01).is_none());
+    }
+
+    #[test]
+    fn a_great_circle_restores_the_axes_and_reverses_the_spin() {
+        let mut previous = V4::X;
+        let mut spin = Quat::ID;
+        for wanted in [-1., 1.] {
+            for next in [V4::Y, -V4::X, -V4::Y, V4::X] {
+                spin = Arc3::between(previous, next).unwrap().spin(1.).unwrap() * spin;
+                previous = next;
+            }
+            assert!((spin.w - wanted).abs() < 1e-13);
+            assert!((spin.rot(v3(0., 0., 1.)) - v3(0., 0., 1.)).len() < 1e-13);
+        }
+    }
 
     #[test]
     fn ambiguous_and_degenerate_paths_are_explicit() {

@@ -441,7 +441,7 @@ impl Screen for Home {
             go = next
         }
         if chart {
-            go = Go::Push(Box::new(super::armillary::Chart::open(cx.host, false)));
+            go = Go::Push(Box::new(super::armillary::Chart::open(cx.host, crate::armillary::SLOT)));
         }
         if let Some(g) = self.mail.draw(cx, read) {
             go = g;

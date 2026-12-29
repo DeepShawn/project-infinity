@@ -1,0 +1,16 @@
+{
+  "closed": 11968,
+  "lifts": 1328,
+  "oppositePairs": 52,
+  "pointingNorth": 2288,
+  "northLifts": 4,
+  "doubles": 64,
+  "hits": [
+    8,
+    16,
+    6,
+    48
+  ],
+  "powerReadings": 47872,
+  "maxErrorBelow1eMinus12": true
+}

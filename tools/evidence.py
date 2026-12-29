@@ -25,6 +25,7 @@ if __package__:
     from .undertow_check import complete as confirm_tape
     from .meridian_check import complete as confirm_stars
     from .dark_check import complete as confirm_dark
+    from .spin_check import complete as confirm_spin
     from .armillary_check import complete as confirm_ring
     from .document_check import complete as confirm_inbox, validate_bridges
 else:
@@ -38,6 +39,7 @@ else:
     from undertow_check import complete as confirm_tape
     from meridian_check import complete as confirm_stars
     from dark_check import complete as confirm_dark
+    from spin_check import complete as confirm_spin
     from armillary_check import complete as confirm_ring
     from document_check import complete as confirm_inbox, validate_bridges
 
@@ -217,6 +219,15 @@ def round_trip(folder, out):
             and d["empty"].get("dark")==-1, "暗星天平记录未随行囊往返")
     require(all(d[k].get("rings") == 1 for k in ("imported", "exported", "preview"))
             and d["empty"].get("rings") == -1, "星盘回环未随行囊往返")
+    require(all(d[k].get("spins") == 1 for k in ("imported", "exported", "preview"))
+            and d["empty"].get("spins") == -1, "干涉记录未随行囊往返")
+    pair = d.get("sentSpin")
+    require(isinstance(pair, dict) and pair == d.get("returnedSpin")
+            and all(pair.get(k) == v for k,v in dict(
+                test=4, arm=[1,2,4,16,21,0], steps=[1,15,6,8,10,0],
+                reference=[18,-36,0,-36], spin=[-18,36,0,36], power=[0,1], phase=0,
+                marks=1, kept=[False, False, True, False]).items()),
+            "旋量符号、参照臂或光强改变")
     loop = d.get("sentLoop")
     require(isinstance(loop, dict) and loop == d.get("returnedLoop")
             and loop.get("met") is False and loop.get("test") == 2 and loop.get("marks") == 1
@@ -300,6 +311,7 @@ def round_trip(folder, out):
             f"空白手机视口用带回的归光钟刻度 (292, 35, 116) 重算两束光的抵达时刻，读数从零开始。"
             "折声阵带回两只斜向听筒和出口方向，两处镜像的第一声分别在 28 与 22.25 毫秒抵达。"
             "星盘保留了一份通关凭证，当前路线仍按相反顺序绕两圈，针尖相差 15.77°。"
+            "干涉仪带回两条六步航线，旋量互为相反数，零相移时金灯熄灭、蓝灯全亮。"
             "暗星天平仍在第四维。沿 W 推第三颗亮星后，模型和镜像在第 60 天分别为 990 和 947 像素。"
             "第七星的 16 天文单位及补拍的 14.63 天文单位保留，七档三镜的 21 个判断一致。"
             "逆潮在第二声重新计算 35 座塔的混合相关，离开和返回网页的读数逐项一致。"
@@ -679,6 +691,8 @@ def native(folder, out):
             shutil.copyfile(proof / "documents/documents.json", out / "native-documents.json")
             confirm_dark(proof / "dark")
             shutil.copyfile(proof / "dark/balance.json", out / "native-dark.json")
+            confirm_spin(proof / "spin")
+            shutil.copyfile(proof / "spin/spin.json", out / "native-spin.json")
             confirm_ring(proof / "armillary")
             shutil.copyfile(proof / "armillary/compass.json", out / "native-ring.json")
             confirm_stars(proof / "meridian")
