@@ -6,6 +6,7 @@
 pub mod app;
 pub mod armillary;
 pub mod righting;
+pub mod parallax;
 pub mod caustic;
 pub mod axiom;
 pub mod bot;

@@ -125,7 +125,9 @@ impl Pen<'_> {
         let k = self.warm(id, &p);
         let at = |v: f64| x + w * ((v - lo) / (hi - lo)).clamp(0.0, 1.0) as f32;
         let old = *v;
-        if p.down {
+        // Both edges can arrive before a slow frame. Apply that tap once,
+        // without replaying the release of an already sampled drag.
+        if p.down || (p.fresh && p.clicked) {
             let mut q = lo + ((p.at[0] - x) / w).clamp(0.0, 1.0) as f64 * (hi - lo);
             // The resting value is easy to find again.
             if let Some(r) = rest && (at(q) - at(r)).abs() < 7.0 { q = r }
@@ -247,6 +249,41 @@ impl Pen<'_> {
             Icon::Spark => { for k in 0..4 { let a = k as f32 * 1.571; let (s, q) = a.sin_cos(); self.ui.line2(x, y, x + q * r, y + s * r, t * 1.3, c, [c[0], c[1], c[2], 0.0]) } self.ui.glow(x, y, 0.6 * r, c) }
             Icon::Paint => { self.ui.ring(x, y, 0.8 * r, t, c); for k in 0..3 { let a = k as f32 * 2.09 - 1.57; self.ui.disc(x + a.cos() * 0.38 * r, y + a.sin() * 0.38 * r, 0.16 * r, c) } }
             Icon::Sound => { l(-0.9, -0.3, -0.45, -0.3); l(-0.45, -0.3, 0.05, -0.8); l(0.05, -0.8, 0.05, 0.8); l(0.05, 0.8, -0.45, 0.3); l(-0.45, 0.3, -0.9, 0.3); l(-0.9, 0.3, -0.9, -0.3); self.ui.arc(x + 0.1 * r, y, 0.5 * r, t, -0.8, 0.8, c); self.ui.arc(x + 0.1 * r, y, 0.85 * r, t, -0.8, 0.8, c) }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use inf_renderer::{Display, Quality};
+
+    #[test]
+    fn slider_accepts_a_whole_tap_between_frames_but_not_a_cancel() {
+        let font = include_bytes!("../../../assets/fonts/opening.otf");
+        let mut display = Display::paper(240, 100, font, Quality::NORMAL).unwrap();
+        let (ui, glyphs) = display.tools();
+        let mut p = Pen {
+            ui, glyphs, touch: &mut Touch::default(), sound: &mut vec![],
+            dt: 0.1, time: 0., w: 240., h: 100., safe: [0.; 4], u: 1.,
+        };
+        let draw = |p: &mut Pen, v: &mut f64| {
+            let changed = p.slider(23, 20., 40., 200., v, 0., 100., None);
+            p.touch.end();
+            changed
+        };
+        let mut v = 0.;
+        assert!(!draw(&mut p, &mut v));
+        for (mouse, x) in [(true, 70.), (false, 120.)] {
+            let tap = Event::Down { id: 11, x, y: 40., mouse, button: 0 };
+            p.touch.event(&tap);
+            p.touch.event(&Event::Cancel { id: 11 });
+            assert!(!draw(&mut p, &mut v));
+            p.touch.event(&tap);
+            p.touch.event(&Event::Up { id: 11, x, y: 40. });
+            assert!(draw(&mut p, &mut v));
+            assert_eq!(v, f64::from(x - 20.) * 0.5);
+            assert!(!draw(&mut p, &mut v));
         }
     }
 }

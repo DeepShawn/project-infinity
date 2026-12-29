@@ -1,5 +1,11 @@
 # 更新记录
 
+## 0.38.0 · 失传的星仪
+
+- 在「谜题」和 Wiki 中进入三次观测。奇恒广场的新石碑、索娅的水井和一颗在南城永不升起的星，把城史、轨道和星际航行接在一起。
+- 选夜拍两张底片，拨动尺子测量邻星。合焦后可寄双片码或飞去那颗星。收件人本机重做每次曝光，不能靠换一个距离读数过关。
+- 修复两帧之间短促的轻点无法调节滑杆的问题。增加[玩家手册](platforms/web/wiki.html#parallax)、[观测模型](docs/research/parallax.md)、[复算规则](docs/architecture/parallax.md)与[实测记录](docs/benchmark/parallax-0.38.0/README.md)。
+
 ## 0.37.1 · 纸上星海原生版
 
 - 原生窗口在加速接口启动失败、同一版本的驱动连续启动未稳或第三次设备丢失时，用同一套 Rust 绘制器接替。正常退出或切到后台不计为驱动故障。桌面可手动加 `--paper`，存档目录保持不变。补充[黑屏排查](https://deepshawn.github.io/project-infinity/wiki.html#softdraw)。

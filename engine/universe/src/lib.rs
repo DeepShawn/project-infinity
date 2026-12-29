@@ -8,6 +8,7 @@ pub mod eclipse;
 pub mod fft;
 pub mod galaxy;
 pub mod names;
+pub mod parallax;
 pub mod planet;
 pub mod rules;
 pub mod stars;

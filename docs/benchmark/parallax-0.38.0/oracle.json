@@ -1,0 +1,38 @@
+{
+  "accepted": 161,
+  "cities": [
+    {
+      "arcsec": 7.221817,
+      "bestPair": [
+        1,
+        7
+      ],
+      "city": "奇恒",
+      "ly": 3.526307,
+      "star": "霁舟"
+    },
+    {
+      "arcsec": 3.893284,
+      "bestPair": [
+        10,
+        9
+      ],
+      "city": "索娅",
+      "ly": 1.128115,
+      "star": "砚洲"
+    },
+    {
+      "arcsec": 1.778073,
+      "bestPair": [
+        2,
+        12
+      ],
+      "city": "凯娅兰",
+      "ly": 2.36102,
+      "star": "烬笙"
+    }
+  ],
+  "clear": 48,
+  "pairs": 432,
+  "settings": 18676
+}

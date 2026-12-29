@@ -190,7 +190,7 @@ try {
     const articles=await book.locator('article:visible').count()
     const stations=await book.locator('.stations a').count()
     const answers=await book.locator('details.answer[open]').count()
-    assert.ok(articles>=65)
+    assert.ok(articles>=66)
     assert.equal(stations,24)
     assert.equal(answers,0)
     assert.equal(await book.locator('#edition').textContent(),result.build)
@@ -1888,6 +1888,69 @@ try {
     result.caustic={base,sky,boat,photo,connected,flight,restored,recalled}
   }
   await unreachable('caustic')
+  // A fresh offline player can start from the Wiki, lose the instrument
+  // for a generation, then take both plates and focus on a real neighbour.
+  {
+    await page.goto('about:blank')
+    const response=await page.goto(url.href,{waitUntil:'domcontentloaded'})
+    assert.equal(response?.fromServiceWorker(),true)
+    await enter('home')
+    await page.waitForFunction(()=>JSON.parse(window.infinity.game.stats()).time>=3.5)
+    await tap('wiki')
+    const book=page.frameLocator('dialog.handbook iframe')
+    await book.locator('#q').fill('双片码')
+    const article=book.locator('#parallax')
+    assert.equal(await article.locator('.answer[open]').count(),0)
+    await article.locator('a[href^="./#w="]').tap()
+    await enter('explore')
+    const record=async (step,ready)=>{
+      const measured=await page.waitForFunction(([phase,r])=>{
+        const frame=JSON.parse(window.infinity.game.peek())
+        const s=frame.glass
+        // The almanac can arrive before the terrain and the town's central plot.
+        return s?.phase===phase && s.stopped && (r===null || s.ready===r) &&
+               !JSON.parse(window.infinity.game.stats()).transitioning ? frame : null
+      },[step,ready??null])
+      const s=await measured.jsonValue()
+      await measured.dispose()
+      assert.ok(s.feet && s.solid && s.glass.stopped && !s.glass.replayed)
+      assert.deepEqual([s.glass.city,s.glass.target],['奇恒','霁舟'])
+      return s
+    }
+    const gap=await record('gap')
+    assert.equal(gap.glass.landmark,'石碑')
+    await tap('glass-begin')
+    const first=await record('first',true)
+    assert.equal(first.glass.landmark,'星仪')
+    assert.ok(first.years<gap.years && first.glass.alt>=8)
+    await picture('offline-star-plate')
+    await tap('glass-shoot')
+    const hidden=await record('second',false)
+    assert.ok(hidden.years>gap.years && hidden.glass.alt<8)
+    const choose=async(name,t,inset=0)=>{
+      const [x,y,w,h]=await page.evaluate(k=>Array.from(window.infinity.game.spot(k)),name)
+      const point=x+inset+t*(w-2*inset)
+      assert.ok(point>0 && point<360 && y>0 && y+h<720)
+      await page.touchscreen.tap(point,y+h/2)
+    }
+    await choose('glass-nights',6.5/12)
+    const second=await record('second',true)
+    assert.deepEqual(second.glass.nights,[0,6])
+    assert.ok(second.glass.alt>=8)
+    await tap('glass-shoot')
+    const focus=await record('focus',false)
+    assert.equal(focus.glass.dial,60)
+    assert.ok(Math.abs(focus.glass.angle-7.221817)<1e-6)
+    await choose('glass-dial',30/115,6)
+    await record('focus',true)
+    await tap('glass-shoot')
+    const fixed=await record('fixed',true)
+    assert.equal(fixed.glass.dial,35)
+    assert.deepEqual(fixed.glass.nights,[0,6])
+    await picture('offline-star-fix')
+    result.parallax={gap,first,hidden,second,focus,fixed}
+  }
+  await unreachable('star-plates')
   // The cached build must still be playable after the graphics hardware stops responding.
   {
     const local = new URL(url)
@@ -1968,7 +2031,8 @@ try {
   assert.equal(result.trials.find(t=>t.id==='twins')?.hash,'73ae93d19d053785')
   assert.equal(result.trials.find(t=>t.id==='righting')?.hash,'674d92a107f3cccc')
   assert.equal(result.trials.find(t=>t.id==='lesson')?.hash,'9c040f42dc8fd07a')
-  assert.ok(result.trials.length >= 62 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t=>t.id==='parallax')?.hash,'4b424907009e4ffe')
+  assert.ok(result.trials.length >= 63 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])

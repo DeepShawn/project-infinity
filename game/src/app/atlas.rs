@@ -24,7 +24,7 @@ impl Screen for Atlas {
         let mazes = cx.profile.mazes;
         let dark = self.dark;
         let mut go = Go::Stay;
-        let (open_loom, open_coast, open_sky, open_cast, open_return);
+        let (open_loom, open_coast, open_sky, open_cast, open_return, open_glass);
         {
             let mut p = cx.pen();
             let (w, h, u) = (p.w, p.h, p.u);
@@ -91,11 +91,8 @@ impl Screen for Atlas {
             let wide = span.min(450. * u);
             let x = origin + 0.5 * (span - wide);
             let gap = 6.*u;
-            let third = (wide - 2.*gap)/3.;
             let height = (40.*u).max(32.);
             let y = h - sb - 10.*u - 2.*height - gap;
-            let x2 = x + third + gap;
-            let x3 = x2 + third + gap;
             let y2 = y + height + gap;
             let fourth = (wide - 3.*gap)/4.;
             let step = fourth + gap;
@@ -103,16 +100,22 @@ impl Screen for Atlas {
             open_coast = p.pill(id("beacon"), x+step, y, fourth, height, "潮汐信标", false);
             open_sky = p.pill(id("umbra"), x+2.*step, y, fourth, height, "三城同刻", false);
             open_return = p.pill(id("returning"), x+3.*step, y, fourth, height, "先到的我", false);
-            open_cast = p.pill(id("imprint"), x, y2, third, height, "四维拓印", false);
-            let label = if mazes > 0 && third >= 136.*u { format!("无尽迷宫 · {mazes}") } else { "无尽迷宫".into() };
-            if p.pill(id("maze"), x2, y2, third, height, &label, false) {
+            open_glass = p.pill(id("parallax"), x+step, y2, fourth, height, "失传星仪", false);
+            open_cast = p.pill(id("imprint"), x, y2, fourth, height, "四维拓印", false);
+            let label = if mazes > 0 && fourth >= 94.*u { format!("迷宫 · {mazes}") } else { "无尽迷宫".into() };
+            if p.pill(id("maze"), x+2.*step, y2, fourth, height, &label, false) {
                 let seed = (p.time * 1000.0) as u64 ^ 0x4d;
                 go = Go::Push(Box::new(Play::maze(seed, 0)))
             }
-            if p.pill(id("enter"), x3, y2, third, height, "进入", true) || p.touch.struck(Key::Enter) {
+            if p.pill(id("enter"), x+3.*step, y2, fourth, height, "进入", true) || p.touch.struck(Key::Enter) {
                 go = Go::Push(Box::new(Play::stage(self.want)))
             }
             if p.orb(id("back"), sl + 30.0 * u, st + 30.0 * u, 18.0 * u, Icon::Back, 0.0).clicked || p.touch.struck(Key::Escape) || p.touch.back { go = Go::Pop(Reply::Left) }
+        }
+        if open_glass && matches!(&go, Go::Stay) {
+            if let Some(e) = super::explore::Explore::glass(crate::parallax::roll::Card::visit(0)) {
+                go = Go::Push(Box::new(e));
+            } else { cx.play(inf_audio::Kind::Deny,0.8,1.) }
         }
         if open_return && matches!(&go, Go::Stay) {
             go = Go::Push(Box::new(super::returning::Port::open(cx.host)))

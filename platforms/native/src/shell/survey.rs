@@ -17,6 +17,7 @@ pub(super) struct Survey {
     guide: bool,
     room_guide: bool,
     lesson: bool,
+    parallax: bool,
     returning: bool,
     armillary: bool,
     documents: bool,
@@ -44,6 +45,7 @@ impl Survey {
                 documents: plan.stop.is_some() && std::env::var_os("INFINITY_DOCUMENT_TEST").is_some(),
                 armillary: plan.stop.is_some() && std::env::var_os("INFINITY_ARMILLARY_TEST").is_some(),
                 lesson,
+                parallax: plan.stop.is_some() && std::env::var_os("INFINITY_PARALLAX_TEST").is_some(),
                 guide: lesson || plan.stop.is_some() && (std::env::var_os("INFINITY_GUIDE_TEST").is_some()
                     || std::env::var_os("INFINITY_ROOM_GUIDE_TEST").is_some()),
                 room_guide: lesson || plan.stop.is_some() && std::env::var_os("INFINITY_ROOM_GUIDE_TEST").is_some(),
@@ -73,6 +75,13 @@ impl Survey {
         crate::simulator::submitted(app.r.presented());
         let view = app.screen();
         let control = match view {
+            "home" if self.parallax => "rooms",
+            "atlas" if self.parallax => "parallax",
+            "explore" if self.parallax => {
+                let Some(control) = ["glass-explore", "glass-sail", "glass-minus", "glass-shoot", "glass-begin"]
+                    .into_iter().find(|k| app.spot(k).is_some()) else { return };
+                control
+            }
             "relay" if self.lesson => "take",
             "home" if self.room_guide => "rooms",
             "atlas" if self.room_guide => "enter",
@@ -180,6 +189,7 @@ impl Survey {
         // The ferry observation contains only the numeric dial, time,
         // navigation and validation fields. It runs in timed checks only.
         let flight = match view {
+            "explore" if self.parallax => Some(app.peek()),
             "relay" if self.lesson => Some(app.peek()),
             "chamber" if self.room_guide && control == "m0" => Some(app.peek()),
             "guide" | "armillary" | "twins" | "righting" if self.guide => Some(app.peek()),
@@ -250,6 +260,25 @@ impl Survey {
                     && let Some(pt) = app.spot("close-inbox").and_then(|r| center(r, size, scale))
                 {
                     log::info!("PROBE hit home close-inbox {} {} {} {}", pt[0], pt[1], size.0, size.1);
+                }
+            }
+            if self.parallax && view == "explore" && let Some(status) = &next.flight {
+                log::info!("PROBE measure {view} {status}");
+                // Pick a physical position on each real slider. The survey
+                // cannot write to either the date or distance setting.
+                for (tag, ruler, fraction, inset) in [
+                    ("seventh-night", "glass-nights", 6.5 / 12., 0.),
+                    ("mark-36", "glass-dial", 31. / 115., 6.),
+                ] {
+                    if let Some([x,y,w,h]) = app.spot(ruler)
+                        && let Some([i,j]) = center([x+inset+(w-2.*inset)*fraction-0.5,y,1.,h], size, scale) {
+                        log::info!("PROBE hit {view} {tag} {i} {j} {} {}",size.0,size.1);
+                    }
+                }
+                for tag in ["glass-shoot", "glass-view", "glass-rewind", "back"] {
+                    if tag != control && let Some([i,j]) = app.spot(tag).and_then(|r|center(r,size,scale)) {
+                        log::info!("PROBE hit {view} {tag} {i} {j} {} {}",size.0,size.1);
+                    }
                 }
             }
             if self.guide && let Some(status) = &next.flight {

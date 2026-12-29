@@ -12,12 +12,14 @@ use inf_renderer::{Align, Look};
 use inf_universe::{atom, galaxy::Form, planet::Climate, rules::Rules, system::{AU, Where}};
 
 mod bearing;
+mod glass;
 mod waypoint;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sheet { None, Laws, Places, World }
 pub struct Explore {
     delivery: Option<super::letter::Delivery>,
+    glass: Option<Box<glass::Scope>>,
     survey: bool,
     pub(super) subject: Option<town::Subject>,
     pub x: Explorer, pub(super) c: Canvas, pub(super) tan: [f64; 2], cores: Vec<Core>,
@@ -57,7 +59,7 @@ impl Explore {
         let cores = quest::cores(x.home, x.own);
         let rules = x.own.unwrap_or(Rules::home());
         let stage = x.stage();
-        Explore { delivery:None, survey:false, cores, rules, stage, dial: Dial::default(), ruled: [0.0; 4], guest: None, read: false, loops: x.loops, x, c: Canvas::new(), tan: [0.3, 0.62], way: None, pull: 0.0, spin: [0.0; 2], stick: None, since: 0.0, open: 0.0, heard: false, said: vec![], ping: None, gem: [[-1e3; 2];2], sheet: Sheet::None, page: 0, clock: false, photo: false, flash: 0.0, photon: None, undone: false, will: Will::default(), sing: 0.0, kept: 0.0, pet: None, subject: None, around: Nature::default(), ears: 0.0 }
+        Explore { glass:None, delivery:None, survey:false, cores, rules, stage, dial: Dial::default(), ruled: [0.0; 4], guest: None, read: false, loops: x.loops, x, c: Canvas::new(), tan: [0.3, 0.62], way: None, pull: 0.0, spin: [0.0; 2], stick: None, since: 0.0, open: 0.0, heard: false, said: vec![], ping: None, gem: [[-1e3; 2];2], sheet: Sheet::None, page: 0, clock: false, photo: false, flash: 0.0, photon: None, undone: false, will: Will::default(), sing: 0.0, kept: 0.0, pet: None, subject: None, around: Nature::default(), ears: 0.0 }
     }
     /// Goes on where one was last, or starts outside the universe that belongs to the player.
     pub fn new(seed: u64, last: Option<Vec<u8>>) -> Explore {
@@ -626,7 +628,7 @@ impl Screen for Explore {
             [q.x, q.y, q.z, f.fwd.x, f.fwd.y, f.fwd.z]
         });
         let water = self.x.here.tide(self.x.years).zip(self.x.feet).map(|(t,f)| t.height(f.dir)).unwrap_or_default();
-        format!("{{\"surface\":\"{surface:016x}\",\"streaming\":{:?},\"stance\":{stance:?},\"tide\":{water:.5},\"beacon\":{},\"ring\":{},\"lg\":{:.4},\"stage\":\"{}\",\"name\":\"{}\",\"flying\":{},\"following\":{},\"landing\":{},\"solid\":{},\"feet\":{},\"loops\":{},\"crossed\":{},\"knot\":{},\"star\":{},\"body\":{},\"years\":{:.6},{},{}}}", self.c.streaming(), self.c.beacon_lit, self.x.ring(), self.x.lg, self.stage.name(), self.about().0, self.x.goal.is_some(), self.way.is_some(), self.x.landing, self.c.solid, self.x.feet.is_some(), self.x.loops, self.x.crossed, p.knot.is_some(), p.star.is_some(), p.body.is_some(), self.x.years, self.about_beasts(), self.about_folk())
+        format!("{{\"surface\":\"{surface:016x}\",\"streaming\":{:?},\"stance\":{stance:?},\"tide\":{water:.5},\"beacon\":{},\"ring\":{},\"lg\":{:.4},\"stage\":\"{}\",\"name\":\"{}\",\"flying\":{},\"following\":{},\"landing\":{},\"solid\":{},\"feet\":{},\"loops\":{},\"crossed\":{},\"knot\":{},\"star\":{},\"body\":{},\"years\":{:.6},{},{}}}", self.c.streaming(), self.c.beacon_lit, self.x.ring(), self.x.lg, self.stage.name(), self.about().0, self.x.goal.is_some(), self.way.is_some(), self.x.landing, self.c.solid, self.x.feet.is_some(), self.x.loops, self.x.crossed, p.knot.is_some(), p.star.is_some(), p.body.is_some(), self.x.years, self.about_beasts(), self.about_folk() + self.glass.as_deref().map_or_else(String::new,glass::Scope::peek).as_str())
     }
     fn hide(&mut self, cx: &mut Cx) { self.keep(cx) }
     fn probe(&mut self, cx: &mut Cx, what: &str) -> bool {
@@ -661,7 +663,7 @@ impl Screen for Explore {
         if !self.heard { self.heard = true; cx.sound.push(self.music()); cx.sound.push(Cmd::Space(0.9)); cx.gov.reset() }
         // ---- the hand moves the traveller ----
         let mut tap = None;
-        let mut s = if self.sheet == Sheet::None { self.hands(cx, &mut tap) } else { Steer::default() };
+        let mut s = if self.glass.is_none() && self.sheet == Sheet::None { self.hands(cx, &mut tap) } else { Steer::default() };
         if self.delivery.is_some() {
             // Pinching also imparts inertia directly in hands(). Keep the
             // player on the ground while a delivery is in progress.
@@ -671,6 +673,10 @@ impl Screen for Explore {
         }
         if self.open < 0.4 { s.push = 0.0 }
         if let Some((at, px)) = tap && !self.riding() { self.point(cx, at, px) }
+        if let Some(mut instrument) = self.glass.take() {
+            instrument.sync(self,cx.dt);
+            self.glass=Some(instrument);
+        }
         self.drive(cx, &s);
         self.x.step(dt, &s);
         // Animals live at the pace of their world, as far as a machine can follow.
@@ -697,7 +703,7 @@ impl Screen for Explore {
             cx.sound.push(self.music());
             if stage != Stage::Atom { self.photon = None; self.c.atom.mix = 0.0 }
             self.said.retain(|s| s.2.is_none());
-            if cx.profile.once(8 + stage as u8) { cx.keep(); self.said.push((WORDS[stage as usize].into(), 0.0, Some(stage))) }
+            if self.glass.is_none() && cx.profile.once(8 + stage as u8) { cx.keep(); self.said.push((WORDS[stage as usize].into(), 0.0, Some(stage))) }
         }
         if self.x.loops > self.loops {
             self.loops = self.x.loops;
@@ -709,7 +715,7 @@ impl Screen for Explore {
         // Who is already falling need not be told how.
         if self.x.vel.abs() > 1.2 && let Some(s) = self.said.first_mut() && s.2.is_none() && s.1 > 0.6 { s.1 += cx.dt * 6.0 }
         self.recall(cx);
-        if self.delivery.is_none() && !self.riding() && self.pet.is_none() {
+        if self.glass.is_none() && self.delivery.is_none() && !self.riding() && self.pet.is_none() {
         if self.stage == Stage::Planet && self.since > 1.5 && self.said.is_empty() && self.peopled() && cx.profile.once(26) { cx.keep(); self.say("这里有人。\n轻点「年」，看他们从哪里来，往哪里去。") }
         if self.here_in_town().is_some() && !self.dial.open && self.said.is_empty() && self.subject.is_none()
             && self.c.wild.town.as_ref().is_some_and(|v| v.plan.homes > 0) && cx.profile.once(28) {
@@ -744,7 +750,12 @@ impl Screen for Explore {
         let (mut become_, mut leave) = (None, false);
         let sheet = self.sheet != Sheet::None;
         let here=self.here_in_town();
-        if let Some(m)=&mut self.delivery {
+        if let Some(mut instrument)=self.glass.take() {
+            if let Some(next)=instrument.frame(self,cx) {
+                self.glass=Some(instrument);
+                go=next;
+            }
+        } else if let Some(m)=&mut self.delivery {
             go=m.frame(cx,&mut self.c,&mut self.x,here);
         } else if !self.photo {
             let mut p = cx.pen();

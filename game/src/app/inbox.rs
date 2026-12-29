@@ -14,6 +14,10 @@ use inf_renderer::Align;
 
 fn open(save: &Save, tier: usize, file: bool) -> Option<Box<dyn Screen>> {
     match save.kind {
+        Kind2::World if save.raw(crate::parallax::roll::KEY).is_some() => {
+            let card = crate::parallax::roll::Card::read(save)?;
+            Some(Box::new(Explore::glass(card)?))
+        }
         Kind2::World if save.raw(crate::righting::KEY).is_some() => {
             Some(Box::new(super::righting::Bridge::new(crate::righting::Flight::read(save)?)))
         }

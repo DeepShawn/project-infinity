@@ -132,9 +132,9 @@ jobs:
       - name: X11 从 Wiki 进入双生星港、试错与归零
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/twins_check.py target/release/infinity proof/twins
-      - name: X11 按星港实测偏角转身、回放与归港
+      - name: X11 无火转身与失传的星仪，独立窗口复测
         if: runner.os == 'Linux'
-        run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/righting_check.py target/release/infinity proof/righting
+        run: bash tools/window-pair.sh target/release/infinity proof righting parallax
       - name: X11 分步练习、倒回接手与完整返回
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/lesson_check.py target/release/infinity proof/lesson
