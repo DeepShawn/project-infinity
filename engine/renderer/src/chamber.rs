@@ -6,6 +6,7 @@
 //! the far space with the eye carried through the gate's similarity. All of it happens in a
 //! single render pass, so tile-based phone GPUs never have to spill and reload the picture.
 
+pub(crate) mod paper;
 use crate::gpu::*;
 use bytemuck::{Pod, Zeroable};
 use inf_core::{M4, Mat4f, Sim4, StateHasher, V3, V4, gpu as gm, v3};

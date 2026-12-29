@@ -4,7 +4,7 @@
 
 | 环境 | 构建与运行条件 | 需要额外验证的项目 |
 |---|---|---|
-| Web | HTTPS 或 localhost，Wasm 与 WebGL 2。可探测 WebGPU。建议使用当前版本的 Safari 或 Chrome | 不同 iPhone、iPad、Android GPU 驱动的实际帧率、耗电、触控延迟和热降频 |
+| Web | HTTPS 或 localhost，Wasm 与 WebGL 2、WebGPU 或 Canvas 2D。建议使用当前版本的 Safari 或 Chrome | 不同 iPhone、iPad、Android GPU 驱动的实际帧率、耗电、触控延迟和热降频 |
 | Android | API 26 起，目标 36。arm64-v8a、armeabi-v7a、x86_64。Vulkan 或 OpenGL ES | 实机方向切换、存储、后台销毁、16 KB 页设备、持续运行 |
 | Windows | x64，DX12 或 Vulkan。Debug 和 Release 独立构建 | 独立显卡、多显示器和高刷新率，驱动重建 |
 | iOS / iPadOS | 15.0 起，ARM64，Metal。模拟器与设备包分离 | 真机签名、刘海与安全区、iPad 多窗口、音频中断、传感器与温度 |
@@ -27,4 +27,4 @@
 4. 返回桌面再切回，锁屏、电话中断、系统回收后重开。复核最近一次存档与分享码在另一设备的读取。核对关卡、年份、分支及位置。
 5. 首选普通手机 30 FPS、高端设备 60 FPS 作为目标。实验室里的短时帧率和软件光栅器读数无法验证这两个目标。
 
-离线首开需要先完成一次联网加载和 Service Worker 缓存。系统可能收回站点存储，重要世界建议另存文件。拒绝传感器、音频或剪贴板权限时，仍可通过屏幕操控游戏。WebGL 2 与 WebGPU 都不可用时，页面会显示设备要求。正式分发要求有效签名，TestFlight 和商店上架另行办理。
+离线首开需要先完成一次联网加载和 Service Worker 缓存。系统可能收回站点存储，重要世界建议另存文件。拒绝传感器、音频或剪贴板权限时，仍可通过屏幕操控游戏。WebGL 2 与 WebGPU 都不可用时，网页会尝试[纸上星海](../architecture/paper.md)。画面简化，实际帧率需另测。正式分发要求有效签名，TestFlight 和商店上架另行办理。

@@ -5,7 +5,7 @@ use super::{Explorer, ride::Ride, town::{Visit, walker_key}, wild::{Wild, condit
 use crate::app::work::{Ground, Task};
 use inf_core::{Quat, V3, hash, m, mesh::{Mesh, Prop, f16}, smoothstep, v3};
 use inf_life::{body::{Frame, LODS}, fauna::{Fauna, Form, Genome}, herd::{Beast, Cry, Guest, Habit, Herd, Mood, Posts, Scene}};
-use inf_renderer::{Renderer, wild::{self, Cast, ROW, Set}};
+use inf_renderer::{Display, wild::{self, Cast, ROW, Set}};
 use inf_universe::{planet::Climate, system::Where};
 
 /// How many are drawn at most, how far off, in how much detail, and how far their shadows reach.
@@ -46,9 +46,9 @@ impl Beasts {
         self.asked = true;
         Some(Task::Fauna { at: at.clone(), plants })
     }
-    pub fn born(&mut self, r: &mut Renderer, world: u64, f: Box<Fauna>, meshes: &[Mesh]) {
+    pub fn born(&mut self, r: &mut Display, world: u64, f: Box<Fauna>, meshes: &[Mesh]) {
         if world != self.world { return }
-        for (i, m) in meshes.iter().enumerate() { r.land.wild.add(&r.gpu, key(world, i / LODS, i % LODS), m) }
+        for (i, m) in meshes.iter().enumerate() { r.add_mesh(key(world, i / LODS, i % LODS), m) }
         self.frames = f.kinds.iter().map(|k| k.frame()).collect();
         self.fauna = Some(f);
     }
@@ -79,7 +79,7 @@ impl Beasts {
     }
     /// Shows a kind as it was when a share of its history had passed; 1 is today. The whole herd
     /// changes: new bones, new skin, another stride.
-    pub fn back(&mut self, r: &mut Renderer, kind: usize, t: f64) {
+    pub fn back(&mut self, r: &mut Display, kind: usize, t: f64) {
         if self.old.unwrap_or((kind, Past::Leader(1.0))) == (kind, Past::Leader(t)) { return }
         let Some(f) = &self.fauna else { return };
         let (form, worth) = f.back(kind, t);
@@ -90,19 +90,19 @@ impl Beasts {
         if let Some((_,Past::Reunion{generation,source}))=self.old {Some([generation,source as usize])}else{None}
     }
     /// Replace the body and locomotion together, keeping the actual individual.
-    pub fn borrow(&mut self, r: &mut Renderer, id: u32, kind: usize, body: Genome, generation:usize, source:u8) -> bool {
+    pub fn borrow(&mut self, r: &mut Display, id: u32, kind: usize, body: Genome, generation:usize, source:u8) -> bool {
         if !self.herd.as_ref().is_some_and(|h| h.beasts.iter().any(|b| b.id == id && b.kind as usize == kind && b.mood != Mood::Dead)) { return false }
         let Some((form, worth)) = self.fauna.as_ref().and_then(|f| f.return_shape(kind, body)) else { return false };
         self.wear(r,kind,form,worth.speed);
         self.old = Some((kind, Past::Reunion{generation,source}));
         true
     }
-    fn wear(&mut self, r: &mut Renderer, kind: usize, form: Form, speed: f64) {
+    fn wear(&mut self, r: &mut Display, kind: usize, form: Form, speed: f64) {
         let (Some(f), Some(h)) = (&self.fauna, &mut self.herd) else { return };
         let mut set = |kind: usize, form: Form, speed: f64| {
             let k = &f.kinds[kind];
             let b = Frame::new(&form, k.role);
-            for i in 0..LODS { r.land.wild.add(&r.gpu, key(self.world, kind, i), &b.mesh(i)) }
+            for i in 0..LODS { r.add_mesh(key(self.world, kind, i), &b.mesh(i)) }
             self.frames[kind] = b;
             h.habits[kind] = Habit::of(&form, k.role, speed, f.world.g);
         };

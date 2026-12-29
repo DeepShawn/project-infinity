@@ -2,7 +2,7 @@
 
 use super::touch::*;
 use inf_audio::{Cmd, Hit, Kind};
-use inf_renderer::{Align, Gpu, Ui, text::Text, ui::Rgba};
+use inf_renderer::{Align, Ui, text::Text, ui::Rgba};
 
 pub const IVORY: [f32; 3] = [0.96, 0.93, 0.86];
 pub const BRASS: [f32; 3] = [0.88, 0.71, 0.42];
@@ -19,7 +19,7 @@ pub fn swell(t: f32, fade: f32, stay: f32, out: f32) -> f32 { smooth(t / fade).m
 pub enum Icon { Back, Close, Check, Pause, Play, Hourglass, Down, Throw, Rings, Eye, Fork, Plus, Minus, Trash, Share, Gear, Star, Planet, Hole, Undo, Gate, Cube, Tilt, Turn, Spark, Code, List, Link, Reset, Next, Phone, Save, Open, Move, Paint, Sound, Copy }
 
 pub struct Pen<'a> {
-    pub ui: &'a mut Ui, pub gpu: &'a Gpu, pub glyphs: &'a mut Text, pub touch: &'a mut Touch, pub sound: &'a mut Vec<Cmd>,
+    pub ui: &'a mut Ui, pub glyphs: &'a mut Text, pub touch: &'a mut Touch, pub sound: &'a mut Vec<Cmd>,
     pub dt: f32, pub time: f64, pub w: f32, pub h: f32, /** Left, top, right, bottom: covered by notches and bars. */ pub safe: [f32; 4],
     /// The unit of the layout: 1 on a phone.
     pub u: f32,
@@ -32,9 +32,9 @@ impl Pen<'_> {
     pub fn portrait(&self) -> bool { self.h >= self.w }
     pub fn play(&mut self, kind: Kind, gain: f32, pitch: f32) { self.sound.push(Cmd::Hit(Hit { kind, gain, pan: 0.0, pitch })) }
     // ---- text ------------------------------------------------------------------------------------
-    pub fn text(&mut self, x: f32, y: f32, px: f32, s: &str, a: Align, c: Rgba) -> f32 { self.ui.text(self.gpu, self.glyphs, x, y, px, s, a, c) }
-    pub fn spaced(&mut self, x: f32, y: f32, px: f32, track: f32, s: &str, a: Align, c: Rgba) -> f32 { self.ui.spaced(self.gpu, self.glyphs, x, y, px, track, s, a, c) }
-    pub fn para(&mut self, x: f32, y: f32, max: f32, px: f32, lead: f32, s: &str, a: Align, c: Rgba) -> f32 { self.ui.para(self.gpu, self.glyphs, x, y, max, px, lead, s, a, c) }
+    pub fn text(&mut self, x: f32, y: f32, px: f32, s: &str, a: Align, c: Rgba) -> f32 { self.ui.text(self.glyphs, x, y, px, s, a, c) }
+    pub fn spaced(&mut self, x: f32, y: f32, px: f32, track: f32, s: &str, a: Align, c: Rgba) -> f32 { self.ui.spaced(self.glyphs, x, y, px, track, s, a, c) }
+    pub fn para(&mut self, x: f32, y: f32, max: f32, px: f32, lead: f32, s: &str, a: Align, c: Rgba) -> f32 { self.ui.para(self.glyphs, x, y, max, px, lead, s, a, c) }
     pub fn width(&self, s: &str, px: f32) -> f32 { let k = self.ui.dpr; self.glyphs.width(s, (px * k).round()) / k }
     /// Lines a text of this width needs.
     pub fn lines(&self, s: &str, px: f32, max: f32) -> usize { let k = self.ui.dpr; self.glyphs.wrap(s, (px * k).round(), max * k).len() }

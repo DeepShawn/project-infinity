@@ -14,28 +14,60 @@ pub type Fallback = Box<dyn FnMut(char, f32) -> Option<Raster>>;
 pub const DOTS: u32 = 128;
 const FIRST: u32 = DOTS + 3;
 
+enum Atlas {
+    Device { queue: Queue, tex: Texture, view: TextureView },
+    Memory(Vec<u8>),
+}
+
 pub struct Text {
     font: fontdue::Font,
     letters: Option<fontdue::Font>,
     pub fallback: Option<Fallback>,
     map: HashMap<(char, u16), Glyph>,
-    tex: Texture, pub view: TextureView, size: u32,
+    atlas: Atlas, size: u32,
     shelves: Vec<(u32, u32, u32)>, top: u32,
     /// Changes whenever the atlas was emptied; cached layouts must then be rebuilt.
     pub epoch: u32,
 }
 impl Text {
     pub fn new(g: &Gpu, font: &[u8]) -> Result<Text, String> {
-        let font = fontdue::Font::from_bytes(font, fontdue::FontSettings { scale: 40.0, ..Default::default() })?;
         let size = 2048.min(g.caps.max_texture);
         let tex = g.texture("glyphs", (size, size, 1), TextureDimension::D2, TextureFormat::R8Unorm, TextureUsages::COPY_DST);
-        Ok(Text { font, letters: None, fallback: None, map: HashMap::new(), view: tex.create_view(&Default::default()), tex, size, shelves: vec![], top: FIRST, epoch: 0 })
+        let atlas = Atlas::Device { queue: g.queue.clone(), view: tex.create_view(&Default::default()), tex };
+        Self::from_atlas(font, size, atlas)
+    }
+    pub(crate) fn memory(font: &[u8]) -> Result<Self, String> {
+        let size = 2048;
+        Self::from_atlas(font, size, Atlas::Memory(vec![0; (size * size) as usize]))
+    }
+    fn from_atlas(font: &[u8], size: u32, atlas: Atlas) -> Result<Self, String> {
+        let font = fontdue::Font::from_bytes(font, fontdue::FontSettings { scale: 40.0, ..Default::default() })?;
+        Ok(Text { font, letters: None, fallback: None, map: HashMap::new(), atlas, size, shelves: vec![], top: FIRST, epoch: 0 })
+    }
+    pub(crate) fn view(&self) -> Option<&TextureView> {
+        if let Atlas::Device { view, .. } = &self.atlas { Some(view) } else { None }
+    }
+    pub(crate) fn mask(&self) -> Option<crate::soft::Mask<'_>> {
+        if let Atlas::Memory(data) = &self.atlas { Some(crate::soft::Mask { data, side: self.size as usize }) } else { None }
+    }
+    fn write(&mut self, x: u32, y: u32, w: u32, h: u32, src: &[u8]) {
+        if src.len() != (w * h) as usize || w == 0 || x + w > self.size || y + h > self.size { return }
+        match &mut self.atlas {
+            Atlas::Device { queue, tex, .. } => crate::gpu::upload(queue, tex, (x, y, 0), (w, h, 1), 1, src),
+            Atlas::Memory(data) => {
+                let base = (y * self.size + x) as usize;
+                for (i, row) in src.chunks_exact(w as usize).enumerate() {
+                    let start = base + i * self.size as usize;
+                    data[start..start + row.len()].copy_from_slice(row)
+                }
+            }
+        }
     }
     /// Uploads a screen of 16 colours, one number for each dot. Returns where it lies.
-    pub fn dots(&mut self, g: &Gpu, slot: u32, colours: &[u8]) -> [f32; 4] {
+    pub fn dots(&mut self, slot: u32, colours: &[u8]) -> [f32; 4] {
         let slot = slot % (self.size / (DOTS + 1));
         let (x, y, s) = (1 + slot * (DOTS + 1), 1, self.size as f32);
-        if colours.len() == (DOTS * DOTS) as usize { g.upload(&self.tex, (x, y, 0), (DOTS, DOTS, 1), 1, &colours.iter().map(|c| c * 16 + 8).collect::<Vec<_>>()) }
+        if colours.len() == (DOTS * DOTS) as usize { self.write(x, y, DOTS, DOTS, &colours.iter().map(|c| c * 16 + 8).collect::<Vec<_>>()) }
         [x as f32 / s, y as f32 / s, (x + DOTS) as f32 / s, (y + DOTS) as f32 / s]
     }
     /// A separate face containing the remaining full-width glyphs. On native
@@ -68,7 +100,7 @@ impl Text {
         self.top += sh;
         Some((1, self.top - sh))
     }
-    pub fn glyph(&mut self, g: &Gpu, c: char, px: u16) -> Glyph {
+    pub fn glyph(&mut self, c: char, px: u16) -> Glyph {
         if let Some(v) = self.map.get(&(c, px)) { return *v }
         let mut r = None;
         if !self.has(c) && !c.is_whitespace() && let Some(f) = &mut self.fallback { r = f(c, px as f32) }
@@ -77,7 +109,7 @@ impl Text {
         if r.w > 0 && r.h > 0 {
             let at = self.place(r.w, r.h).or_else(|| { self.map.clear(); self.shelves.clear(); self.top = FIRST; self.epoch += 1; self.place(r.w, r.h) });
             if let Some((x, y)) = at {
-                g.upload(&self.tex, (x, y, 0), (r.w, r.h, 1), 1, &r.data);
+                self.write(x, y, r.w, r.h, &r.data);
                 let s = self.size as f32;
                 v.uv = [x as f32 / s, y as f32 / s, (x + r.w) as f32 / s, (y + r.h) as f32 / s];
             }

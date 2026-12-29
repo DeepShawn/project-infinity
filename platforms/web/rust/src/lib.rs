@@ -99,6 +99,17 @@ fn prepare() {
 
 #[wasm_bindgen]
 pub struct Game { progress: Progress, app: App, done: Results, incoming: Option<(usize, Vec<u8>)> }
+impl Game {
+    fn boot(page: Page, caps: &[f32], platform: String, open: impl FnOnce(Box<Browser>) -> Result<App, String>) -> Result<Self, JsValue> {
+        let on = |i: usize| caps.get(i).copied().unwrap_or(0.0);
+        let caps = Caps { mouse: on(0) > 0.0, phone: on(1) > 0.0, motion: on(2) > 0.0, threads: on(3) as usize, memory: on(4), lab: true, wiki: true, platform };
+        let done = Results::default();
+        let progress = Progress::default();
+        let host = Browser { progress: progress.clone(), cabin: Default::default(), page, caps, done: done.clone(), here: Default::default() };
+        let app = open(Box::new(host)).map_err(|s| JsValue::from_str(&s))?;
+        Ok(Game { progress, app, done, incoming: None })
+    }
+}
 #[wasm_bindgen]
 impl Game {
     /// `caps`: mouse, phone, motion, threads, memory.
@@ -111,20 +122,26 @@ impl Game {
         let instance = wgpu::Instance::new(d);
         let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas)).map_err(|x| e(format!("{x}")))?;
         let gpu = Gpu::new(&instance, Some(surface), w, h).await.map_err(e)?;
-        let on = |i: usize| caps.get(i).copied().unwrap_or(0.0);
-        let caps = Caps { mouse: on(0) > 0.0, phone: on(1) > 0.0, motion: on(2) > 0.0, threads: on(3) as usize, memory: on(4), lab: true, wiki: true, platform };
-        let done = Results::default();
-        let progress = Progress::default();
-        let host = Browser { progress: progress.clone(), cabin: Default::default(), page, caps, done: done.clone(), here: Default::default() };
-        Ok(Game { progress, app: App::new(gpu, &font, Box::new(host)).map_err(e)?, done, incoming: None })
+        Self::boot(page, &caps, platform, |host| App::new(gpu, &font, host))
+    }
+    pub fn paper(w: u32, h: u32, font: Vec<u8>, page: Page, caps: Vec<f32>, platform: String) -> Result<Game, JsValue> {
+        prepare();
+        Self::boot(page, &caps, platform, |host| App::paper(w, h, &font, host))
+    }
+    /// Address is valid only until the next Wasm call. Zero indicates
+    /// that the supplied surface is obsolete or uses a GPU instead.
+    pub fn raster(&self, w: u32, h: u32) -> usize {
+        let r = &self.app.r;
+        if (w,h) != r.extent() { return 0 }
+        r.pixels().map_or(0, |bytes| bytes.as_ptr() as usize)
     }
     pub fn frame(&mut self, dt: f32) -> bool {
-        let before = self.app.r.presented;
+        let before = self.app.r.presented();
         self.app.frame(dt);
-        self.app.r.presented > before
+        self.app.r.presented() > before
     }
     pub fn letters(&mut self, bytes: &[u8]) -> Result<(), JsValue> {
-        self.app.r.text.extend(bytes).map_err(JsValue::from_str)
+        self.app.r.tools().1.extend(bytes).map_err(JsValue::from_str)
     }
     pub fn memory_warning(&mut self) { self.discard_file(); self.app.memory_warning() }
     /// 0 down, 1 move, 2 up, 3 cancelled.
@@ -187,7 +204,7 @@ impl Game {
     pub fn open(&mut self, code: &str) -> bool { self.app.link(code) }
     pub fn resume(&mut self, screen: &str) { self.app.resume_at(screen) }
     pub fn home(&mut self) { self.app.home() }
-    pub fn lost(&self) -> bool { self.app.r.gpu.lost() }
+    pub fn lost(&self) -> bool { self.app.r.lost() }
     pub fn screen(&self) -> String { self.app.screen().into() }
     pub fn checkpoint(&self) -> String { self.app.checkpoint().into() }
     pub fn spot(&self, name: &str) -> Option<Vec<f32>> { self.app.spot(name).map(|v| v.to_vec()) }
@@ -198,23 +215,27 @@ impl Game {
         let g = &self.app.gov;
         let r = &self.app.r;
         let s = r.scene_size();
-        let cached = r.deep.cached();
-        let (sky, charts) = r.space.atlas_size();
-        let (candidates, drawn) = r.land.terrain_counts();
+        let cached = r.cached();
+        let (sky, charts) = r.atlas_size();
+        let (candidates, drawn) = r.land().terrain_counts();
         let (lens_bytes, lens_idle) = r.lens_copy();
         let (lens_w, lens_h) = r.lens_size();
         let q = r.quality();
         format!(r#"{{"backend":{},"gpu":{},"tier":{},"choice":{},"scale":{:.3},"depth":{},"views":{},"warnings":{},"limited":{},"webs":{},"galaxies":{},"skySide":{sky},"chartLayers":{charts},"submitted":{},"characters":{},"terrain":{candidates},"terrainDrawn":{drawn},"lensWidth":{lens_w},"lensHeight":{lens_h},"lensBytes":{lens_bytes},"lensIdle":{lens_idle},"ms":{:.2},"time":{:.3},"transitioning":{},"width":{},"height":{}}}"#,
-            quoted(&r.gpu.caps.backend), quoted(&r.gpu.caps.name),
+            quoted(r.names().0), quoted(r.names().1),
             g.tier, g.choice(), q.scale, q.depth, q.views,
-            g.warnings, g.constrained(), cached.0, cached.1, r.presented, r.text.character_count(),
+            g.warnings, g.constrained(), cached.0, cached.1, r.presented(), r.text().character_count(),
             g.ms, self.app.time(), self.app.transitioning(), s.0, s.1)
     }
-    /// What the engine draws right now, as RGBA at the full canvas width and height, read back
-    /// from the graphics card. Shows what was computed even where the page's canvas cannot be seen.
+    /// RGBA at the full canvas extent. The memory surface is already
+    /// readable. A device surface needs a separate render and readback.
     pub fn picture(&mut self) -> js_sys::Promise {
-        let t = self.app.picture();
-        js_sys::Promise::new(&mut |yes, _| self.app.r.gpu.read_soon(&t, move |v| { let _ = yes.call1(&JsValue::NULL, &Uint8Array::from(&v[..])); }))
+        if let Some(bytes) = self.app.r.pixels() {
+            return js_sys::Promise::resolve(&JsValue::from(Uint8Array::from(bytes)));
+        }
+        let Some(t) = self.app.picture() else { return js_sys::Promise::reject(&"no surface".into()) };
+        let gpu = &self.app.r.hardware().expect("device texture").gpu;
+        js_sys::Promise::new(&mut |yes, _| gpu.read_soon(&t, move |v| { let _ = yes.call1(&JsValue::NULL, &Uint8Array::from(&v[..])); }))
     }
     /// Fixes the quality, for tests.
     pub fn quality(&mut self, q: u8) { self.app.gov.choose(q); let k = self.app.gov.quality(); self.app.r.set_quality(k) }

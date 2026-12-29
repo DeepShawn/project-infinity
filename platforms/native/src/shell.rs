@@ -177,16 +177,16 @@ impl Shell {
         let dt = self.last.map_or(1.0 / 60.0, |l| (now - l).as_secs_f32());
         self.last = Some(now);
         let Some(a) = &mut self.app else { return };
-        let previous = a.r.presented;
+        let previous = a.r.presented();
         a.frame(dt.min(2.0));
         // A wake-up or a lost surface need not produce a picture.
-        if a.r.presented != previous {
+        if a.r.presented() != previous {
             if let Some(s) = &mut self.survey { s.observe(a, (w, h), window.scale_factor() as f32) }
             self.frames += 1;
             if self.frames <= 3000 && self.frames.is_power_of_two() { log::info!("第 {} 帧，{:.1} 秒", self.frames, self.from.elapsed().as_secs_f32()) }
             let at = Instant::now();
             if let Some(last) = self.submitted.replace(at) { self.slow = self.slow.max((at - last).as_secs_f32()) }
-            if a.r.presented == 120 && self.trust.failures(self.kind) > 0 { self.trust.note(self.kind, 0); self.files.borrow_mut().save("graphics", Some(&self.trust.write())) }
+            if a.r.presented() == 120 && self.trust.failures(self.kind) > 0 { self.trust.note(self.kind, 0); self.files.borrow_mut().save("graphics", Some(&self.trust.write())) }
         }
         let writes = a.writing() && !cfg!(any(target_os = "android", target_os = "ios"));
         if writes != self.writes { self.writes = writes; window.set_ime_allowed(writes) }
@@ -194,17 +194,17 @@ impl Shell {
         // The loudspeaker may come back, or another one.
         self.deaf += dt;
         if self.deaf > 2.0 { self.deaf = 0.0; if self.voice.borrow().lost() { self.voice.borrow_mut().wake() } }
-        if a.r.gpu.lost() { log::warn!("图形设备丢失，重新开始"); a.event(Event::Hide); self.again = Some(a.checkpoint()); self.app = None; self.instance = None; self.build(el); self.awake = false; self.wake(true) }
+        if a.r.lost() { log::warn!("图形设备丢失，重新开始"); a.event(Event::Hide); self.again = Some(a.checkpoint()); self.app = None; self.instance = None; self.build(el); self.awake = false; self.wake(true) }
         if self.plan.stop.is_some_and(|s| self.from.elapsed().as_secs_f32() > s) { self.finish(); el.exit() }
     }
     /// The end of a test: how it went, and a picture.
     fn finish(&mut self) {
         let Some(a) = &mut self.app else { return };
         let s = self.from.elapsed().as_secs_f32();
-        log::info!("窗口：{} 帧，{:.1} 秒，平均每秒 {:.1} 帧，最长 {:.0} 毫秒，{} / {}，声音「{}」", self.frames, s, self.frames as f32 / s, self.slow * 1000.0, a.r.gpu.caps.backend, a.r.gpu.caps.name, self.voice.borrow().name);
+        log::info!("窗口：{} 帧，{:.1} 秒，平均每秒 {:.1} 帧，最长 {:.0} 毫秒，{} / {}，声音「{}」", self.frames, s, self.frames as f32 / s, self.slow * 1000.0, a.r.names().0, a.r.names().1, self.voice.borrow().name);
         if let Some(dir) = self.plan.out.take() {
-            let t = a.picture();
-            let px = a.r.gpu.read(&t);
+            let Some(t) = a.picture() else { return };
+            let px = a.r.hardware().expect("native device").gpu.read(&t);
             let p = dir.join("window.png");
             match host::png(t.width(), t.height(), &px).map_err(|e| e.to_string()).and_then(|d| std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&p, d)).map_err(|e| e.to_string())) { Ok(()) => log::info!("写入 {}", p.display()), Err(e) => log::warn!("没有写成 {}：{e}", p.display()) }
         }
@@ -229,7 +229,7 @@ impl ApplicationHandler for Shell {
         }
         let window = self.window.clone().expect("a window");
         let (w, h) = Self::size(&window);
-        if let (Some(a), Some(i)) = (&mut self.app, &self.instance) && a.r.gpu.surface.is_none() && let Err(e) = i.create_surface(window.clone()).map_err(|e| e.to_string()).and_then(|s| a.r.gpu.attach(s, w, h)) {
+        if let (Some(a), Some(i)) = (&mut self.app, &self.instance) && let Some(r) = a.r.hardware_mut() && r.gpu.surface.is_none() && let Err(e) = i.create_surface(window.clone()).map_err(|e| e.to_string()).and_then(|s| r.gpu.attach(s, w, h)) {
             log::warn!("旧的图形设备不能用于新的窗口：{e}");
             self.again = Some(a.checkpoint());
             self.app = None;
@@ -243,7 +243,7 @@ impl ApplicationHandler for Shell {
     fn suspended(&mut self, el: &ActiveEventLoop) {
         self.wake(false);
         // Android destroys the window after this.
-        if cfg!(target_os = "android") && let Some(a) = &mut self.app { a.r.gpu.detach() }
+        if cfg!(target_os = "android") && let Some(r) = self.app.as_mut().and_then(|a| a.r.hardware_mut()) { r.gpu.detach() }
         el.set_control_flow(ControlFlow::Wait);
     }
     fn exiting(&mut self, _: &ActiveEventLoop) { self.wake(false); self.files.borrow().flush() }

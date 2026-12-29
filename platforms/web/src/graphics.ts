@@ -1,9 +1,9 @@
 /**
- * Which graphics interface to use. Both draw the same picture. Whether WebGPU works at all, and
+ * Select the GPU, or a local software surface as a last resort. Whether WebGPU works at all, and
  * which of the two is faster, differs from device to device: so it is tried and measured, never
  * assumed. A broken driver costs one reload, not the game.
  */
-type Kind = 'webgpu' | 'webgl'
+type Kind = 'webgpu' | 'webgl' | 'paper'
 type Notes = { state?: 'trying' | 'fine' | 'broken' } & { [k in Kind]?: number }
 const KEY = 'project-infinity-graphics'
 /** Milliseconds per frame that nobody would want to improve on. */
@@ -29,6 +29,7 @@ export class Graphics {
     return this.kind
   }
   private async decide(): Promise<Kind> {
+    if (this.wish === 'paper' || Graphics.losses() >= 3) return 'paper'
     const n = this.notes
     if (this.wish) return this.wish === 'webgpu' && Graphics.losses() < 2 ? 'webgpu' : 'webgl'
     if (!navigator.gpu || n.state === 'broken') return 'webgl'
@@ -39,6 +40,7 @@ export class Graphics {
   private mark(state: NonNullable<Notes['state']>): void { this.notes.state = state; write(this.notes) }
   /** WebGPU could not even start. */
   failed(): void { this.kind = 'webgl'; if (!this.wish) this.mark('broken') }
+  paper(): void { this.kind = 'paper' }
   /** The device was taken away while the game was running. */
   lost(): void {
     try { sessionStorage.setItem('losses', String(Graphics.losses() + 1)) } catch { /* private tab */ }
@@ -46,6 +48,7 @@ export class Graphics {
   }
   /** Called after every frame of the title screen: measures the first second of steady drawing. */
   frame(n: number, now: number): void {
+    if (this.kind === 'paper') return
     if (n === 30) { this.from = now; this.at = n }
     if (!this.from || (n < 90 && now - this.from < 2000)) return
     const ms = (now - this.from) / (n - this.at)

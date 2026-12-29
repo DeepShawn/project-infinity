@@ -822,7 +822,7 @@ impl Screen for Explore {
         if leave { self.leave_it(cx) }
         if let Go::Push(q) = &go && q.name() == "chamber" && let Some(c) = &next { let v: Vec<String> = cx.profile.solved.iter().map(|s| s.id.clone()).collect(); self.keep(cx); go = self.enter(c.law, &v) }
         if sheet { let g = self.sheets(cx); if !matches!(g, Go::Stay) { go = g } }
-        if self.flash > 0.0 { self.flash -= cx.dt * 2.2; let f = self.flash.max(0.0); let (w, h) = (cx.w, cx.h); cx.r.ui.rect(-2.0, -2.0, w + 4.0, h + 4.0, 0.0, of(IVORY, 0.8 * f * f)) }
+        if self.flash > 0.0 { self.flash -= cx.dt * 2.2; let f = self.flash.max(0.0); let (w, h) = (cx.w, cx.h); cx.r.ui().rect(-2.0, -2.0, w + 4.0, h + 4.0, 0.0, of(IVORY, 0.8 * f * f)) }
         if matches!(go, Go::Pop(_) | Go::Swap(_)) || matches!(&go, Go::Push(doc) if doc.name() == "studio") { self.keep(cx); cx.sound.push(Cmd::Choir(vec![])); cx.sound.push(Cmd::Dive { at: 0.0, gain: 0.0 }); cx.sound.push(Cmd::Nature(Nature::default())); self.around = Nature::default() }
         // ---- the picture ----
         let warm = smooth(self.open / 0.9);

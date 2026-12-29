@@ -156,13 +156,16 @@ impl Gpu {
     }
     /// Uploads a rectangle of texels; `bpp` is bytes per texel.
     pub fn upload(&self, t: &Texture, origin: (u32, u32, u32), size: (u32, u32, u32), bpp: u32, data: &[u8]) {
-        self.queue.write_texture(TexelCopyTextureInfo { texture: t, mip_level: 0, origin: Origin3d { x: origin.0, y: origin.1, z: origin.2 }, aspect: TextureAspect::All }, data, TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.0 * bpp), rows_per_image: Some(size.1) }, Extent3d { width: size.0, height: size.1, depth_or_array_layers: size.2 });
+        upload(&self.queue, t, origin, size, bpp, data);
     }
     pub fn buffer(&self, name: &str, data: &[u8], usage: BufferUsages) -> Buffer {
         let b = self.device.create_buffer(&BufferDescriptor { label: Some(name), size: (data.len() as u64).next_multiple_of(4).max(16), usage: usage | BufferUsages::COPY_DST, mapped_at_creation: false });
         if !data.is_empty() { self.queue.write_buffer(&b, 0, &pad(data)) }
         b
     }
+}
+pub(crate) fn upload(queue: &Queue, t: &Texture, origin: (u32, u32, u32), size: (u32, u32, u32), bpp: u32, data: &[u8]) {
+    queue.write_texture(TexelCopyTextureInfo { texture: t, mip_level: 0, origin: Origin3d { x: origin.0, y: origin.1, z: origin.2 }, aspect: TextureAspect::All }, data, TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.0 * bpp), rows_per_image: Some(size.1) }, Extent3d { width: size.0, height: size.1, depth_or_array_layers: size.2 });
 }
 struct Loud;
 impl log::Log for Loud {

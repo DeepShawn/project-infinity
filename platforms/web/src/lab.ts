@@ -216,7 +216,7 @@ function paceTable(views: View[]): void {
   head.append(make('th', '', '每秒几张'), ...TIERS.map((n) => make('th', '', n)))
   t.replaceChildren(head, ...views.map((v, i) => {
     const r = make('tr')
-    r.append(make('td', '', v.name), ...TIERS.map((_, k) => { const p = paces.get(`${i} ${k}`), d = make('td', '', p ? p.fps.toFixed(p.fps < 10 ? 1 : 0) : '—'); if (p) d.append(make('small', '', `P95 ${p.slow.toFixed(0)} 毫秒`)); if (p?.terrain) d.append(make('small', '', `地块 ${p.terrainDrawn}/${p.terrain}`)); if (p?.lensBytes) d.append(make('small', '', '透镜 ' + copySize(p))); return d }))
+    r.append(make('td', '', v.name), ...TIERS.map((_, k) => { const p = paces.get(`${i} ${k}`), d = make('td', '', p ? p.fps.toFixed(p.fps < 10 ? 1 : 0) : '—'); if (p) d.append(make('small', '', `P95 ${p.slow.toFixed(0)} 毫秒`)); if (p?.backend==='Canvas2D') d.append(make('small','','纸上星海 · 省电')); if (p?.terrain) d.append(make('small', '', `地块 ${p.terrainDrawn}/${p.terrain}`)); if (p?.lensBytes) d.append(make('small', '', '透镜 ' + copySize(p))); return d }))
     return r
   }))
 }
@@ -244,7 +244,7 @@ const endure = (views: View[], minutes: number) => show(async (m) => {
   document.querySelector<HTMLElement>('.long')!.hidden = true
   $('wear').textContent = ''
   report()
-  await m.play(views[0]!, 1, gpu)
+  await m.play(views[0]!, gpu === 'paper' ? 0 : 1, gpu)
   const from = performance.now(), end = from + minutes * 60_000 * HASTE
   for (let i = 1; performance.now() < end; i++) {
     const v = views[i % views.length]!
@@ -291,7 +291,7 @@ function report(): void {
   const odd = done.filter((p) => !p.outcome!.ok || p.outcome!.same !== true)
   if (odd.length) l.push(`没有通过：${odd.map((p) => `${p.t.id} ${p.outcome!.hash}`).join('，')}`)
   if (speeds.size) l.push(`速度：${benches.filter((b) => speeds.has(b.id)).map((b) => `${b.name} ${brief(speeds.get(b.id)!)} ${b.unit}`).join('；')}`)
-  if (paces.size) l.push(`画面（${drawn}）：`, ...views.map((v, i) => `  ${v.name}：${TIERS.flatMap((n, k) => { const p = paces.get(`${i} ${k}`); return p ? [`${n} ${p.fps.toFixed(1)}`] : [] }).join(' / ')}`))
+  if (paces.size) l.push(`画面（${drawn}）：`, ...views.map((v, i) => `  ${v.name}：${TIERS.flatMap((n, k) => { const p = paces.get(`${i} ${k}`); return p ? [`${n} ${p.fps.toFixed(1)}（${p.backend}，实测${TIERS[p.tier]}）`] : [] }).join(' / ')}`))
   for (const [i, v] of views.entries()) for (const [k, label] of TIERS.entries()) {
     const p = paces.get(`${i} ${k}`)
     if (p?.lensBytes) {
@@ -344,17 +344,42 @@ async function start(): Promise<void> {
   const facts = probe().then((f) => {
     findings = f
     $('facts').replaceChildren(...f.map((x) => { const d = make('div'); d.append(make('dt', '', x.name), make('dd', '', x.value)); return d }))
-    if (f[0]!.good && query.get('gpu') !== 'webgl') gpu = 'webgpu'
-    if (f[0]!.good) {
-      const pick = make('label'), c = make('input')
-      c.type = 'checkbox'
-      c.checked = gpu === 'webgpu'
-      c.className = 'gpu'
-      c.onchange = () => { gpu = c.checked ? 'webgpu' : 'webgl' }
-      pick.append(c, '用 WebGPU')
+    // Only request a CPU test for the low tier. A hardware tier is
+    // still a request: record the actual adapter and tier on every result.
+    const accel = f.slice(0,2).some(x => x.good)
+    const hardware = make('input')
+    hardware.type = 'checkbox'
+    hardware.className = 'gpu'
+    hardware.checked = !!f[0]!.good && query.get('gpu') !== 'webgl'
+    if (f[0]!.good && f[1]!.good) {
+      const pick=make('label')
+      pick.className='choose-one'
+      pick.append(hardware, '用 WebGPU')
       choose.after(pick)
-      pick.className = 'choose-one'
     }
+    const manual=make('label'), cpu=make('input')
+    manual.className='choose-one'
+    cpu.type='checkbox'
+    cpu.id='paper'
+    manual.append(cpu,'纸上星海 · 只测省电档')
+    choose.after(manual)
+    cpu.checked = !accel || query.get('gpu')==='paper'
+    cpu.disabled = !accel
+    const tiers=Array.from(choose.querySelectorAll('input'))
+    let held:boolean[]=[]
+    const change=()=>{
+      gpu=cpu.checked?'paper':hardware.checked?'webgpu':'webgl'
+      hardware.disabled=cpu.checked
+      if(cpu.checked && held.length===0) held=tiers.map(c=>c.checked)
+      tiers.forEach((c,i)=>{
+        c.disabled=cpu.checked
+        if(cpu.checked)c.checked=i===0
+        else if(held.length)c.checked=!!held[i]
+      })
+      if(!cpu.checked)held=[]
+    }
+    cpu.onchange=hardware.onchange=change
+    change()
   })
   await facts
   await experiments()

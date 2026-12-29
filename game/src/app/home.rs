@@ -75,7 +75,7 @@ impl Screen for Home {
             return false;
         }
         if let Done::Web(w) = d {
-            cx.r.deep.add_web(&cx.r.gpu, self.seed, w);
+            cx.r.add_web(self.seed, w);
             cx.gov.reset();
         }
         true
@@ -83,7 +83,7 @@ impl Screen for Home {
     fn frame(&mut self, cx: &mut Cx) -> Go {
         // Check the actual GPU cache. Deep exploration and memory warnings
         // may have evicted this web since the last visit to the title.
-        let ready = cx.r.deep.has_web(self.seed);
+        let ready = cx.r.has_web(self.seed);
         if !ready && self.request.is_none() {
             let (grid, count) =
                 [(32, 24_000), (64, 60_000), (64, 110_000), (64, 220_000)][cx.gov.tier];
@@ -123,7 +123,7 @@ impl Screen for Home {
         let (aim, cam) = self.aim(cx);
         let tan = cam.tan;
         let grow = 0.02 + 0.98 * smooth((self.t - 0.18) / 2.5);
-        if let Some(peaks) = cx.r.deep.knots(self.seed)
+        if let Some(peaks) = cx.r.knots(self.seed)
             && grow >= 0.99
         {
             self.sky.plot(&aim, peaks, cx.u)

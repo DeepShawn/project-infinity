@@ -15,6 +15,9 @@ export class Game {
   async open(query = '', hash = ''): Promise<this> {
     await this.page.goto(`./?gpu=${this.webgpu ? 'webgpu' : 'webgl'}&tier=0${query}${hash}`)
     await this.ready()
+    // A software fallback must never be counted as a passing GPU run.
+    // Paper and staged recovery scenarios explicitly use page.goto().
+    if (!this.webgpu) expect((await this.stats()).backend).toBe('Gl')
     return this
   }
   async ready(): Promise<void> {

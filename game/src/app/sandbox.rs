@@ -789,7 +789,7 @@ impl Screen for Sandbox {
         let (tall, [dx, dy, _, _]) = { let p = cx.pen(); (p.portrait(), Sandbox::desk_at(&p)) };
         let edge = 14.0 * cx.u;
         self.win = if tall { [0.0, 0.0, cx.w, cx.h + (dy + edge - cx.h) * k] } else { [0.0, 0.0, cx.w + (dx + edge - cx.w) * k, cx.h] };
-        cx.r.window = [0.0, 0.0, self.win[2] / cx.w, self.win[3] / cx.h];
+        cx.r.window([0.0, 0.0, self.win[2] / cx.w, self.win[3] / cx.h]);
         let old = fit(self.tan, self.part);
         self.part = (1.0 - 112.0 * cx.u as f64 / self.win[3] as f64).max(0.5);
         let long = (self.win[3] / self.win[2]) as f64;

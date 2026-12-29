@@ -3,6 +3,10 @@
 //! The game never touches the GPU. It fills in a [`Frame`]; [`Renderer::render`] decides what is
 //! affordable. The game's rules never read anything back from here.
 
+mod soft;
+mod display;
+pub use display::Display;
+
 pub mod chamber;
 pub mod deep;
 pub mod gpu;
@@ -230,7 +234,7 @@ impl Renderer {
             let [x, y, a, b] = self.window;
             let mut p = self.post.run(g, s, &self.targets, used, steps, &off, self.epoch, &mut e, out, [x * w, y * h, a * w, b * h]);
             p.set_viewport(0.0, 0.0, w, h, 0.0, 1.0);
-            self.ui_pass.draw(g, s, &self.text.view, &self.targets.shot, self.epoch, self.spectrum.texture(), &mut p);
+            self.ui_pass.draw(g, s, self.text.view().expect("device atlas"), &self.targets.shot, self.epoch, self.spectrum.texture(), &mut p);
         }
         g.hand_over(e.finish());
     }

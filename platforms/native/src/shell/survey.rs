@@ -70,7 +70,7 @@ impl Survey {
     }
     pub(super) fn observe(&mut self, app: &App, size: (u32, u32), scale: f32) {
         #[cfg(target_os = "ios")]
-        crate::simulator::submitted(app.r.presented);
+        crate::simulator::submitted(app.r.presented());
         let view = app.screen();
         let control = match view {
             "relay" if self.lesson => "take",

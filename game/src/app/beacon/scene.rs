@@ -27,11 +27,11 @@ impl Survey {
         }
         self.visible.clear();
         let mut missing = Vec::with_capacity(COUNT);
-        cx.r.land.begin();
+        cx.r.land_mut().begin();
         for i in 0..SIZE * SIZE {
             let cell = (i % SIZE, i / SIZE);
             let key = chart::id(cell);
-            if cx.r.land.has(CACHE, key) {
+            if cx.r.land().has(CACHE, key) {
                 self.visible.push(key);
             } else if !self.pending.iter().any(|(_, v)| v.contains(&cell)) {
                 missing.push(cell);
@@ -51,7 +51,7 @@ impl Survey {
                 self.pending.push((task, ids));
             }
         }
-        cx.r.land.trim(COUNT + 24);
+        cx.r.land_mut().trim(COUNT + 24);
     }
     pub fn accept(&mut self, cx: &mut Cx, id: u64, d: &mut Done) -> bool {
         let Some(i) = self.pending.iter().position(|(k, _)| *k == id) else {
@@ -66,7 +66,7 @@ impl Survey {
                 .all(|((t, _), &k)| t.id == chart::id(k))
         {
             for (t, _) in list {
-                cx.r.land.add(&cx.r.gpu, CACHE, t);
+                cx.r.add_tile(CACHE, t);
             }
         }
         true
@@ -123,7 +123,7 @@ impl View {
 impl Beacon {
     pub(super) fn show(&mut self, cx: &mut Cx, v: View) {
         let [x, y, w, h] = v.rect;
-        cx.r.window = [x / cx.w, y / cx.h, w / cx.w, h / cx.h];
+        cx.r.window([x / cx.w, y / cx.h, w / cx.w, h / cx.h]);
         let sky = self.coast.at(self.watch.now());
         let land = &self.coast.land;
         if cx.draw {

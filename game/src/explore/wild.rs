@@ -5,7 +5,7 @@ use super::{Explorer, Seed, folk::Folk, town::Visit};
 use crate::app::work::{Ground, Grown, Task};
 use inf_core::{Quat, V3, hash, m, mesh::{Prop, f16}, smoothstep, v3};
 use inf_life::{flora::{self, LODS, NICHES}, grove::{self, STONE, Sprout}, herd::{Herd, NEAR, Posts}, rock::{self, MARKS, STONES}};
-use inf_renderer::{Renderer, wild::{Cast, Set, WildView}};
+use inf_renderer::{Display, wild::{Cast, Set, WildView}};
 use inf_universe::{planet::{Climate, Land, TileId}, rules::Rules, system::{EARTH, Planet, System}};
 use std::collections::{HashMap, HashSet};
 
@@ -52,7 +52,7 @@ pub fn key(world: u64, kind: usize, lod: usize) -> u64 { hash::seed(world ^ 0x3e
 impl Wild {
     /// Prepare the local terrain before any worker is sent to that place. Only new
     /// foundations invalidate ground tasks. Passing years just move the buildings.
-    pub fn settle(&mut self, x: &mut Explorer, r: &mut Renderer, folk: &Folk) -> bool {
+    pub fn settle(&mut self, x: &mut Explorer, r: &mut Display, folk: &Folk) -> bool {
         let Some(i) = Visit::nearby(x, folk) else {
             if self.town.take().is_some() { self.data += 1 }
             return false
@@ -86,16 +86,16 @@ impl Wild {
         self.asked.retain(|e| matches!(e, Errand::Kind(_)));
     }
 
-    fn begin(&mut self, r: &mut Renderer, l: &Land, g: f64) {
+    fn begin(&mut self, r: &mut Display, l: &Land, g: f64) {
         *self = Wild { world: l.seed, rev: self.rev, buckets: vec![vec![]; KINDS * LODS], casts: vec![Shade::default(), Shade::default()], ..Wild::default() };
-        r.land.wild.clear();
+        r.clear_meshes();
         // Stones and grass are quickly made; plants have to evolve first.
-        for k in 0..STONES as usize { for (lod, fine) in [3, 2, 1, 0].into_iter().enumerate() { r.land.wild.add(&r.gpu, key(l.seed, NICHES.len() + k, lod), &rock::stone(l, k as u64, fine)) } }
-        if l.climate != Climate::Garden { for k in 0..MARKS as usize { for (lod, fine) in [3, 2, 1, 0].into_iter().enumerate() { r.land.wild.add(&r.gpu, key(l.seed, NICHES.len() + STONES as usize + k, lod), &rock::mark(l, k as u64, fine)) } } self.room = vec![1.0] }
-        if l.climate == Climate::Garden { for (i, (n, far)) in [(9, false), (6, true)].into_iter().enumerate() { r.land.wild.add(&r.gpu, key(l.seed, KINDS, i), &flora::turf(l, g, n, far)) } }
+        for k in 0..STONES as usize { for (lod, fine) in [3, 2, 1, 0].into_iter().enumerate() { r.add_mesh(key(l.seed, NICHES.len() + k, lod), &rock::stone(l, k as u64, fine)) } }
+        if l.climate != Climate::Garden { for k in 0..MARKS as usize { for (lod, fine) in [3, 2, 1, 0].into_iter().enumerate() { r.add_mesh(key(l.seed, NICHES.len() + STONES as usize + k, lod), &rock::mark(l, k as u64, fine)) } } self.room = vec![1.0] }
+        if l.climate == Climate::Garden { for (i, (n, far)) in [(9, false), (6, true)].into_iter().enumerate() { r.add_mesh(key(l.seed, KINDS, i), &flora::turf(l, g, n, far)) } }
     }
     /// Asks for what is missing around the traveller, nearest first. Returns the next errand.
-    pub fn tend(&mut self, x: &Explorer, r: &mut Renderer, tier: usize, at: &Ground, patches: bool) -> Option<Task> {
+    pub fn tend(&mut self, x: &Explorer, r: &mut Display, tier: usize, at: &Ground, patches: bool) -> Option<Task> {
         let (Some(l), Some(f), Some(s), Some(p)) = (&x.here.land, &x.feet, &x.here.system, x.here.planet()) else { return None };
         if l.climate == Climate::Gas || x.lg > 5.2 { return None }
         if self.world != l.seed { let a = match x.here.path.body { Some(inf_universe::system::Where::Moon(i, _)) => s.planets[i as usize].a, _ => p.a }; self.begin(r, l, conditions(s, p, a, &x.here.rules).0) }
@@ -126,11 +126,11 @@ impl Wild {
     }
     /// The errand of a task, to be handed back with its result.
     pub fn errand(t: &Task) -> Option<Errand> { let id = |i: &(u8, u8, u32, u32)| TileId { face: i.0, level: i.1, x: i.2, y: i.3 }; match t { Task::Flora { kind, .. } => Some(Errand::Kind(*kind)), Task::Grove { id: i, room, .. } => Some(if room.is_empty() { Errand::Under(id(i)) } else { Errand::Wood(id(i)) }), _ => None } }
-    pub fn grown(&mut self, r: &mut Renderer, world: u64, e: Errand, g: &mut Grown) {
+    pub fn grown(&mut self, r: &mut Display, world: u64, e: Errand, g: &mut Grown) {
         let Errand::Kind(k) = e else { return };
         if world != self.world { return }
         self.asked.remove(&e);
-        for (lod, m) in g.lods.iter().enumerate() { r.land.wild.add(&r.gpu, key(world, k as usize, lod), m) }
+        for (lod, m) in g.lods.iter().enumerate() { r.add_mesh(key(world, k as usize, lod), m) }
         self.cards[k as usize] = Some(Card { title: std::mem::take(&mut g.title), high: g.high, wide: g.wide, leaf: g.leaf, wood: g.wood, fit: std::mem::take(&mut g.fit) });
         self.room = self.cards.iter().map(|c| c.as_ref().map_or(4.0, |c| c.wide as f32)).collect();
     }
@@ -269,7 +269,7 @@ impl Wild {
     }
     /// Things in the picture, kinds of meshes, tiles with grass.
     pub fn count(&self) -> [usize; 3] { [self.items.len(), self.sets.len(), self.turf.len()] }
-    pub(super) fn port(&mut self, r: &mut Renderer, x: &Explorer, tide: inf_universe::tide::Field, lit: bool) {
+    pub(super) fn port(&mut self, r: &mut Display, x: &Explorer, tide: inf_universe::tide::Field, lit: bool) {
         if self.buckets.len() == KINDS * LODS && x.here.land.as_ref().is_some_and(|l| l.seed == self.world) {
             super::port::visit(r, x, &mut self.items, &mut self.sets, tide, lit);
         }

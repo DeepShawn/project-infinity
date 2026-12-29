@@ -3,7 +3,7 @@
 //! TOWN=0 lands in the neighbouring square. YEAR selects a decade and NIGHT the far side.
 use inf_core::Quat;
 use inf_game::{app::work, explore::{self, Explorer, ground::Feet, path::Path, view::Canvas}};
-use inf_renderer::{Frame, Gpu, Layer, Quality, Renderer};
+use inf_renderer::{Frame, Gpu, Layer, Quality, Display};
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
@@ -12,10 +12,10 @@ fn main() {
     let tier: usize = std::env::var("TIER").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
     let g = pollster::block_on(Gpu::headless(w, h)).unwrap();
     let font = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../assets/fonts/infinity.otf")).unwrap();
-    let mut r = Renderer::new(g, &font, [Quality::LOW, Quality::NORMAL, Quality::ULTRA, Quality::EXTREME][tier]).unwrap();
+    let mut r = Display::new(g, &font, [Quality::LOW, Quality::NORMAL, Quality::ULTRA, Quality::EXTREME][tier]).unwrap();
     let ty = if h > w { 0.62 } else { 0.42 };
     let tan = [ty * w as f64 / h as f64, ty];
-    let tex = r.gpu.canvas();
+    let tex = r.hardware().unwrap().gpu.canvas();
     let v = tex.create_view(&Default::default());
     let mut c = Canvas::new();
     let ring: u32 = std::env::var("RING").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -67,7 +67,7 @@ fn main() {
         let t0 = std::time::Instant::now();
         let mut jobs = std::collections::VecDeque::new();
         // Until everything has arrived that was asked for.
-        let mut fetch = |x: &mut Explorer, c: &mut Canvas, r: &mut Renderer, least: usize| for i in 0..400 {
+        let mut fetch = |x: &mut Explorer, c: &mut Canvas, r: &mut Display, least: usize| for i in 0..400 {
             x.pace = 0.0;
             let lg = x.lg;
             x.step(1.0 / 30.0, &Default::default());
@@ -120,17 +120,17 @@ fn main() {
         }
         let t1 = std::time::Instant::now();
         let sizes: std::collections::BTreeMap<u8, usize> = c.around().iter().fold(Default::default(), |mut m, t| { *m.entry(t.level).or_default() += 1; m });
-        r.ui.begin(w as f32, h as f32, 1.0);
+        r.ui().begin(w as f32, h as f32, 1.0);
         let (layers, look) = c.layers(&x, &mut r, tier, tan, 40.0);
         let names: Vec<_> = layers.iter().map(|l| match l { Layer::Web(v) => format!("web {:.2}", v.fade), Layer::Galaxy(v) => format!("galaxy {:.2}", v.fade), Layer::Isles(v) => format!("isles {:.2}", v.fade), Layer::Space(v) => format!("space sky {:.2} balls {} lines {} specks {}", v.sky, v.balls.len(), v.lines.len(), v.specks.len()), Layer::Land(v) => format!("land {:.2} tiles {}", v.fade, v.tiles.len()), Layer::Crystal(v) => format!("crystal {:.2}/{:.2}", v.fade, v.solid), Layer::Beads(v) => format!("beads {:.2} n {}", v.fade, v.beads.len()), Layer::Cloud(v) => format!("cloud {:.2}", v.fade), Layer::Room(..) => "room".into() }).collect();
         let list = layers.len();
         let k = std::time::Instant::now();
-        r.render_to(&Frame { layers: &layers, look, mirror: false }, &v);
-        let px = r.gpu.read(&tex);
+        r.hardware_mut().unwrap().render_to(&Frame { layers: &layers, look, mirror: false }, &v);
+        let px = r.hardware().unwrap().gpu.read(&tex);
         let wild = c.wild.count();
         println!("beasts {:?} sun {:.2}", c.beasts.count(), x.feet.map_or(0.0, |t| explore::beasts::sun_of(&x).dot(t.dir)));
-        println!("wild {wild:?}, {} triangles, tile sizes {:?}", r.land.wild.drawn.get(), sizes);
-        println!("{n:2} lg {:6.2} {} layers {list} {names:?} tiles {} ready {:?} compose {:?} draw {:?}", x.lg, x.stage().name(), r.land.count(), t1 - t0, k - t1, k.elapsed());
+        println!("wild {wild:?}, {} triangles, tile sizes {:?}", r.land().wild.drawn.get(), sizes);
+        println!("{n:2} lg {:6.2} {} layers {list} {names:?} tiles {} ready {:?} compose {:?} draw {:?}", x.lg, x.stage().name(), r.land().count(), t1 - t0, k - t1, k.elapsed());
         let mut e = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(format!("{}/{n:02}.png", a[1])).unwrap()), w, h);
         e.set_color(png::ColorType::Rgba);
         e.set_depth(png::BitDepth::Eight);

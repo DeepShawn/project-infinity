@@ -5,6 +5,7 @@ import { engineModule } from './engine-module'
 import fontUrl from '../../../assets/fonts/opening.otf?url'
 import { extendFont } from './letters'
 import { Graphics } from './graphics'
+import { Paper, resolution } from './paper'
 import { Page } from './host'
 import { ReserveWatch } from './reserve'
 import * as motion from './motion'
@@ -87,33 +88,51 @@ async function start(): Promise<void> {
   const caps = new Float32Array([+matchMedia('(any-pointer: fine)').matches, +phone, +motion.able(), navigator.hardwareConcurrency || 2, (navigator as { deviceMemory?: number }).deviceMemory ?? 0])
   let view = el<HTMLCanvasElement>('view')
   const page = new Page(store, voice, module, __BUILD__)
-  const dpr = () => Math.min(devicePixelRatio || 1, 3)
-  const create = (gpu: boolean) => {
-    view.width = Math.round(innerWidth * dpr())
-    view.height = Math.round(innerHeight * dpr())
-    return Game.create(view, new Uint8Array(font), page as never, gpu, caps, navigator.userAgent)
-  }
   const graphics = new Graphics()
-  let game: Game
-  try { game = await create((await graphics.choose()) === 'webgpu') } catch (e) {
-    if (graphics.kind === 'webgl') throw e
-    console.warn('WebGPU 无法使用，改用 WebGL 2', e)
-    graphics.failed()
-    // A canvas keeps its first kind of context for ever.
-    const other = view.cloneNode() as HTMLCanvasElement
-    view.replaceWith(other)
-    view = other
-    game = await create(false)
+  let paper: Paper | undefined
+  await graphics.choose()
+  const launch = async (): Promise<Game> => {
+    for (;;) {
+      if (graphics.kind === 'paper') {
+        reading.textContent = '以纸上星海模式展开'
+        paper = new Paper(view, memory)
+        paper.resize(resolution(true))
+        return Game.paper(view.width, view.height, new Uint8Array(font), page as never, caps, navigator.userAgent)
+      }
+      try {
+        const dpr = resolution(false)
+        view.width = Math.round(innerWidth * dpr)
+        view.height = Math.round(innerHeight * dpr)
+        // Match wgpu-hal's attributes on the actual game canvas. No
+        // sacrificial extra WebGL context on devices with a small quota.
+        const gpu = graphics.kind === 'webgpu'
+        if (!gpu && !view.getContext('webgl2', {antialias:false})) throw new Error('WebGL 2 不可用')
+        return await Game.create(view, new Uint8Array(font), page as never, gpu, caps, navigator.userAgent)
+      } catch (e) {
+        if (graphics.kind === 'webgpu') {
+          console.warn('WebGPU 无法使用，改用 WebGL 2', e)
+          graphics.failed()
+        } else {
+          console.warn('改用纸上星海模式', e)
+          graphics.paper()
+        }
+        // A canvas keeps its first kind of context for ever.
+        const other = view.cloneNode() as HTMLCanvasElement
+        view.replaceWith(other)
+        view = other
+      }
+    }
   }
+  const game = await launch()
   page.game = game
   if (query.has('tier')) game.quality(Number(query.get('tier')))
   const reserve = new ReserveWatch(phone, caps[4]!)
   const bytes = () => memory.buffer.byteLength + page.workerBytes
   Object.assign(window, { infinity: { game, page, voice, store, build: __BUILD__, frames: 0, memory: bytes } })
-  run(game, page, voice, view, graphics, store, (t) => reserve.sample(t, bytes()))
+  run(game, page, voice, view, graphics, store, paper, (t) => reserve.sample(t, bytes()))
 }
 
-function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, graphics: Graphics, store: Store, pressure: (time: number) => boolean): void {
+function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, graphics: Graphics, store: Store, paper: Paper | undefined, pressure: (time: number) => boolean): void {
   let alive = true, frames = 0, last = 0
   const dead = (e: unknown) => {
     if (!alive) return
@@ -124,7 +143,11 @@ function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, grap
   }
   /** Runs something of the engine; an engine that failed once is not touched again. */
   const safely = (f: () => void) => { if (alive) try { f() } catch (e) { dead(e) } }
-  const resize = () => safely(() => game.resize(innerWidth, innerHeight, Math.min(devicePixelRatio || 1, 3), ...safe()))
+  const resize = () => safely(() => {
+    const dpr = resolution(!!paper)
+    paper?.resize(dpr)
+    game.resize(Math.max(innerWidth,1), Math.max(innerHeight,1), dpr, ...safe())
+  })
   resize()
   addEventListener('resize', resize)
   screen.orientation?.addEventListener('change', () => setTimeout(resize, 120))
@@ -219,7 +242,7 @@ function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, grap
     if (!alive) return
     requestAnimationFrame(tick)
     // Screens faster than 100 Hz are halved: nobody sees it, and the phone stays cool.
-    if (!shown || (last && now - last < 9.4)) return
+    if (!shown || (last && now - last < (paper ? 30 : 9.4))) return
     const dt = last ? (now - last) / 1000 : 1 / 60
     last = now
     let submitted = false
@@ -229,7 +252,10 @@ function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, grap
       if (game.lost()) { lost(); return }
       if (pressure(now)) game.memory_warning()
       submitted = game.frame(dt)
-      if (submitted) page.drawn(view)
+      if (submitted) {
+        paper?.present(game)
+        page.drawn(view)
+      }
     })
     if (!submitted) return
     const w = window as { infinity?: { frames: number; onPicture?: () => void } }
@@ -254,6 +280,5 @@ function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, grap
 
 start().catch((e: unknown) => {
   console.error(e)
-  const gl = document.createElement('canvas').getContext('webgl2')
-  trouble(gl ? `宇宙没能展开：${e instanceof Error ? e.message : String(e)}\n` : '这台设备的浏览器不支持 WebGL 2，宇宙无法展开。\n请更新系统或换一个浏览器。\n', ['再试一次', () => location.reload()])
+  trouble(`宇宙没能展开：${e instanceof Error ? e.message : String(e)}\n`, ['再试一次', () => location.reload()])
 })

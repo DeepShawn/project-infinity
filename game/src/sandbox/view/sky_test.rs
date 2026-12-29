@@ -26,8 +26,8 @@ fn invisible_sky_matches_forced_draws() {
     };
     let gpu = pollster::block_on(Gpu::new(&Instance::new(desc), None, 180, 360)).unwrap();
     println!("Clash {} {}", gpu.caps.backend, gpu.caps.name);
-    let mut r = Renderer::new(gpu, FONT, Quality::NORMAL).unwrap();
-    let canvas = r.gpu.canvas();
+    let mut r = Display::new(gpu, FONT, Quality::NORMAL).unwrap();
+    let canvas = r.hardware().unwrap().gpu.canvas();
     let out = canvas.create_view(&Default::default());
     let spec = Recipe::new(scenes::find("clash").unwrap(), 1, 300);
     let (mut current, mut reference) = (Painter::new(), Painter::new());
@@ -44,7 +44,7 @@ fn invisible_sky_matches_forced_draws() {
         .into_iter()
         .enumerate()
     {
-        r.deep.forget_galaxies();
+        r.forget_galaxies();
         let p = if pass == 0 {
             &mut current
         } else {
@@ -83,7 +83,7 @@ fn invisible_sky_matches_forced_draws() {
             assert_eq!(world.now().dust.len(), 300);
             assert_eq!(stars, 602);
             let hash = world.now().hash();
-            r.render_to(
+            r.hardware_mut().unwrap().render_to(
                 &Frame {
                     layers: &layers,
                     look,
@@ -91,12 +91,12 @@ fn invisible_sky_matches_forced_draws() {
                 },
                 &out,
             );
-            let pixels = r.gpu.read(&canvas);
+            let pixels = r.hardware().unwrap().gpu.read(&canvas);
             if frame > 0 {
                 warm[pass] += start.elapsed().as_secs_f64() * 1000.;
             }
             assert_eq!(pixels.len(), 180 * 360 * 4);
-            assert_eq!(r.deep.cached().1, pass);
+            assert_eq!(r.cached().1, pass);
             assert_eq!(world.tick(), frame as u64);
             if round == 0 {
                 observed.push((pixels, stars, hash));
@@ -124,7 +124,7 @@ fn invisible_sky_matches_forced_draws() {
     println!("Clash elapsed ms, nine warm frames [skip, force] {warm:.2?}");
 
     // Do not permanently disable the ordinary sky, even after a cache trim.
-    r.deep.forget_galaxies();
+    r.forget_galaxies();
     current.lost();
     visit_new_planet(&mut r, spec);
     for (id, count) in [("clash", 0), ("eight", 1)] {
@@ -134,13 +134,13 @@ fn invisible_sky_matches_forced_draws() {
         current.tend(&w, &Eye::new(&recipe, w.now()), &mut r, TAN, 7, &mut |_| {
             panic!("unexpected surface")
         });
-        assert_eq!(r.deep.cached().1, count);
+        assert_eq!(r.cached().1, count);
     }
 }
 
 /// A wide universe may still have nearby worlds added by hand. Exercise
 /// the actual command, worker and atlas upload, including recovery after invalidating cached maps.
-fn visit_new_planet(r: &mut Renderer, recipe: Recipe) {
+fn visit_new_planet(r: &mut Display, recipe: Recipe) {
     let mut w = World::new(recipe, 1);
     let mut eye = Eye::new(&recipe, w.now());
     let ocean = Tool::Make(BodyKind::Ocean);
@@ -151,9 +151,9 @@ fn visit_new_planet(r: &mut Renderer, recipe: Recipe) {
     assert_eq!(body.kind, BodyKind::Ocean);
     eye.lg = m::log10(body.radius * 5.0);
     let mut painter = Painter::new();
-    let canvas = r.gpu.canvas();
+    let canvas = r.hardware().unwrap().gpu.canvas();
     let out = canvas.create_view(&Default::default());
-    let snapshot = |p: &mut Painter, r: &mut Renderer, textured: bool| {
+    let snapshot = |p: &mut Painter, r: &mut Display, textured: bool| {
         let (layers, look) = p.layers(&w, &eye, r, TAN, 1., None, &Plan::default());
         let Layer::Space(view) = &layers[0] else {
             panic!("expected space")
@@ -166,7 +166,7 @@ fn visit_new_planet(r: &mut Renderer, recipe: Recipe) {
         } else {
             assert!(matches!(view.balls[0].kind, space::Kind::Bare));
         }
-        r.render_to(
+        r.hardware_mut().unwrap().render_to(
             &Frame {
                 layers: &layers,
                 look,
@@ -174,11 +174,11 @@ fn visit_new_planet(r: &mut Renderer, recipe: Recipe) {
             },
             &out,
         );
-        r.gpu.read(&canvas)
+        r.hardware().unwrap().gpu.read(&canvas)
     };
     let mut last = None;
     let initial = (w.tick(), w.now().hash());
-    let epoch = r.space.atlas_epoch();
+    let epoch = r.atlas_epoch();
     for id in 1..=4 {
         let mut request = None;
         painter.tend(&w, &eye, r, TAN, 7, &mut |task| {
@@ -194,16 +194,16 @@ fn visit_new_planet(r: &mut Renderer, recipe: Recipe) {
         if id == 2 {
             r.trim();
             r.trim();
-            assert_eq!(r.space.atlas_size(), (0, 0));
-            assert_ne!(painter.atlas_epoch, r.space.atlas_epoch());
+            assert_eq!(r.atlas_size(), (0, 0));
+            assert_ne!(painter.atlas_epoch, r.atlas_epoch());
             assert_eq!(painter.jobs.len(), 1);
         }
         assert!(painter.done(r, id, &mut chart));
-        assert_eq!(painter.atlas_epoch, r.space.atlas_epoch());
+        assert_eq!(painter.atlas_epoch, r.atlas_epoch());
         assert!(painter.jobs.is_empty());
         assert_eq!(painter.slots.len(), 1);
         painter.tend(&w, &eye, r, TAN, 7, &mut |_| panic!("duplicate map"));
-        assert_eq!(r.deep.cached().1, 0);
+        assert_eq!(r.cached().1, 0);
         let after = snapshot(&mut painter, r, true);
         let changed = before
             .chunks_exact(4)
@@ -224,8 +224,8 @@ fn visit_new_planet(r: &mut Renderer, recipe: Recipe) {
             1 => painter.lost(), // switching scenes invalidates every index
             2 | 3 => {
                 r.trim();
-                assert_eq!(r.space.atlas_size(), (0, 0));
-                assert_eq!(r.space.atlas_epoch(), epoch.wrapping_add(id));
+                assert_eq!(r.atlas_size(), (0, 0));
+                assert_eq!(r.atlas_epoch(), epoch.wrapping_add(id));
                 // Layers can be requested before the next tend(). Both
                 // entry points must invalidate the dead layer number.
                 if id == 2 {
@@ -236,6 +236,6 @@ fn visit_new_planet(r: &mut Renderer, recipe: Recipe) {
             _ => {}
         }
     }
-    assert_eq!(r.space.atlas_size(), (0, space::CHARTS));
+    assert_eq!(r.atlas_size(), (0, space::CHARTS));
     println!("Clash atlas restored 3 times without advancing the clock");
 }

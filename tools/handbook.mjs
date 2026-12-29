@@ -31,7 +31,7 @@ for (const [pattern, kind, tag] of [
 }
 page = page.replace(/<link rel="icon"[^>]+>/g, '')
   .replace(/<a ([^>]*?)href="\.\/([^"]*)"/g, (_, before, path) => {
-    assert(/^(?:lab\.html|#w=[\w-]+)?$/.test(path))
+    assert(/^(?:lab\.html|#w=[\w-]+|\?gpu=paper)?$/.test(path))
     return '<a ' + before + 'href="' + new URL(path, url).href + '"'
   })
 assert(count === 2 && !/\b(?:src|href)="\.\//.test(page))

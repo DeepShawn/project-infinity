@@ -107,7 +107,7 @@ impl Sandbox {
         let big = self.stage.big.unwrap_or(alone);
         let hears = mind.law.takes_dots() && mind.show.over.is_none();
         let key = hash::seed(digest(&mind.machine.screen), p.glyphs.epoch as u64) | 1;
-        if key != self.stage.drawn { self.stage.uv = p.glyphs.dots(p.gpu, 0, &mind.machine.screen); self.stage.drawn = key }
+        if key != self.stage.drawn { self.stage.uv = p.glyphs.dots( 0, &mind.machine.screen); self.stage.drawn = key }
         let dt = p.dt;
         let k = smooth(p.touch.ease(id("board-big"), if big { 1.0 } else { 0.0 }, 9.0, dt));
         let large = (r - l - 104.0 * u).min(b - t - 128.0 * u).min(430.0 * u);

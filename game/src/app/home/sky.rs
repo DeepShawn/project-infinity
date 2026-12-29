@@ -279,7 +279,7 @@ impl Sky {
         if std::mem::take(&mut self.depart)
             && let Some(route) = &self.route
         {
-            let x = route.depart(cx.r.deep.knots(seed)?, aim)?;
+            let x = route.depart(cx.r.knots(seed)?, aim)?;
             let e = Explore::outing(x, &route.name);
             self.reset();
             return Some(Go::Push(Box::new(e)));

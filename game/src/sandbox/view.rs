@@ -8,7 +8,7 @@ use super::{scenes::WIDE, *};
 use crate::{app::work::{Done, Task}, explore::{galaxy_seed, view::sunlight}};
 use inf_core::{Rng, hash, smoothstep};
 use inf_physics::cosmos::{Body, BodyKind, Event, Shape};
-use inf_renderer::{Layer, Look, Renderer, deep::{Camera, GalaxyView, in_disc}, space::{self, *}};
+use inf_renderer::{Layer, Look, Display, deep::{Camera, GalaxyView, in_disc}, space::{self, *}};
 use inf_universe::{blackbody, galaxy::Galaxy, planet::{Air, Climate, Land}, rules::Rules};
 use std::collections::{HashMap, VecDeque};
 
@@ -89,8 +89,8 @@ impl Painter {
     pub fn lost(&mut self) { for s in self.skins.values_mut() { (s.chart, s.asked) = (None, false) } self.slots.clear(); self.jobs.clear(); self.sky = None }
     /// Starts with a clean canvas, for another universe.
     pub fn clear(&mut self) { self.register=None; self.trails = Trails::default(); self.flashes.clear(); self.fed = 0.0; self.grains = 0 }
-    pub fn done(&mut self, r: &mut Renderer, id: u64, d: &mut Done) -> bool {
-        self.sync_atlas(r.space.atlas_epoch());
+    pub fn done(&mut self, r: &mut Display, id: u64, d: &mut Done) -> bool {
+        self.sync_atlas(r.atlas_epoch());
         let Some(k) = self.jobs.remove(&id) else { return false };
         let Done::Chart(c) = d else { return true };
         let i = if self.slots.len() < CHART_SLOTS { self.slots.push((k, self.frame)); self.slots.len() - 1 } else {
@@ -99,7 +99,7 @@ impl Painter {
             self.slots[i] = (k, self.frame);
             i
         };
-        r.space.add_chart(&r.gpu, &mut r.shared, i as u32, c);
+        r.add_chart(i as u32, c);
         if let Some(s) = self.skins.get_mut(&k) { s.chart = Some(i) }
         true
     }
@@ -137,7 +137,7 @@ impl Painter {
         if c.bodies.iter().any(|b| b.kind == BodyKind::Hole) { self.fed += (lost * 0.02).min(0.3) + w.happened.iter().filter(|e| matches!(e, Event::Absorb { .. })).count() as f32 * 0.5 }
         if w.lever != 0. { self.fed = (self.fed * (-0.22 * dt).exp()).min(1.6); }
     }
-    fn tend_sky(&mut self, w: &World, r: &mut Renderer, home: u64) {
+    fn tend_sky(&mut self, w: &World, r: &mut Display, home: u64) {
         // One with a small heart, so that its light stays a band across a dark sky.
         let g = self.galaxy.get_or_insert_with(|| (0..12).map(|k| Galaxy::new(galaxy_seed(home, k), &Rules::home())).min_by(|a, b| a.bulge.total_cmp(&b.bulge)).unwrap());
         // The band of the galaxy passes slantwise behind what the scene is about, a good way from its bright heart.
@@ -153,8 +153,8 @@ impl Painter {
         if self.sky != Some((key, true)) {
             let tier = w.tier;
             let (stars, size, squares) = [(14_000, 256, 1), (36_000, 512, 2), (70_000, 768, 4), (160_000, 1024, 8)][tier];
-            if !r.deep.has_galaxy(g.seed) { r.deep.add_galaxy(&r.gpu, g.seed, g, stars) } else {
-                let done = r.space.paint_sky(&r.gpu, &mut r.shared, &mut r.deep, key, g.seed, in_disc(g, HERE), 0.0, g.exposure(HERE) as f32, size, squares);
+            if !r.has_galaxy(g.seed) { r.add_galaxy(g.seed, g, stars) } else {
+                let done = r.paint_sky(key, g.seed, in_disc(g, HERE), 0.0, g.exposure(HERE) as f32, size, squares);
                 if done { self.lit = self.frame }
                 self.sky = Some((key, done));
             }
@@ -164,8 +164,8 @@ impl Painter {
     /// The intergalactic camera sees the simulated discs, never the inside
     /// of the home galaxy. Skip its cube and star buffer, even on a cold
     /// start or after device loss. Planets still need their own charts.
-    pub fn tend(&mut self, w: &World, eye: &Eye, r: &mut Renderer, tan: [f64; 2], home: u64, submit: &mut dyn FnMut(Task) -> u64) {
-        self.sync_atlas(r.space.atlas_epoch());
+    pub fn tend(&mut self, w: &World, eye: &Eye, r: &mut Display, tan: [f64; 2], home: u64, submit: &mut dyn FnMut(Task) -> u64) {
+        self.sync_atlas(r.atlas_epoch());
         if w.unit != WIDE { self.tend_sky(w, r, home) }
         let c = w.now();
         // ---- faces ----
@@ -195,8 +195,8 @@ impl Painter {
 
     /// The layers of this frame. `pick` is the body that has been touched.
     #[allow(clippy::too_many_arguments)]
-    pub fn layers(&mut self, w: &World, eye: &Eye, r: &Renderer, tan: [f64; 2], time: f64, pick: Option<u32>, plan: &Plan) -> (Vec<Layer<'_>>, Look) {
-        self.sync_atlas(r.space.atlas_epoch());
+    pub fn layers(&mut self, w: &World, eye: &Eye, r: &Display, tan: [f64; 2], time: f64, pick: Option<u32>, plan: &Plan) -> (Vec<Layer<'_>>, Look) {
+        self.sync_atlas(r.atlas_epoch());
         let c = w.now();
         let (from, axes, d) = (eye.eye(c), eye.axes(), eye.d());
         let px = r.scene_size().1 as f64 * 0.5 / tan[1];
@@ -364,7 +364,7 @@ impl Painter {
         let cam = Camera { eye: from, axes, tan, time: phase };
         let turn = s.heaven;
         let skies = axes.map(|a| turn.rot(a));
-        (vec![Layer::Space(SpaceView { cam, fade: 1.0, near, far: d * 4e3, balls: &s.balls, suns, hole, lines: &s.lines, specks: &s.specks, speck_size: (r.scene_size().1 as f32 / if wide { 500.0 } else { 420.0 }).clamp(1.5, 4.6), sky: sky * 0.10, sky_turn: turn, living: None, realm: 0.0, stars: s.galaxy.as_ref().filter(|g| sky > 0.0 && r.deep.has_galaxy(g.seed)).map(|g| GalaxyView { key: g.seed, cam: Camera { eye: in_disc(g, HERE), axes: skies, ..cam }, fade: sky * 0.42, time: 0.0, bright: 1.0, key_light: false, stars: 1.0 }) })], look)
+        (vec![Layer::Space(SpaceView { cam, fade: 1.0, near, far: d * 4e3, balls: &s.balls, suns, hole, lines: &s.lines, specks: &s.specks, speck_size: (r.scene_size().1 as f32 / if wide { 500.0 } else { 420.0 }).clamp(1.5, 4.6), sky: sky * 0.10, sky_turn: turn, living: None, realm: 0.0, stars: s.galaxy.as_ref().filter(|g| sky > 0.0 && r.has_galaxy(g.seed)).map(|g| GalaxyView { key: g.seed, cam: Camera { eye: in_disc(g, HERE), axes: skies, ..cam }, fade: sky * 0.42, time: 0.0, bright: 1.0, key_light: false, stars: 1.0 }) })], look)
     }
 }
 /// How many corners a circle of so many pixels needs to look round.

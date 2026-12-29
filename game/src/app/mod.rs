@@ -59,7 +59,7 @@ pub use profile::Profile;
 pub use touch::{Event, Key, Touch};
 use inf_audio::{Cmd, Hit, Kind};
 use inf_core::save::{Kind as Kind2, Save};
-use inf_renderer::{Frame, Gpu, Layer, Look, Renderer, wgpu};
+use inf_renderer::{Frame, Gpu, Layer, Look, Display, wgpu};
 use pen::*;
 use work::{Done, Task};
 
@@ -176,12 +176,12 @@ pub trait Screen {
 
 /// What a screen works with during a frame.
 pub struct Cx<'a> {
-    pub r: &'a mut Renderer, pub touch: &'a mut Touch, pub sound: &'a mut Vec<Cmd>, pub host: &'a mut dyn Host, pub profile: &'a mut Profile,
+    pub r: &'a mut Display, pub touch: &'a mut Touch, pub sound: &'a mut Vec<Cmd>, pub host: &'a mut dyn Host, pub profile: &'a mut Profile,
     pub dt: f32, pub time: f64, pub w: f32, pub h: f32, pub safe: [f32; 4], pub u: f32, /** 0 clear … 1 covered, between screens. */ pub veil: f32, pub gov: &'a mut Governor,
     draw: bool, out: Option<&'a wgpu::TextureView>, next_task: &'a mut u64, dirty: &'a mut bool, shown: bool, ask: Option<ask::Ask>, film: Option<String>,
 }
 impl Cx<'_> {
-    pub fn pen(&mut self) -> Pen<'_> { Pen { ui: &mut self.r.ui, gpu: &self.r.gpu, glyphs: &mut self.r.text, touch: self.touch, sound: self.sound, dt: self.dt, time: self.time, w: self.w, h: self.h, safe: self.safe, u: self.u } }
+    pub fn pen(&mut self) -> Pen<'_> { let (ui, glyphs) = self.r.tools(); Pen { ui, glyphs, touch: self.touch, sound: self.sound, dt: self.dt, time: self.time, w: self.w, h: self.h, safe: self.safe, u: self.u } }
     pub fn play(&mut self, kind: Kind, gain: f32, pitch: f32) { self.sound.push(Cmd::Hit(Hit { kind, gain, pan: 0.0, pitch })) }
     pub fn submit(&mut self, t: Task) -> u64 { *self.next_task += 1; self.host.submit(*self.next_task, t); *self.next_task }
     /// Remember the profile soon.
@@ -193,12 +193,19 @@ impl Cx<'_> {
         self.shown = true;
         if let Some(mut a) = self.ask.take() { a.draw(&mut self.pen()); self.ask = Some(a) }
         if !self.draw { return }
-        if self.veil > 0.0 { let (w, h) = (self.w, self.h); self.r.ui.alpha = 1.0; self.r.ui.rect(-2.0, -2.0, w + 4.0, h + 4.0, 0.0, of(INK, self.veil)) }
+        if self.veil > 0.0 { let (w, h) = (self.w, self.h); let ui = self.r.ui(); ui.alpha = 1.0; ui.rect(-2.0, -2.0, w + 4.0, h + 4.0, 0.0, of(INK, self.veil)) }
         let f = Frame { layers, look, mirror };
-        match self.out { Some(v) => self.r.render_to(&f, v), None => { self.r.render(&f); } }
+        if let Some(v) = self.out && let Some(r) = self.r.hardware_mut() { r.render_to(&f, v) } else { self.r.render(&f); }
         if let Some(n) = self.film.take() && !self.host.photo(&n) {
             #[cfg(not(target_arch = "wasm32"))]
-            { let t = self.r.gpu.canvas(); self.r.render_to(&f, &t.create_view(&Default::default())); let px = self.r.gpu.read(&t); self.host.picture(&n, t.width(), t.height(), px) }
+            if let Some(r) = self.r.hardware_mut() {
+                let t = r.gpu.canvas();
+                r.render_to(&f, &t.create_view(&Default::default()));
+                self.host.picture(&n, t.width(), t.height(), r.gpu.read(&t))
+            } else if let Some(bytes) = self.r.pixels() {
+                let (w, h) = self.r.extent();
+                self.host.picture(&n, w, h, bytes.to_vec())
+            }
         }
     }
 }
@@ -213,7 +220,7 @@ fn dotted(c: char, px: f32) -> inf_renderer::text::Raster {
     inf_renderer::text::Raster { w: n, h: n, left: 0.0, top: (px * 0.86).round(), adv: px, data }
 }
 pub struct App {
-    pub r: Renderer, pub host: Box<dyn Host>, pub touch: Touch, pub profile: Profile, sound: Vec<Cmd>,
+    pub r: Display, pub host: Box<dyn Host>, pub touch: Touch, pub profile: Profile, sound: Vec<Cmd>,
     stack: Vec<Box<dyn Screen>>, next: Option<Go>, veil: f32,
     time: f64, size: [f32; 3], safe: [f32; 4], pub gov: Governor, task: u64, dirty: bool, kept: f32, answers: Vec<Event>, started: bool, hidden: bool,
     /// A file sent by another app may arrive during a fade. Keep just the
@@ -225,16 +232,30 @@ pub struct App {
     /** Seconds since the last picture was begun, and since the world was moved last. */ debt: f32, unseen: f32, /** How long the last three took. */ pace: [f32; 3], /** Processor seconds for one step without a picture. */ cost: f32,
 }
 impl App {
-    pub fn new(gpu: Gpu, font: &[u8], mut host: Box<dyn Host>) -> Result<App, String> {
+    pub fn new(gpu: Gpu, font: &[u8], host: Box<dyn Host>) -> Result<App, String> {
+        Self::start(host, |choice, caps| {
+            let gov = Governor::new(choice, caps, &gpu);
+            let r = Display::new(gpu, font, gov.quality())?;
+            Ok((gov, r))
+        })
+    }
+    /// Identical game and host, drawing into a memory surface.
+    pub fn paper(w: u32, h: u32, font: &[u8], host: Box<dyn Host>) -> Result<App, String> {
+        Self::start(host, |choice, _| {
+            let gov = Governor::paper(choice);
+            let r = Display::paper(w, h, font, gov.quality())?;
+            Ok((gov, r))
+        })
+    }
+    fn start(mut host: Box<dyn Host>, open: impl FnOnce(u8, &Caps) -> Result<(Governor, Display), String>) -> Result<App, String> {
         journey::mount(host.as_mut());
         let profile = host.load("profile").and_then(|b| Profile::load(&b)).unwrap_or_default();
-        let gov = Governor::new(profile.quality, host.caps(), &gpu);
-        let mut r = Renderer::new(gpu, font, gov.quality())?;
+        let (gov, mut r) = open(profile.quality, host.caps())?;
         // The font holds what the game itself says. Whatever players write beyond that is set in dots.
-        r.text.fallback = Some(Box::new(|c, px| Some(dotted(c, px))));
-        let (w, h) = (r.gpu.config.width as f32, r.gpu.config.height as f32);
+        r.tools().1.fallback = Some(Box::new(|c, px| Some(dotted(c, px))));
+        let (w, h) = r.extent();
         let home = home::Home::new(profile.seed);
-        Ok(App { r, host, touch: Touch::default(), profile, sound: vec![], stack: vec![Box::new(home)], next: None, veil: 1.0, time: 0.0, size: [w, h, 1.0], safe: [0.0; 4], gov, task: 0, dirty: false, kept: 0.0, answers: vec![], incoming: None, started: false, hidden: false, out: None, ask: None, film: None, debt: 0.0, unseen: 0.0, pace: [0.0; 3], cost: 0.0 })
+        Ok(App { r, host, touch: Touch::default(), profile, sound: vec![], stack: vec![Box::new(home)], next: None, veil: 1.0, time: 0.0, size: [w as f32, h as f32, 1.0], safe: [0.0; 4], gov, task: 0, dirty: false, kept: 0.0, answers: vec![], incoming: None, started: false, hidden: false, out: None, ask: None, film: None, debt: 0.0, unseen: 0.0, pace: [0.0; 3], cost: 0.0 })
     }
     /// The window changed: size in points, pixels per point, and what is covered at its edges.
     pub fn resize(&mut self, w: f32, h: f32, dpr: f32, safe: [f32; 4]) {
@@ -421,7 +442,7 @@ impl App {
         // But the world goes on, and fingers are heard.
         self.debt += dt;
         self.unseen += dt;
-        if self.r.gpu.behind() && self.debt < 3.0 { if self.unseen > 0.03 { let dt = std::mem::take(&mut self.unseen); self.step(dt.min(0.1)) } return }
+        if self.r.behind() && self.debt < 3.0 { if self.unseen > 0.03 { let dt = std::mem::take(&mut self.unseen); self.step(dt.min(0.1)) } return }
         let dt = std::mem::take(&mut self.debt);
         let tier = self.gov.tier;
         if self.gov.frame(dt) {
@@ -451,12 +472,12 @@ impl App {
     /// True until the destination frame is completely uncovered.
     pub fn transitioning(&self) -> bool { self.veil > 0. || self.next.is_some() }
     /// Draws the present moment once more, into a picture of its own.
-    pub fn picture(&mut self) -> wgpu::Texture {
-        let t = self.r.gpu.canvas();
+    pub fn picture(&mut self) -> Option<wgpu::Texture> {
+        let t = self.r.hardware()?.gpu.canvas();
         let old = self.out.replace(t.create_view(&Default::default()));
         self.run(0.0, true);
         self.out = old;
-        t
+        Some(t)
     }
     fn listen_motion(&mut self) {
         let now = self.touch.now;
@@ -483,8 +504,8 @@ impl App {
         let to = if self.next.is_some() { 1.0 } else { 0.0 };
         self.veil += (to - self.veil).clamp(-dt / 0.55, dt / 0.28);
         let [w, h, dpr] = self.size;
-        self.r.ui.begin(w, h, dpr);
-        self.r.window = [0.0, 0.0, 1.0, 1.0];
+        self.r.ui().begin(w, h, dpr);
+        self.r.window([0.0, 0.0, 1.0, 1.0]);
         if self.next.is_some() && self.veil >= 1.0 {
             if self.screen() == "chamber" { self.sound.push(Cmd::CancelPending); }
             self.touch.list.iter_mut().for_each(|p| { p.owner = touch::id("nobody") });

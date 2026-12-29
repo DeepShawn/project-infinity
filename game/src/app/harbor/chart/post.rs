@@ -171,7 +171,7 @@ impl Scene {
         let [x, y, w, h] = l.field;
         let p = self.p;
         let u = l.u;
-        let ui = &mut cx.r.ui;
+        let ui = cx.r.ui();
         let old = ui.clip;
         ui.clip = [x, y, x + w, y + h];
         for v in post.path.iter().step_by(10) {

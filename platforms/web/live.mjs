@@ -190,7 +190,7 @@ try {
     const articles=await book.locator('article:visible').count()
     const stations=await book.locator('.stations a').count()
     const answers=await book.locator('details.answer[open]').count()
-    assert.ok(articles>=64)
+    assert.ok(articles>=65)
     assert.equal(stations,24)
     assert.equal(answers,0)
     assert.equal(await book.locator('#edition').textContent(),result.build)
@@ -1888,7 +1888,50 @@ try {
     result.caustic={base,sky,boat,photo,connected,flight,restored,recalled}
   }
   await unreachable('caustic')
-
+  // The cached build must still be playable after the graphics hardware stops responding.
+  {
+    const local = new URL(url)
+    local.searchParams.set('gpu', 'paper')
+    await page.goto('about:blank')
+    const response = await page.goto(local.href, { waitUntil: 'domcontentloaded' })
+    assert.equal(response?.fromServiceWorker(), true)
+    await enter('home')
+    await page.waitForFunction(() => JSON.parse(window.infinity.game.stats()).time >= 3.5)
+    await tap('wiki')
+    const handbook = page.frameLocator('iframe')
+    await handbook.locator('#q').fill('纸上星海')
+    await handbook.locator('#softdraw').waitFor({ state: 'visible' })
+    assert.equal(await handbook.locator('.web-try:visible').count(), 0)
+    await picture('offline-paper-book')
+    await page.getByRole('button', { name: '返回游戏' }).click()
+    await tap('rooms')
+    await enter('atlas')
+    await page.waitForFunction(() => !JSON.parse(window.infinity.game.stats()).transitioning)
+    await picture('offline-paper-atlas')
+    const paper = await page.evaluate(async () => {
+      const {game, frames, memory} = window.infinity
+      const {backend, tier, width, height} = JSON.parse(game.stats())
+      const view = document.querySelector('#view')
+      const bytes = view.getContext('2d').getImageData(0, 0, view.width, view.height).data
+      const raw = await game.picture()
+      let bright = 0, diff = 0
+      for (let i = 0; i < bytes.length; i += 4) {
+        if (bytes[i] + bytes[i+1] + bytes[i+2] > 300) bright++
+        if (bytes[i] !== raw[i] || bytes[i+1] !== raw[i+1] ||
+            bytes[i+2] !== raw[i+2] || bytes[i+3] !== raw[i+3]) diff++
+      }
+      return { backend, tier, width, height, bright, diff, frames, memory: memory(),
+        canvas: [view.width, view.height], size: raw.length }
+    })
+    assert.equal(paper.backend, 'Canvas2D')
+    assert.equal(paper.tier, 0)
+    assert.equal(paper.diff, 0)
+    assert.ok(paper.bright > 250)
+    assert.ok(Math.max(paper.width, paper.height) <= 480)
+    assert.equal(paper.size, paper.canvas[0] * paper.canvas[1] * 4)
+    result.paper = paper
+  }
+  await unreachable('paper')
 
   await pad.detach()
   await context.setOffline(false)

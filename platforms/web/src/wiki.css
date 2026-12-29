@@ -14,7 +14,8 @@
   scroll-padding-top: calc(var(--bar) + 1rem);
 }
 html.inside { --bar: 0px; }
-.inside header { display: none; }
+.inside header, .inside .web-try { display: none; }
+article .web-try a { display: inline-flex; align-items: center; min-height: 44px; padding: .28rem 1rem; border: 1px solid currentColor; border-radius: 2em; text-decoration: none; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body, p, h1, h2, h3 { margin: 0; }

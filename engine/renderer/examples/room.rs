@@ -62,11 +62,11 @@ fn main() {
         let dpr = w.min(h) as f32 / 390.0;
         r.ui.begin(w as f32 / dpr, h as f32 / dpr, dpr);
         let (uw, uh) = (r.ui.w, r.ui.h);
-        let Renderer { ui, text, gpu, .. } = &mut r;
+        let Renderer { ui, text, .. } = &mut r;
         ui.arc_tilt(uw * 0.5, uh - 90.0, 46.0, 1.5, 0.3, 5.4, 0.4, 0.5, [0.95, 0.80, 0.55, 0.9]);
         ui.ring(uw * 0.5, uh - 90.0, 34.0, 1.0, [1.0, 1.0, 1.0, 0.5]);
-        ui.spaced(gpu, text, uw * 0.5, 60.0, 17.0, 0.3, "掌中无限", Align::Center, [1.0, 0.97, 0.9, 0.95]);
-        ui.para(gpu, text, uw * 0.5, 84.0, uw - 60.0, 13.0, 1.7, "门的另一边比墙更厚。你可以走进去，也可以把它折起来。", Align::Center, [1.0, 1.0, 1.0, 0.7]);
+        ui.spaced(text, uw * 0.5, 60.0, 17.0, 0.3, "掌中无限", Align::Center, [1.0, 0.97, 0.9, 0.95]);
+        ui.para(text, uw * 0.5, 84.0, uw - 60.0, 13.0, 1.7, "门的另一边比墙更厚。你可以走进去，也可以把它折起来。", Align::Center, [1.0, 1.0, 1.0, 0.7]);
         let room = Room { moods: &moods, up: &up, fixed: &fixed, rev: 1, moving: &moving, cells: &cells, gates: &gates, lamps: &[], beams: &[Beam { space: 0, a: v4(-4.0, 1.2, -9.0, 0.0), b: v4(4.0, 1.2, -9.0, 0.0), width: 0.02, color: [1.0, 0.25, 0.12, 1.0] }], motes: &[], figures: &figures, eye, time: 1.0 + i as f32, hint: if tilt > 0.0 { 1.0 } else { 0.0 } };
         let look = Look { ao: 0.9, tan: eye.tan.map(|v| v as f32), ..Look::default() };
         r.render_to(&Frame { layers: &[Layer::Room(room, false)], look, mirror: false }, &v);

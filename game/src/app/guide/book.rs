@@ -221,7 +221,16 @@ mod tests {
                 articles.push(i);
             }
         }
-        assert_eq!(articles.len(), 64);
+        // The directory and an empty search must both reach the actual
+        // public entries. Hints and solutions also have physical pages.
+        let source: Vec<_> = SOURCE.lines()
+            .filter_map(|row| row.strip_prefix("A\t")?.split('\t').next())
+            .collect();
+        assert_eq!(source.len(), 65);
+        assert_eq!(
+            articles.iter().map(|&i| b.pages[i].key).collect::<Vec<_>>(),
+            source
+        );
         let mut numbers: Vec<_> = articles
             .iter()
             .filter_map(|&i| b.pages[i].station)
@@ -239,7 +248,7 @@ mod tests {
                 .count()
         };
         assert_eq!(count(|i| matches!(i, Ink::Answer(_))), 31);
-        assert_eq!(count(|i| matches!(i, Ink::Hint(_))), 40);
+        assert_eq!(count(|i| matches!(i, Ink::Hint(_))), 41);
         assert_eq!(count(|i| matches!(i, Ink::Card(_))), 7);
         assert_eq!(count(|i| matches!(i, Ink::Link(0))), 0);
     }
@@ -309,6 +318,7 @@ mod tests {
             ("同船 光路", "camera"),
             ("无火 角动量", "righting"),
             ("金圈 我来试", "practice"),
+            ("纸上星海", "softdraw"),
         ] {
             assert_ne!(b.search(term), 0, "{term}");
             assert_eq!(b.pages[b.results].items[0].ink, Ink::Link(b.find(first)));
@@ -317,7 +327,11 @@ mod tests {
         assert_eq!(b.search("2.1837"), 0);
         assert_eq!(b.search("15 → 22 → 01"), 0);
         assert_eq!(b.search("4oieVw"), 0);
-        assert_eq!(b.search("    "), 64);
+        let visible = b.pages.iter().filter(|p| p.article()).count();
+        assert_eq!(b.search("    "), visible);
+        assert!(b.pages[b.results].items.iter().all(|entry| {
+            matches!(entry.ink, Ink::Link(i) if b.pages[i].article())
+        }));
         let t = &b.pages[b.find("triangle")];
         let Ink::Answer(id) = t.items.last().unwrap().ink else {
             panic!()

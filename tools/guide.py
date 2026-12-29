@@ -99,6 +99,10 @@ class Reader(HTMLParser):
                 self.targets.append(("L", self.href[1:], label))
             elif re.fullmatch(r"\./#w=[a-zA-Z0-9_-]{1,2048}", self.href):
                 self.targets.append(("W", self.href[5:], label))
+            elif self.href == "./?gpu=paper" and not self.begin and self.key == "softdraw":
+                # The web-only launch control starts a separate game. The
+                # article still gives the complete URL instructions in print.
+                self.buf = ""
             else:
                 raise ValueError(f"Unsupported link {self.href}")
         elif tag == "summary":

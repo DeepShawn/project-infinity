@@ -117,7 +117,9 @@ impl Screen for Settings {
         }
         let old_tier = cx.gov.tier;
         let choice = cx.gov.choice();
-        let reason = if cx.gov.constrained() {
+        let reason = if cx.gov.is_paper() {
+            "纸上星海 · 暂用"
+        } else if cx.gov.constrained() {
             match cx.gov.power() {
                 Power::Hot | Power::Critical => "设备过热 · 暂用",
                 Power::Economise => "系统节能 · 暂用",
@@ -137,7 +139,7 @@ impl Screen for Settings {
         } else {
             format!("{reason}「{}」", TIER_NAMES[old_tier])
         };
-        let caps = &cx.r.gpu.caps;
+        let (backend, adapter) = cx.r.names();
         let (rw, rh) = cx.r.scene_size();
         let timing = if cx.gov.ms > 0.0 {
             format!(" · {:.0} 毫秒", cx.gov.ms)
@@ -147,14 +149,14 @@ impl Screen for Settings {
         let info = |card: &str| {
             format!(
                 "{}{}{} · {rw}×{rh}{timing}",
-                caps.backend,
+                backend,
                 if card.is_empty() { "" } else { " · " },
                 card
             )
         };
         let adapter = [
-            info(&caps.name),
-            info(&caps.name.chars().take(20).chain(['…']).collect::<String>()),
+            info(adapter),
+            info(&adapter.chars().take(20).chain(['…']).collect::<String>()),
             info(""),
         ];
         let offline = cx.host.edition().is_some();

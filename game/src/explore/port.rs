@@ -10,7 +10,7 @@ use inf_core::{
     v3,
 };
 use inf_renderer::{
-    Renderer,
+    Display,
     wild::{Set, WildView},
 };
 
@@ -139,7 +139,7 @@ pub(crate) struct Port {
 /// One scene in a planet-fixed frame. Both the overhead chart and the
 /// surface camera use these meshes and subtract the eye in double precision.
 struct Builder<'a> {
-    r: &'a mut Renderer,
+    r: &'a mut Display,
     eye: V3,
     site: Shore,
     items: &'a mut Vec<Prop>,
@@ -151,8 +151,8 @@ impl Builder<'_> {
     }
     fn place(&mut self, i: usize, n: V3, level: f64, rot: Quat, power: f64) {
         let mesh = BASE + i as u64;
-        if !self.r.land.wild.has(mesh) {
-            self.r.land.wild.add(&self.r.gpu, mesh, &BUILD[i]());
+        if !self.r.has_mesh(mesh) {
+            self.r.add_mesh(mesh, &BUILD[i]());
         }
         let mut prop = Prop::new(
             n * (self.site.radius + level) - self.eye,
@@ -209,7 +209,7 @@ pub(super) fn keep_out(f: &mut super::ground::Feet, land: &inf_universe::planet:
 /// Drawn only in a close visit to the survey planet. The moored boat
 /// continues to follow the same changing ocean as the observer's feet.
 pub(super) fn visit(
-    r: &mut Renderer,
+    r: &mut Display,
     x: &super::Explorer,
     items: &mut Vec<Prop>,
     sets: &mut Vec<Set>,
@@ -244,7 +244,7 @@ pub(super) fn visit(
 }
 
 impl Port {
-    pub fn arrange(&mut self, r: &mut Renderer, eye: V3, c: &Coast, w: Watch) {
+    pub fn arrange(&mut self, r: &mut Display, eye: V3, c: &Coast, w: Watch) {
         self.items.clear();
         self.sets.clear();
         let mut builder = Builder {

@@ -6,7 +6,7 @@ use super::{ground, micro::*, path::*, *};
 use crate::app::work::{Done, Ground, Task};
 use inf_core::{Rng, hash};
 use inf_physics::orbit;
-use inf_renderer::{Layer, Look, Renderer, deep::*, land::{Land as _Land, LandView}, micro::*, space::{self, Ball, CHART, CHARTS, Hole, Kind, Line, SpaceView, Speck, Sun}, wild::WildView};
+use inf_renderer::{Layer, Look, Display, deep::*, land::{Land as _Land, LandView}, micro::*, space::{self, Ball, CHART, CHARTS, Hole, Kind, Line, SpaceView, Speck, Sun}, wild::WildView};
 use inf_universe::{atom::Orbital, blackbody, planet::TileId, stars::Point};
 use std::collections::{HashMap, HashSet};
 
@@ -54,19 +54,19 @@ impl Canvas {
     }
 
     /// The errand with this number has been run.
-    pub fn done(&mut self, x: &mut Explorer, r: &mut Renderer, id: u64, d: &mut Done) -> bool {
-        self.sync_atlas(r.space.atlas_epoch());
+    pub fn done(&mut self, x: &mut Explorer, r: &mut Display, id: u64, d: &mut Done) -> bool {
+        self.sync_atlas(r.atlas_epoch());
         let Some(a) = self.asked.remove(&id) else { return false };
         if let Ask::Folk(w) = a { match std::mem::replace(d, Done::Nothing) { Done::Folk(h, m) => self.folk.came(x, w, h, m), _ => self.folk.lost() } return true }
         match (a, d) {
-            (Ask::Web(s), Done::Web(w)) => { self.busy.remove(&s); r.deep.add_web(&r.gpu, s, w); self.learn(x, r) }
-            (Ask::Tiles(ids), Done::Tiles(t)) => { for i in &ids { self.wanted.remove(i); } if let Some(l) = &x.here.land && self.terrain == Some(l.seed) { let key = l.seed; if ids.len() == t.len() { for (t, turf) in t { r.land.add(&r.gpu, key, t); r.land.wild.sow(&r.gpu, key, t.id, turf) } } } }
+            (Ask::Web(s), Done::Web(w)) => { self.busy.remove(&s); r.add_web(s, w); self.learn(x, r) }
+            (Ask::Tiles(ids), Done::Tiles(t)) => { for i in &ids { self.wanted.remove(i); } if let Some(l) = &x.here.land && self.terrain == Some(l.seed) { let key = l.seed; if ids.len() == t.len() { for (t, turf) in t { r.add_tile(key, t); r.sow(key, t.id, turf) } } } }
             (Ask::Wild(w, e), Done::Flora(g)) => self.wild.grown(r, w, e, g),
             (Ask::Wild(w, e), Done::Grove(v)) => { if let Some(l) = x.here.land.as_ref().filter(|l| l.seed == w) { self.wild.planted(l, e, v) } }
             (Ask::Wild(w, e), _) => self.wild.lost(w, e),
             (Ask::Beasts(w), Done::Fauna(f, v)) => self.beasts.born(r, w, f.clone(), v),
             (Ask::Beasts(w), _) => self.beasts.lost(w),
-            (Ask::Chart(k), Done::Chart(c)) => { self.busy.remove(&k); let i = self.slot(k); r.space.add_chart(&r.gpu, &mut r.shared, i as u32, c) }
+            (Ask::Chart(k), Done::Chart(c)) => { self.busy.remove(&k); let i = self.slot(k); r.add_chart(i as u32, c) }
             (Ask::Tiles(ids), _) => for i in &ids { self.wanted.remove(i); },
             (Ask::Web(k) | Ask::Chart(k), _) => { self.busy.remove(&k); }
             (Ask::Folk(_), _) => {}
@@ -74,10 +74,10 @@ impl Canvas {
         true
     }
     /// The laws have changed: nothing that was worked out holds any longer.
-    pub fn forget(&mut self, r: &mut Renderer) { let f = self.frame; self.folk.forget(); *self = Canvas { frame: f, folk: std::mem::take(&mut self.folk), ..Canvas::default() }; r.land.clear(); r.deep.forget_galaxies() }
+    pub fn forget(&mut self, r: &mut Display) { let f = self.frame; self.folk.forget(); *self = Canvas { frame: f, folk: std::mem::take(&mut self.folk), ..Canvas::default() }; r.clear_land(); r.forget_galaxies() }
     /// Another screen has painted over the faces of the worlds and over the sky.
     pub fn lent(&mut self) { self.charts.clear(); self.sky = None; self.folk.lent() }
-    fn learn(&self, x: &mut Explorer, r: &Renderer) { for k in 0..RING { if x.knots[k as usize].is_empty() && let Some(v) = r.deep.knots(universe(x.home, k, x.own).0) { x.knots[k as usize] = v.to_vec() } } }
+    fn learn(&self, x: &mut Explorer, r: &Display) { for k in 0..RING { if x.knots[k as usize].is_empty() && let Some(v) = r.knots(universe(x.home, k, x.own).0) { x.knots[k as usize] = v.to_vec() } } }
     /// A layer of the chart texture for a body, taken from the one that was not seen for longest.
     fn slot(&mut self, key: u64) -> usize {
         if let Some(i) = self.charts.iter().position(|c| c.0 == key) { return i }
@@ -98,8 +98,8 @@ impl Canvas {
         let to = s.at - s.turn.rot(V3::splat(UNIT)) - eye;
         v.pick(eye, to.norm(), 0.0).is_none_or(|(_,d)| d + UNIT >= to.len())
     }
-    pub fn tend(&mut self, x: &mut Explorer, r: &mut Renderer, tier: usize, tan: [f64; 2], submit: &mut dyn FnMut(Task) -> u64) {
-        self.sync_atlas(r.space.atlas_epoch());
+    pub fn tend(&mut self, x: &mut Explorer, r: &mut Display, tier: usize, tan: [f64; 2], submit: &mut dyn FnMut(Task) -> u64) {
+        self.sync_atlas(r.atlas_epoch());
         self.frame += 1;
         let q = &SCOPES[tier.min(3)];
         self.learn(x, r);
@@ -108,18 +108,18 @@ impl Canvas {
         let into = x.lg < -7.0 || x.here.hole().is_some_and(|h| x.d() < h * AU * 60.0);
         if x.lg > LW - 5.0 || x.here.path.knot.is_none() { webs.push(x.here.seed) }
         if into { webs.push(x.inner().1) }
-        for s in webs { if !r.deep.has_web(s) && self.busy.insert(s) { let id = submit(Task::Web { seed: s, grid: q.web.0, count: q.web.1 }); self.asked.insert(id, Ask::Web(s)); } }
+        for s in webs { if !r.has_web(s) && self.busy.insert(s) { let id = submit(Task::Web { seed: s, grid: q.web.0, count: q.web.1 }); self.asked.insert(id, Ask::Web(s)); } }
         // ---- the galaxy, and the sky seen from inside it ----
         let w = x.here.wide();
         if let Some(g) = &x.here.galaxy {
             let sky = x.here.path.star.map(|s| hash::seed(g.seed, s.seed(g)));
             let stale = sky.is_some() && self.sky != sky.map(|k| (k, true));
-            if (x.lg < w + 2.4 && x.lg > w - 3.2 || stale && x.lg < w + 2.0) && !r.deep.has_galaxy(g.seed) { r.deep.add_galaxy(&r.gpu, g.seed, g, q.stars) }
+            if (x.lg < w + 2.4 && x.lg > w - 3.2 || stale && x.lg < w + 2.0) && !r.has_galaxy(g.seed) { r.add_galaxy(g.seed, g, q.stars) }
             if let Some(k) = sky && stale && x.lg < w + 2.0 {
                 let eye = in_disc(g, x.here.star(x.age));
                 let e = x.here.star(x.age);
                 let band = g.exposure(e) as f32;
-                let done = r.space.paint_sky(&r.gpu, &mut r.shared, &mut r.deep, k, g.seed, eye, x.age, band, q.sky, q.squares);
+                let done = r.paint_sky(k, g.seed, eye, x.age, band, q.sky, q.squares);
                 if done { self.lit = self.frame }
                 self.sky = Some((k, done));
             }
@@ -160,14 +160,14 @@ impl Canvas {
             self.wild.cancel_patches();
             self.terrain = terrain;
         }
-        r.land.begin();
+        r.land_mut().begin();
         self.tiles.clear();
         self.solid = false;
         if let (Some(l), Some(s), Some(b)) = (&x.here.land, &x.here.system, x.here.path.body) && l.climate != Climate::Gas && x.lg < m::log10(l.radius * 3.0) && x.lg > -1.6 {
             let (eye, axes) = if x.feet.is_some() { (x.land_eye(), x.land_axes()) } else { let k = x.spin().conj(); (k.rot((x.system_eye() - s.place(b, x.years, &x.here.rules)) * AU), x.axes().map(|a| k.rot(a))) };
             let under = x.feet.map_or(0.0, |f| f.ground);
             let room = ground::IN_FLIGHT.saturating_sub(self.wanted.len());
-            let has = |t| r.land.has(l.seed, t);
+            let has = |t| r.land().has(l.seed, t);
             let c = if room == 0 {
                 ground::plan(l, eye, under, axes[2] * -1.0, q.fine, &has, false)
             } else {
@@ -178,7 +178,7 @@ impl Canvas {
             let ids: Vec<TileId> = c.want.iter().map(|w| w.1).filter(|t| !self.wanted.contains(t)).take(room).collect();
             let at = Ground { system: s.seed, rules: x.here.rules, planet: match b { Where::Moon(i, _) | Where::Planet(i) | Where::Star(i) => i as u16 }, moon: match b { Where::Moon(_, k) => k as u16, _ => u16::MAX }, sites: l.sites.iter().map(|s| (s.dir, s.radius, s.height)).collect() };
             for t in ids.chunks(3) { self.wanted.extend(t); let id = submit(Task::Tiles { at: at.clone(), ids: t.iter().map(|t| (t.face, t.level, t.x, t.y)).collect() }); self.asked.insert(id, Ask::Tiles(t.to_vec())); }
-            r.land.trim(q.tiles.max(self.tiles.len() * 2));
+            r.land_mut().trim(q.tiles.max(self.tiles.len() * 2));
             // Evolve one plant species even while the terrain queue is
             // full. Animals need the heights of these species, never an
             // entire hillside of decorative meshes. When the soil can
@@ -206,8 +206,8 @@ impl Canvas {
         if let Some(v) = &mut self.wild.town { v.clock += dt }
     }
     /// The layers of this frame, farthest first.
-    pub fn layers(&mut self, x: &Explorer, r: &mut Renderer, tier: usize, tan: [f64; 2], time: f64) -> (Vec<Layer<'_>>, Look) {
-        self.sync_atlas(r.space.atlas_epoch());
+    pub fn layers(&mut self, x: &Explorer, r: &mut Display, tier: usize, tan: [f64; 2], time: f64) -> (Vec<Layer<'_>>, Look) {
+        self.sync_atlas(r.atlas_epoch());
         let q = &SCOPES[tier.min(3)];
         let clock = (time % 3600.0) as f32;
         let cam = |eye: V3, axes: [V3; 3]| Camera { eye, axes, tan, time: clock };
@@ -278,12 +278,12 @@ impl Canvas {
             out.push(Layer::Beads(BeadView { cam: cam(eye, axes.map(|a| tie.rot(a))), fade: up(LW + 0.6, LW + 0.9), beads: &s.core, fog: 0.05, back: true, tone, near: 0.02 }));
         }
         let hue = |r: &Rules| (r.hue * r.tint * 0.55) as f32;
-        if lg > LW - 4.2 && r.deep.has_web(place.seed) {
+        if lg > LW - 4.2 && r.has_web(place.seed) {
             let through = if x.shell.as_ref().is_some_and(|s| s.0.hole().is_some()) { down(LW + 0.55, LW + RIM) } else { 1.0 };
             out.push(Layer::Web(WebView { key: place.seed, cam: cam(x.web_eye(), axes), fade: up(LW - 4.1, LW - 2.9) * through, growth: x.growth as f32, hue: hue(&place.rules), bright: m::pow(10.0, (lg - LW + 0.7).min(0.0) * 0.75) as f32, dial: false, glass: lg > LW - 0.6 }));
         }
         if !s.isles.is_empty() { out.push(Layer::Isles(IsleView { cam: cam(V3::ZERO, axes), fade: down(LW - 1.6, LW - 0.9) * up(w - 1.6, w - 0.8), isles: &s.isles, bright: 0.62 })) }
-        if let Some(g) = &place.galaxy && lg < w + 2.1 && lg > w - 2.8 && r.deep.has_galaxy(g.seed) {
+        if let Some(g) = &place.galaxy && lg < w + 2.1 && lg > w - 2.8 && r.has_galaxy(g.seed) {
             out.push(Layer::Galaxy(GalaxyView { key: g.seed, cam: cam(x.galaxy_eye(), axes), fade: down(w + 1.1, w + 2.0) * (1.0 - inside), time: x.age, bright: 1.0, key_light: false, stars: lerp(2.4, 1.0, smoothstep(w - 1.9, w - 0.4, lg)) as f32 }));
         }
         if show_space && let Some(sys) = &place.system {
@@ -292,7 +292,7 @@ impl Canvas {
             let hole = sys.stars.iter().enumerate().find(|t| t.1.kind == BodyKind::Hole).map(|(i, t)| Hole { pos: sys.place(Where::Star(i as u8), x.years, &place.rules), horizon: t.mass * HORIZON, axis: v3(0.12, 1.0, 0.16).norm(), glow: if sys.stars.len() > 1 || place.path.star == Some(HEART) { 1.0 } else { 0.55 } });
             let near = (x.d() / AU * 1e-3).clamp(1e-12, 1.0);
             // The light of the sky is always there; the world in front of it only once we are close.
-            out.push(Layer::Space(SpaceView { cam: cam(x.system_eye(), x.gaze()), fade: 1.0, near, far: 3e3, balls: &s.balls, suns, hole, lines: &s.lines, specks: &s.specks, speck_size: (r.scene_size().1 as f32 / 260.0).clamp(2.6, 5.6), sky: inside, sky_turn: Quat::ID, living: place.land.as_ref().zip(place.path.body).filter(|(l, _)| s.folk.shows(l.seed)).and_then(|(_, b)| s.charts.iter().position(|c| c.0 == chart_key(sys, b))).map(|i| i as u32), realm: s.folk.lands, stars: place.galaxy.as_ref().filter(|g| inside > 0.0 && r.deep.has_galaxy(g.seed)).map(|g| GalaxyView { key: g.seed, cam: cam(x.galaxy_eye(), axes), fade: inside, time: x.age, bright: 1.0, key_light: false, stars: 2.4 }) }));
+            out.push(Layer::Space(SpaceView { cam: cam(x.system_eye(), x.gaze()), fade: 1.0, near, far: 3e3, balls: &s.balls, suns, hole, lines: &s.lines, specks: &s.specks, speck_size: (r.scene_size().1 as f32 / 260.0).clamp(2.6, 5.6), sky: inside, sky_turn: Quat::ID, living: place.land.as_ref().zip(place.path.body).filter(|(l, _)| s.folk.shows(l.seed)).and_then(|(_, b)| s.charts.iter().position(|c| c.0 == chart_key(sys, b))).map(|i| i as u32), realm: s.folk.lands, stars: place.galaxy.as_ref().filter(|g| inside > 0.0 && r.has_galaxy(g.seed)).map(|g| GalaxyView { key: g.seed, cam: cam(x.galaxy_eye(), axes), fade: inside, time: x.age, bright: 1.0, key_light: false, stars: 2.4 }) }));
         }
         if let (Some(l), Some(sys), Some(b)) = (&place.land, &place.system, place.path.body) && !s.tiles.is_empty() && lg > -1.45 {
             let turn = x.spin();
@@ -329,7 +329,7 @@ impl Canvas {
             let far = d / (PROTON / FM);
             let glass = 1.0 - smoothstep(9.5, 24.0, far) as f32;
             let (_, seed) = x.inner();
-            let own = if r.deep.has_web(seed) { glass } else { 0.0 };
+            let own = if r.has_web(seed) { glass } else { 0.0 };
             if own < 1.0 { out.push(Layer::Beads(BeadView { cam: c, fade: fade * (1.0 - own), beads: &s.gate, fog: 0.02, back: false, tone, near: 0.02 })) }
             if own > 0.0 { let (_, r) = universe(x.home, x.inner().0, x.own); out.push(Layer::Web(WebView { key: seed, cam: cam((eye - place.grain.core[place.grain.gate].0) * (FM / PROTON), axes), fade: own, growth: 1.0, hue: hue(&r), bright: 1.0, dial: false, glass: true })) }
         }
@@ -370,7 +370,7 @@ impl Canvas {
         }
     }
     /// Everything that belongs to the star system.
-    fn system(&mut self, x: &Explorer, r: &Renderer, q: &Scope, tan: [f64; 2]) {
+    fn system(&mut self, x: &Explorer, r: &Display, q: &Scope, tan: [f64; 2]) {
         let Some(s) = &x.here.system else { return };
         let rules = &x.here.rules;
         let eye = x.system_eye();

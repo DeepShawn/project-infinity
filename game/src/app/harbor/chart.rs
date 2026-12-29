@@ -268,7 +268,7 @@ impl Scene {
         let now = f.sample();
         let p = self.p;
         let [left, top, w, height] = l.field;
-        let ui = &mut cx.r.ui;
+        let ui = cx.r.ui();
         let old = ui.clip;
         ui.clip = [left, top, left + w, top + height];
         let u = l.u;

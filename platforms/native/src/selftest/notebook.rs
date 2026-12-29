@@ -77,8 +77,8 @@ pub(super) fn proof(app: &mut App, canvas: &wgpu::Texture, dir: &Path, tag: &str
     }
     app.gov.reset();
     app.frame(1.0 / 60.0);
-    app.r.gpu.device.poll(PollType::wait_indefinitely()).map_err(|e| e.to_string())?;
-    let px = app.r.gpu.read(canvas);
+    app.r.hardware().expect("native device").gpu.device.poll(PollType::wait_indefinitely()).map_err(|e| e.to_string())?;
+    let px = app.r.hardware().expect("native device").gpu.read(canvas);
     let (spread, colours) = alive(&px);
     let file = format!("{tag}-studio.png");
     std::fs::write(dir.join(&file), png(W, H, &px).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;

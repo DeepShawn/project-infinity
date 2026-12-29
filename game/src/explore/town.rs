@@ -16,7 +16,7 @@ use inf_life::{
     },
 };
 use inf_renderer::{
-    Renderer,
+    Display,
     wild::{Set, Streets},
 };
 
@@ -65,7 +65,7 @@ impl Visit {
     }
 
     /// Returns whether the ground workers need to see the new foundations.
-    pub fn begin(x: &mut Explorer, folk: &Folk, place: usize, r: &mut Renderer) -> (Self, bool) {
+    pub fn begin(x: &mut Explorer, folk: &Folk, place: usize, r: &mut Display) -> (Self, bool) {
         let t = folk.tale.as_ref().unwrap();
         let p = &t.places[place];
         let l = x.here.land.as_mut().unwrap();
@@ -73,16 +73,16 @@ impl Visit {
         if regrade {
             l.sites.clear();
             l.level(p.dir, town::SITE);
-            r.land.regrade(l.seed, p.dir, l.radius, 3.0 * town::SITE);
+            r.land_mut().regrade(l.seed, p.dir, l.radius, 3.0 * town::SITE);
         }
         let centre = p.dir * (l.radius + l.sites[0].height);
         let frame = town::orientation(p.dir, p.seed);
         for detail in [false, true] {
             for h in House::ALL {
-                r.land.wild.add(&r.gpu, key(2 * h as usize + detail as usize), &h.mesh(p.seed, detail));
+                r.add_mesh(key(2 * h as usize + detail as usize), &h.mesh(p.seed, detail));
             }
-            if !r.land.wild.has(walker_key(detail)) {
-                r.land.wild.add(&r.gpu, walker_key(detail), &walkers::mesh(detail))
+            if !r.has_mesh(walker_key(detail)) {
+                r.add_mesh(walker_key(detail), &walkers::mesh(detail))
             }
         }
         let plan = Town::at(t, place, folk.year()).unwrap();

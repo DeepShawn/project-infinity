@@ -6,7 +6,7 @@ use super::{Explorer, cradle};
 use crate::app::work::{Ground, Task};
 use inf_core::{V3, codec_struct, hash, m};
 use inf_life::folk::{Atlas, CRAFTS, Event, Fate, History, KNOWN, Kind, SIGNS, STEP, STEPS, Sign};
-use inf_renderer::Renderer;
+use inf_renderer::Display;
 use inf_universe::planet::Climate;
 
 /// Years a history is long.
@@ -145,12 +145,12 @@ impl Folk {
     pub fn lost(&mut self) { self.asked = None }
 
     /// Paints the map if the year or the history has changed.
-    pub fn paint(&mut self, r: &mut Renderer) {
+    pub fn paint(&mut self, r: &mut Display) {
         let (Some(t), Some(a)) = (&self.tale, &self.atlas) else { return };
         let k = (History::step(self.now), self.edition);
         if self.painted == Some(k) { return }
         a.paint(t, self.now, &mut self.map);
-        r.land.set_life(&r.gpu, &mut r.shared, a.wide, a.wide / 2, &self.map);
+        r.set_life(a.wide, a.wide / 2, &self.map);
         self.painted = Some(k);
     }
     /// Whether the life map shows the world with this seed.

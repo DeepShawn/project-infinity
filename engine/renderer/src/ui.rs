@@ -1,6 +1,7 @@
 //! Interface drawing: every mark is one instanced quad whose shape is a signed distance.
 
 use crate::{gpu::*, text::Text};
+pub(crate) mod soft;
 use bytemuck::{Pod, Zeroable};
 use wgpu::*;
 
@@ -132,9 +133,9 @@ impl Ui {
     /// A little screen made of dots, uploaded with [`Text::dots`].
     pub fn dots(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, uv: [f32; 4], tint: Rgba) { let k = self.k(); self.put(x + w * 0.5, y + h * 0.5, [w * 0.5, 0.0], [0.0, h * 0.5], [r * k, 0.0, 0.0, DOTS], uv, tint, tint) }
     /// Draws one line of text with its baseline at `y`. Returns the width.
-    pub fn text(&mut self, g: &Gpu, t: &mut Text, x: f32, y: f32, px: f32, s: &str, align: Align, c: Rgba) -> f32 { self.spaced(g, t, x, y, px, 0.0, s, align, c) }
+    pub fn text(&mut self, t: &mut Text, x: f32, y: f32, px: f32, s: &str, align: Align, c: Rgba) -> f32 { self.spaced(t, x, y, px, 0.0, s, align, c) }
     /// The same with extra space between letters, as a fraction of the size.
-    pub fn spaced(&mut self, g: &Gpu, t: &mut Text, x: f32, y: f32, px: f32, track: f32, s: &str, align: Align, c: Rgba) -> f32 {
+    pub fn spaced(&mut self, t: &mut Text, x: f32, y: f32, px: f32, track: f32, s: &str, align: Align, c: Rgba) -> f32 {
         let k = self.k();
         let dev = (px * k).round().clamp(6.0, 400.0);
         let back = 1.0 / k;
@@ -143,7 +144,7 @@ impl Ui {
         let mut pen = match align { Align::Left => x, Align::Center => x - w * 0.5, Align::Right => x - w };
         let start = pen;
         for ch in s.chars() {
-            let q = t.glyph(g, ch, dev as u16);
+            let q = t.glyph(ch, dev as u16);
             if q.size[0] > 0.0 {
                 // Snap to device pixels: small text is sharper and never shimmers.
                 let p = self.pt(pen, y);
@@ -158,11 +159,11 @@ impl Ui {
         pen - start - track * px
     }
     /// Wrapped text, `y` is the first baseline. Returns the height used.
-    pub fn para(&mut self, g: &Gpu, t: &mut Text, x: f32, y: f32, max: f32, px: f32, lead: f32, s: &str, align: Align, c: Rgba) -> f32 {
+    pub fn para(&mut self, t: &mut Text, x: f32, y: f32, max: f32, px: f32, lead: f32, s: &str, align: Align, c: Rgba) -> f32 {
         let k = self.k();
         let dev = (px * k).round().max(6.0);
         let lines: Vec<String> = t.wrap(s, dev, max * k).into_iter().map(String::from).collect();
-        for (i, l) in lines.iter().enumerate() { self.text(g, t, x, y + i as f32 * px * lead, px, l, align, c); }
+        for (i, l) in lines.iter().enumerate() { self.text(t, x, y + i as f32 * px * lead, px, l, align, c); }
         lines.len() as f32 * px * lead
     }
 }

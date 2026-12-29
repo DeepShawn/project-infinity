@@ -2,7 +2,7 @@
 
 use crate::{deep::{Cam, Camera}, gpu::*, wild::{self, Place, Wild, WildView}};
 use bytemuck::{Pod, Zeroable};
-use inf_core::{Quat, V3};
+use inf_core::{Quat, V3, mesh::Prop};
 use inf_universe::planet::{self, Tile, TileId, Vert};
 use std::collections::HashMap;
 use wgpu::*;
@@ -31,7 +31,8 @@ struct U { c: Cam, beta: [f32; 4], size: [f32; 4], sun: [f32; 4], color: [f32; 4
 static VERT: [VertexAttribute; 4] = vertex_attr_array![0 => Float32x3, 1 => Float32, 2 => Snorm8x4, 3 => Unorm8x4];
 static TILE: [VertexAttribute; 2] = vertex_attr_array![4 => Float32x4, 5 => Float32x4];
 
-struct Mesh { buf: Buffer, center: V3, bounds: Bounds, used: std::cell::Cell<u64> }
+enum Geometry { Device(Buffer), Memory { verts: Box<[Vert]>, grass: Box<[Prop]> } }
+struct Mesh { buf: Geometry, center: V3, bounds: Bounds, used: std::cell::Cell<u64> }
 struct Pipes { land: RenderPipeline, sky: RenderPipeline, cloud: RenderPipeline, clear: RenderPipeline, samples: u32 }
 pub struct Land {
     /// Loaded patches considered and actually submitted during the last render.
@@ -49,7 +50,39 @@ impl Land {
     pub fn begin(&mut self) { self.frame += 1 }
     pub fn count(&self) -> usize { self.tiles.len() }
     pub fn add(&mut self, g: &Gpu, planet: u64, t: &Tile) {
-        self.tiles.insert((planet, t.id), Mesh { buf: g.buffer("tile", bytemuck::cast_slice::<Vert, u8>(&t.verts), BufferUsages::VERTEX), center: t.center, bounds: Bounds::new(t), used: std::cell::Cell::new(self.frame) });
+        self.install(planet, t, Geometry::Device(g.buffer("tile", bytemuck::cast_slice::<Vert, u8>(&t.verts), BufferUsages::VERTEX)))
+    }
+    fn install(&mut self, planet: u64, t: &Tile, buf: Geometry) {
+        self.tiles.insert((planet, t.id), Mesh { buf, center: t.center, bounds: Bounds::new(t), used: std::cell::Cell::new(self.frame) });
+    }
+    pub(crate) fn add_local(&mut self, planet: u64, t: &Tile) {
+        self.install(planet, t, Geometry::Memory { verts: t.verts.clone().into_boxed_slice(), grass: Box::default() })
+    }
+    pub(crate) fn sow_local(&mut self, planet: u64, id: TileId, plants: &[Prop]) {
+        if let Some(m) = self.tiles.get_mut(&(planet, id)) && let Geometry::Memory { grass, .. } = &mut m.buf { *grass = plants.into() }
+    }
+    /// The same conservative tile bounds and maximum tide displacement
+    /// as the hardware path. Looking up a tile keeps it resident.
+    pub(crate) fn visible_local(&mut self, v: &LandView, size: (u32, u32), near: f64) -> Vec<TileId> {
+        let c = v.cam.gpu(size, 1.0, near, 4.0 * v.radius);
+        let frustum = Frustum::new(&c).displaced(v.tide.bound());
+        let mut tiles = Vec::with_capacity(v.tiles.len());
+        for id in v.tiles {
+            let Some(t) = self.tiles.get(&(v.planet, *id)) else { continue };
+            t.used.set(self.frame);
+            self.submitted.0 += 1;
+            let offset = t.center - v.cam.eye;
+            let [x,y,z] = offset.f32();
+            if !frustum.misses(&t.bounds, [x,y,z,1.0]) { tiles.push(*id) }
+        }
+        self.submitted.1 += tiles.len();
+        tiles
+    }
+    pub(crate) fn local(&self, planet: u64, id: TileId) -> Option<(V3, &[Vert], &[Prop])> {
+        let t = self.tiles.get(&(planet, id))?;
+        let Geometry::Memory { verts, grass } = &t.buf else { return None };
+        t.used.set(self.frame);
+        Some((t.center, verts, grass))
     }
     /// Forgets everything: the worlds have changed.
     pub fn clear(&mut self) { self.tiles.clear(); self.wild.clear(); self.wild.mow(|_| false) }
@@ -159,7 +192,8 @@ impl Land {
         p.set_pipeline(&pp.land);
         p.set_index_buffer(ib.slice(..), IndexFormat::Uint16);
         for (k, o, _) in &r.tiles {
-            p.set_vertex_buffer(0, self.tiles[k].buf.slice(..));
+            let Geometry::Device(buf) = &self.tiles[k].buf else { continue };
+            p.set_vertex_buffer(0, buf.slice(..));
             p.set_vertex_buffer(1, s.stream.at(*o));
             p.draw_indexed(0..*n, 0, 0..1);
         }

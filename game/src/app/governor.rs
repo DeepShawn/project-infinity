@@ -60,6 +60,7 @@ pub struct Governor {
     pub auto: bool,
     start: usize,
     ceiling: usize,
+    paper: bool,
     chosen: u8,
     scale: f32,
     good: f32,
@@ -103,6 +104,15 @@ impl Governor {
         Self::build(choice, start, ceiling)
     }
 
+    /// Keep the profile's preference, but neither pinning a tier nor
+    /// cooling back down can raise the software scene's simulation cap.
+    pub fn paper(choice: u8) -> Self {
+        let mut g = Self::build(choice, 0, 0);
+        g.paper = true;
+        g.choose(choice);
+        g
+    }
+
     fn build(choice: u8, start: usize, ceiling: usize) -> Self {
         let mut s = Self {
             stats: FrameStats::default(),
@@ -112,6 +122,7 @@ impl Governor {
             start,
             ceiling,
             chosen: 4,
+            paper: false,
             scale: 1.0,
             good: 0.0,
             patience: 5.0,
@@ -139,12 +150,15 @@ impl Governor {
     pub fn choice(&self) -> u8 {
         self.chosen
     }
+    pub fn is_paper(&self) -> bool {
+        self.paper
+    }
     pub fn constrained(&self) -> bool {
-        self.hold > 0.0 || self.power != Power::Normal
+        self.paper || self.hold > 0.0 || self.power != Power::Normal
     }
 
     fn max_tier(&self) -> usize {
-        if self.hold > 0.0 {
+        if self.paper || self.hold > 0.0 {
             return 0;
         }
         let target = if self.auto {
@@ -448,6 +462,24 @@ mod tests {
         assert_eq!(g.tier, 3);
         g.choose(4);
         assert_eq!(g.tier, 2, "auto returns to the device estimate");
+    }
+
+    #[test]
+    fn software_stays_small_but_never_erases_the_requested_preset() {
+        let mut g = Governor::paper(3);
+        for choice in [4, 2, 0, 1, 3] {
+            g.choose(choice);
+            g.thermal(Power::Critical);
+            g.memory_warning();
+            assert!(g.scale <= 0.55);
+            g.thermal(Power::Normal);
+            for _ in 0..24000 {
+                g.frame(0.016);
+            }
+            assert!(g.is_paper() && g.constrained());
+            assert_eq!((g.tier, g.choice(), g.auto), (0, choice, choice == 4));
+            assert!(g.scale <= 1.);
+        }
     }
 
     #[test]
