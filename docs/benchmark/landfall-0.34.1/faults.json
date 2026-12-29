@@ -1,0 +1,129 @@
+{
+  "node": "v24.22.3",
+  "zstd": "1.5.7",
+  "brotli": "1.2.1",
+  "raw": 6192459,
+  "sha256": "2998569918c32777ab8ffacb547d4a5775a106648b5105418b5642aca0b7e17b",
+  "packed": 2263758,
+  "wire": "755150dafa1b572f4baa5fbedd854649d3d1b91ffaec56a38631a5e54219d6a2",
+  "parts": [
+    [
+      51711,
+      131072,
+      2064557021
+    ],
+    [
+      102042,
+      262144,
+      1038326761
+    ],
+    [
+      202350,
+      524288,
+      1284371387
+    ],
+    [
+      285011,
+      786432,
+      418956755
+    ],
+    [
+      289828,
+      786432,
+      1667009290
+    ],
+    [
+      286661,
+      786432,
+      819908135
+    ],
+    [
+      269719,
+      786432,
+      2048653596
+    ],
+    [
+      276858,
+      786432,
+      3569624625
+    ],
+    [
+      286850,
+      786432,
+      1639753392
+    ],
+    [
+      212728,
+      556363,
+      3385395654
+    ]
+  ],
+  "trials": [
+    {
+      "chunk": 65536,
+      "pulls": 35,
+      "parts": 10,
+      "firstReadBytes": 65536,
+      "firstMs": 39.34,
+      "endMs": 342.95
+    },
+    {
+      "chunk": 253,
+      "pulls": 8948,
+      "parts": 10,
+      "firstReadBytes": 51865,
+      "firstMs": 8.05,
+      "endMs": 343.83
+    },
+    {
+      "chunk": "frame",
+      "pulls": 10,
+      "parts": 10,
+      "firstReadBytes": 51711,
+      "firstMs": 5.16,
+      "endMs": 273.94
+    },
+    {
+      "chunk": 2263758,
+      "pulls": 1,
+      "parts": 10,
+      "firstReadBytes": 2263758,
+      "firstMs": 6.45,
+      "endMs": 265.93
+    },
+    {
+      "chunk": 5157,
+      "pulls": 439,
+      "parts": 10,
+      "firstReadBytes": 56727,
+      "firstMs": 4.39,
+      "endMs": 266.5
+    },
+    {
+      "chunk": 1009,
+      "pulls": 2244,
+      "parts": 10,
+      "firstReadBytes": 52468,
+      "firstMs": 7.1,
+      "endMs": 293.28
+    },
+    {
+      "chunk": "frame",
+      "pulls": 10,
+      "parts": 10,
+      "firstReadBytes": 51711,
+      "firstMs": 5.06,
+      "endMs": 367.77
+    },
+    {
+      "chunk": 32768,
+      "pulls": 70,
+      "parts": 10,
+      "firstReadBytes": 65536,
+      "firstMs": 13.87,
+      "endMs": 413.09
+    }
+  ],
+  "damaged": 10,
+  "fallback": true
+}

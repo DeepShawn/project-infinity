@@ -1,8 +1,11 @@
 import { decompress } from 'fzstd'
 
-// The table travels in the JS module, not in an untrusted network frame.
+// Only the build-time table supplies output lengths. An incoming frame
+// never decides how big a buffer to give the decompressor.
 export type Part = readonly [bytes: number, raw: number, crc: number]
 export type Unpacked = (count: number, total: number) => void
+export type Resume = (at: number, total: number, signal: AbortSignal) => Promise<ReadableStream<Uint8Array>>
+export type Decoder = (packed: Uint8Array, raw: number) => Promise<Uint8Array<ArrayBuffer>>
 const table = Uint32Array.from({length: 256}, (_, n) => {
   for (let i = 0; i < 8; ++i) n = n & 1 ? (n >>> 1) ^ 0xedb88320 : n >>> 1
   return n
@@ -13,14 +16,22 @@ function check(block: Uint8Array) {
   return (n ^ -1) >>> 0
 }
 
-/** Decode one independent frame per pull. A single HTTP chunk can contain
- * many frames, or the framing may cut through every header. Never ask the
- * Zstandard frame for an allocation size. SW integrity is checked separately. */
-export function unpack(input: ReadableStream<Uint8Array>, parts: readonly Part[], progress?: (f: number) => void, ready?: Unpacked) {
-  const reader = input.getReader()
+export function local(packed: Uint8Array, raw: number) {
+  const decoded = new Uint8Array(raw)
+  if (decompress(packed, decoded) !== decoded) throw new TypeError('引擎分段异常')
+  return decoded
+}
+
+/** Commit one frame per pull. The stream may end mid-header or deliver the
+ * entire file at once. An interrupted partial frame is thrown away, even
+ * when all but its final byte has arrived. Never resume past unverified data. */
+export function unpack(input: ReadableStream<Uint8Array>, parts: readonly Part[], progress?: (f: number) => void,
+  ready?: Unpacked, resume?: Resume, decode?: Decoder) {
+  let reader = input.getReader()
   const total = parts.reduce((n, p) => n + p[0], 0)
   let chunk: Uint8Array = new Uint8Array()
-  let at = 0, frame = 0, received = 0, stopped = false
+  let at = 0, frame = 0, received = 0, committed = 0, shown = 0, stopped = false
+  let reconnecting: AbortController | undefined
   function release() {
     stopped = true
     chunk = new Uint8Array()
@@ -28,6 +39,7 @@ export function unpack(input: ReadableStream<Uint8Array>, parts: readonly Part[]
   }
   function abort(reason: unknown) {
     stopped = true
+    reconnecting?.abort()
     return reader.cancel(reason).finally(release)
   }
   async function refill() {
@@ -38,7 +50,10 @@ export function unpack(input: ReadableStream<Uint8Array>, parts: readonly Part[]
       at = 0
       received += chunk.length
       if (received > total) throw new TypeError('引擎文件过长')
-      progress?.(0.90 * (received / total))
+      if (received > shown) {
+        shown = received
+        progress?.(0.90 * (received / total))
+      }
     }
     return true
   }
@@ -50,11 +65,30 @@ export function unpack(input: ReadableStream<Uint8Array>, parts: readonly Part[]
           if (!stopped) { release(); out.close() }
           return
         }
-        const [length, raw, crc] = parts[frame++]
+        const [length, raw, crc] = parts[frame]
         const packed = new Uint8Array(length)
         let start = 0
         while (start < length) {
-          if (!(await refill())) throw new TypeError('引擎传输不完整')
+          try {
+            if (!(await refill())) throw new TypeError('引擎传输不完整')
+          } catch (error) {
+            if (stopped || !resume || !committed || received >= total) throw error
+            const next = resume
+            resume = undefined
+            reconnecting = new AbortController()
+            let body: ReadableStream<Uint8Array>
+            // The retry may have yielded an intact 200 response for a new
+            // compiler instead. Only cancel a request while it is pending.
+            try { body = await next(committed, total, reconnecting.signal) }
+            finally { reconnecting = undefined }
+            if (stopped) { await body.cancel().catch(() => {}); return }
+            reader.releaseLock()
+            reader = body.getReader()
+            received = committed
+            start = at = 0
+            chunk = new Uint8Array()
+            continue
+          }
           if (stopped) return
           const count = Math.min(chunk.length - at, length - start)
           packed.set(chunk.subarray(at, at + count), start)
@@ -63,10 +97,13 @@ export function unpack(input: ReadableStream<Uint8Array>, parts: readonly Part[]
         }
         if (stopped) return
         if (check(packed) !== crc) throw new TypeError('引擎分段校验失败')
-        const decoded = new Uint8Array(raw)
-        if (decompress(packed, decoded) !== decoded) throw new TypeError('引擎分段异常')
+        const decoded = decode ? await decode(packed, raw) : local(packed, raw)
+        if (stopped) return
+        if (decoded.byteLength !== raw) throw new TypeError('引擎分段长度异常')
         out.enqueue(decoded)
-        ready?.(frame, parts.length)
+        committed += length
+        ready?.(frame + 1, parts.length)
+        frame++
       } catch (error) {
         if (stopped) return
         out.error(new TypeError('无法读取引擎分段', { cause: error }))

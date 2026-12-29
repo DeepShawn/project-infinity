@@ -185,6 +185,8 @@ jobs:
         working-directory: platforms/web
       - run: npm run build
         working-directory: platforms/web
+      - name: 逐帧损坏与流式编译回归
+        run: node --experimental-strip-types benchmarks/parcel.mjs platforms/web/src/wasm/infinity_bg.wasm
       - name: 枚举未分片的浏览器测试
         working-directory: platforms/web
         run: |
@@ -201,7 +203,9 @@ jobs:
     name: 浏览器测试（${{ matrix.suite }} ${{ matrix.part }}）
     needs: web
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # On daf295b, 13m49s elapsed before Chromium started on phone 2/7.
+    # Leave 15 minutes for setup and upload. Retain the test limit below.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -209,7 +213,7 @@ jobs:
           # Split software GPU rendering independently of WebGL. The evidence
           # collector compares every test ID with the unfiltered catalog.
           # ebd146d ran out of 30 min on phone 1/5 after 9m18 of setup.
-          # Keep the same budget and one worker per runner. Partition the
+          # Keep one worker per runner and the 30-minute test limit. Split the
           # phone suite further and avoid a redundant apt transaction.
           - { browser: chromium, suite: WebGL 手机, part: 1/7, filter: '--project=phone-webgl --project=small-phone --grep-invert @expedition' }
           - { browser: chromium, suite: WebGL 手机, part: 2/7, filter: '--project=phone-webgl --project=small-phone --grep-invert @expedition' }
@@ -259,7 +263,9 @@ jobs:
           if (( ${#missing[@]} )); then
             sudo apt-get install -y --no-install-recommends "${missing[@]}"
           fi
-      - run: |
+      - name: Playwright
+        timeout-minutes: 30
+        run: |
           runner=()
           if [ "$BROWSER" = "chromium" ]; then runner=(xvfb-run -a -s "-screen 0 1280x1100x24"); fi
           "${runner[@]}" npx playwright test --workers=1 --trace off --shard ${{ matrix.part }} ${{ matrix.filter }} --reporter=list,json,junit
@@ -423,7 +429,8 @@ jobs:
     name: 正式网址触控、断网与实验室验收
     needs: pages
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    # Browser installation and evidence upload share 15 minutes of slack.
+    timeout-minutes: 27
     steps:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }
@@ -431,7 +438,9 @@ jobs:
         with: { node-version: 24, cache: npm, cache-dependency-path: platforms/web/package-lock.json }
       - run: npm ci && npx playwright install --with-deps chromium
         working-directory: platforms/web
-      - run: node platforms/web/live.mjs "$SITE" "$GITHUB_SHA" live
+      - name: 正式站断网实走
+        timeout-minutes: 12
+        run: node platforms/web/live.mjs "$SITE" "$GITHUB_SHA" live
         env: { SITE: "${{ needs.pages.outputs.address }}" }
       - run: python3 tools/trials.py live/live.json "$GITHUB_SHA"
       - uses: actions/upload-artifact@v4

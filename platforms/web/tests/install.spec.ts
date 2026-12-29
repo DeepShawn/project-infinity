@@ -218,6 +218,7 @@ test('已安装引擎损坏时只重取一次，修复后能断网启动', async
     await g.reaches('home')
     expect(await digest()).toEqual(expected.digest)
     expect(s.requests.filter(f=>f.endsWith('.zst'))).toEqual([])
+    expect(s.ranges).toHaveLength(0)
     await g.capture('repaired')
     expect(faults).toEqual([])
     expect(g.errors.slice(rejected)).toEqual([])

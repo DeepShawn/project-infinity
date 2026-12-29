@@ -33,7 +33,10 @@ export async function editions() {
   let brokenEngine = false
   let holdNext = false
   let hangUp: undefined | (() => void)
+  let finishTail: undefined | (() => void)
   let transfers = 0
+  let policy: 'whole' | 'range' | 'wrong' | 'short' = 'whole'
+  const ranges: { at: number; sent: number; total: number }[] = []
   const prefix = '/project-infinity/'
   const requests: string[] = []
   const server = createServer((q,r)=>{
@@ -57,6 +60,32 @@ export async function editions() {
       r.write(bytes.subarray(0, Math.floor(bytes.length / 2)))
       return
     }
+    if (file.endsWith('.zst') && q.headers.range) {
+      const at = Number(/^bytes=(\d+)-$/.exec(q.headers.range)?.[1])
+      if (!(at > 0 && at < bytes.length)) {
+        r.writeHead(416); r.end()
+        return
+      }
+      const total = bytes.length
+      const sent = policy === 'whole' ? total : total - at - (policy === 'short' ? 1 : 0)
+      ranges.push({ at, sent, total })
+      if (policy !== 'whole') {
+        transfers++
+        const begin = policy === 'wrong' ? at + 1 : at
+        r.writeHead(206, {
+          'content-type': 'application/octet-stream',
+          'content-range': `bytes ${begin}-${total - 1}/${total}`,
+          'cache-control': 'no-store',
+        })
+        if (policy === 'range') {
+          // Let the UI paint its verified byte offset before fast localhost
+          // delivery ends the loading screen.
+          finishTail = () => r.end(bytes.subarray(at + 1, at + sent))
+          r.write(bytes.subarray(at, at + 1))
+        } else r.end(bytes.subarray(at, at + sent))
+        return
+      }
+    }
     r.writeHead(200,{'content-type':mime[extname(file)]??'text/plain','cache-control':'no-store'})
     if (file.endsWith('.zst')) {
       transfers++
@@ -77,11 +106,17 @@ export async function editions() {
     corrupt:(on:boolean)=>{corrupt=on},
     cut:()=>{disconnected=true},
     damageEngine:(on:boolean)=>{brokenEngine=on},
-    holdHalf:()=>{holdNext=true},
+    holdHalf:(mode: typeof policy = 'whole')=>{holdNext=true;policy=mode},
+    ranges,
     disconnectEngine:()=>{
       if(!hangUp)throw new Error('没有等待中的引擎请求')
       hangUp()
       hangUp=undefined
+    },
+    continueEngine:()=>{
+      if (!finishTail) throw new Error('没有等待中的分段')
+      finishTail()
+      finishTail = undefined
     },
     transfers:()=>transfers,
     requests,

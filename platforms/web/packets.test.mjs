@@ -1,10 +1,11 @@
+import { tail } from './src/range.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { zstdDecompressSync } from 'node:zlib'
-import { pack, stride } from './pack.ts'
+import { pack, first as stride } from './pack.ts'
 import { unpack } from './src/parcels.ts'
 
-const data = Buffer.alloc(stride * 2 + 11)
+const data = Buffer.alloc(stride * 3 + 11)
 let seed = 56
 for (let i = 0; i < data.length; i++) {
   seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
@@ -103,4 +104,108 @@ test('the progress ring never lights a damaged frame, even with one HTTP chunk',
   const flow = unpack(stream([wire]), parts, undefined, (n, total) => ready.push([n, total]))
   await assert.rejects(new Response(flow).arrayBuffer(), TypeError)
   assert.deepEqual(ready, [[1, parts.length]])
+})
+
+test('window grows after the first two frames and stays bounded', async () => {
+  const large = Buffer.alloc(4 * 1024 * 1024 + 13, 31)
+  const {body, parts} = pack(large)
+  assert.deepEqual(parts.map(p => p[1]),
+    [128,256,512,768,768,768,768,128+13/1024].map(q => q*1024))
+  assert.deepEqual(zstdDecompressSync(body),large)
+})
+
+test('replace a torn frame at the last verified byte, keeping the stream and its progress', async()=>{
+  const offset=parts[0][0]
+  for(const cut of [offset,offset+1,offset+parts[1][0]-1,body.length-1]){
+    for(const failed of [false,true]){
+      let issued=false
+      const source=new ReadableStream({
+        pull(q){
+          if(!issued){ issued=true; q.enqueue(body.subarray(0,cut)); return }
+          if(failed)q.error(new TypeError('reset'))
+          else q.close()
+        }
+      },{highWaterMark:0})
+      const ready=[],progress=[],ranges=[]
+      const incoming=unpack(source, parts, f=>progress.push(f), n=>ready.push(n),async(at,total)=>{
+        assert.equal(total,body.length)
+        ranges.push(at)
+        return stream([body.subarray(at,at+3),body.subarray(at+3)])
+      })
+      const restored=Buffer.from(await new Response(incoming).arrayBuffer())
+      assert.deepEqual(restored,data)
+      assert.deepEqual(ranges,[cut>=offset+parts[1][0]?offset+parts[1][0]:offset])
+      assert.deepEqual(ready,[1,2,3])
+      assert(progress.every((p,i)=>p>=0 && p<=.9 && (!i||p>=progress[i-1])))
+      assert.equal(progress.at(-1),.9)
+      assert.equal(source.locked,false)
+    }
+  }
+})
+
+test('never resume corruption, excess bytes or a transfer without a committed frame', async()=>{
+  const broken=Buffer.from(body)
+  broken[parts[0][0]+8]^=1
+  for(const payload of [broken,body.subarray(0,7),Buffer.concat([body,Buffer.alloc(1)])]){
+    let calls=0
+    const r=unpack(stream([payload]),parts,undefined,undefined,async()=>{calls++;throw Error()})
+    await assert.rejects(new Response(r).arrayBuffer(),TypeError)
+    assert.equal(calls,0)
+  }
+})
+
+test('a second cutoff ends recovery and releases both streams', async()=>{
+  const first=stream([body.subarray(0,parts[0][0]+20)])
+  const second=stream([body.subarray(parts[0][0],body.length-5)])
+  let calls=0
+  const r=unpack(first,parts,undefined,undefined,async()=>{calls++;return second})
+  await assert.rejects(new Response(r).arrayBuffer(),TypeError)
+  assert.equal(calls,1)
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(first.locked||second.locked,false)
+})
+
+test('cancel while reconnecting aborts the HTTP request, even if a late response arrives',async()=>{
+  const first=stream([body.subarray(0,parts[0][0])])
+  let signalled,open,respond,cancelled
+  const pending=new Promise(resolve=>{open=resolve})
+  const late=new Promise(resolve=>{respond=resolve})
+  const second=new ReadableStream({cancel(){cancelled=true}})
+  const r=unpack(first,parts,undefined,undefined,async(_,__,signal)=>{
+    signalled=signal
+    open()
+    return late
+  }).getReader()
+  await r.read()
+  const blocked=r.read()
+  await pending
+  await r.cancel('tab closed')
+  assert(signalled.aborted)
+  respond(second)
+  assert((await blocked).done)
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(cancelled,true)
+  assert.equal(first.locked||second.locked,false)
+})
+
+test('a transferred decode must have the declared size',async()=>{
+  const r=unpack(stream([body]),parts,undefined,undefined,undefined,async(_,raw)=>new Uint8Array(raw-1))
+  await assert.rejects(new Response(r).arrayBuffer(),TypeError)
+})
+
+test('accept only the exact suffix of the original representation',async()=>{
+  const valid={'Content-Range':'bytes 2-8/9','Content-Length':'7'}
+  for(const [status,headers] of [
+    [200,valid],[206,{}],[206,{...valid,'Content-Length':'8'}],
+    [206,{...valid,'Content-Encoding':'gzip'}],
+    ...['bytes 3-8/9','bytes 2-7/9','bytes 2-8/10','bytes 2-8/*','bytes */9','bytes 2-8/9,2-8/9']
+      .map(range=>[206,{'Content-Range':range}])
+  ]){
+    let dropped=false
+    const response=new Response(new ReadableStream({cancel(){dropped=true}}),{status,headers})
+    await assert.rejects(tail(response,2,9),TypeError)
+    assert.equal(dropped,true)
+  }
+  const r=new Response(Uint8Array.of(2,3,4,5,6,7,8),{status:206,headers:valid})
+  assert.strictEqual(await tail(r,2,9),r.body)
 })

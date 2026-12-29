@@ -122,7 +122,111 @@ test('实际下载一半时进度可见，断开 HTTP 连接后只重新下载�
     await game.tap('letter')
     await game.reaches('letter')
     expect(server.transfers()).toBe(2)
+    expect(server.ranges).toHaveLength(1)
+    expect(server.ranges[0].sent).toBe(server.ranges[0].total)
     expect(faults).toEqual([])
     expect(game.errors.filter(e=>!/ERR_CONTENT_LENGTH_MISMATCH|network connection was lost|network error|Failed to load resource|load failed/i.test(e))).toEqual([])
   } finally { server.close() }
+})
+
+test('实际下载中断后只接收上一个完整分段之后的字节 @range', async ({page},info)=>{
+  test.slow()
+  const server=await editions()
+  const game=new Game(page,info)
+  const seen:number[]=[]
+  page.on('response',r=>{if(r.url().endsWith('.zst'))seen.push(r.status())})
+  try {
+    server.holdHalf('range')
+    await page.goto(server.home+'?tier=0&gpu=webgl',{waitUntil:'domcontentloaded'})
+    await expect.poll(()=>page.locator('#arc').evaluate(node=>parseFloat((node as SVGCircleElement).style.strokeDashoffset))).toBeCloseTo(.55,3)
+    const flags=page.locator('#ticks .lit')
+    await expect.poll(()=>flags.count()).toBeGreaterThan(0)
+    await flags.first().evaluate(node=>{node.setAttribute('data-first','kept')})
+    await page.screenshot({path:info.outputPath('partial.png')})
+    server.disconnectEngine()
+    await expect(page.locator('#reading')).toContainText('续传')
+    expect(seen).toEqual([200,206])
+    expect(server.transfers()).toBe(2)
+    expect(server.ranges.length).toBe(1)
+    const {at,sent,total}=server.ranges[0]
+    expect(at).toBeGreaterThan(total*.30)
+    expect(at).toBeLessThanOrEqual(Math.floor(total/2))
+    expect(sent+at).toBe(total)
+    await expect(page.locator('#reading')).toHaveText(`从 ${Math.floor(at / 1024)} KiB 续传`)
+    await page.screenshot({path:info.outputPath('continuation.png')})
+    server.continueEngine()
+    await game.ready()
+    await game.reaches('home')
+    await expect(flags.first()).toHaveAttribute('data-first','kept')
+    expect(await flags.count()).toBe(await page.locator('#ticks path').count())
+    await game.tap('wiki')
+    const reader=page.frameLocator('dialog.handbook iframe')
+    await reader.locator('#q').fill('续传')
+    await expect(reader.locator('#offline')).toBeVisible()
+    await page.getByRole('button',{name:'返回游戏'}).tap()
+    await game.tap('letter')
+    await game.reaches('letter')
+    expect(game.errors.filter(e=>!/ERR_CONTENT_LENGTH_MISMATCH|network connection was lost|network error|Failed to load resource|load failed/i.test(e))).toEqual([])
+    console.log('实际续传', JSON.stringify({at,sent,total}))
+  } finally {server.close()}
+})
+
+test('拒绝错位或再次截断的续传，保留手动重试 @range', async({page})=>{
+  test.slow()
+  for(const kind of ['wrong','short'] as const){
+    const server=await editions()
+    try {
+      server.holdHalf(kind)
+      await page.goto(server.home+'?tier=0&gpu=webgl',{waitUntil:'domcontentloaded'})
+      await expect.poll(()=>page.locator('#arc').evaluate(node=>parseFloat((node as SVGCircleElement).style.strokeDashoffset))).toBeCloseTo(.55,3)
+      await expect.poll(()=>page.locator('#ticks .lit').count()).toBeGreaterThan(0)
+      server.disconnectEngine()
+      await expect(page.getByRole('button',{name:'再试一次'})).toBeVisible()
+      await expect(page.locator('#note')).toContainText('引擎读取中断，请联网后重试。')
+      expect(server.transfers()).toBe(2)
+      expect(server.ranges).toHaveLength(1)
+    } finally {server.close()}
+  }
+})
+
+test('解压线程不可用或中途退出仍能启动，完成后释放 @range', async({page},info)=>{
+  test.slow()
+  // Observe the actual Worker boundary, including its lifetime. Do not
+  // substitute decoded bytes or stub any Wasm or graphics functions.
+  await page.addInitScript(()=>{
+      const state={created:0,requests:0,done:0,retired:0}
+      const selected=new URL(location.href).searchParams.get('inflate')
+      ;(window as unknown as {inflation:typeof state}).inflation=state
+      window.Worker=new Proxy(Worker,{
+        construct(Target,args){
+          if(args[1]?.name!=='infinity-inflate')return Reflect.construct(Target,args)
+          state.created++
+          if(selected==='blocked')throw new DOMException('disabled','SecurityError')
+          const task:Worker=Reflect.construct(Target,args)
+          task.addEventListener('message',()=>state.done++)
+          const post=task.postMessage.bind(task)
+          task.postMessage=(m:unknown)=>{
+            if(++state.requests===2 && selected==='exit'){
+              stop()
+              return
+            }
+            post(m)
+          }
+          const stop=task.terminate.bind(task)
+          task.terminate=()=>{state.retired++;stop()}
+          return task
+        },
+      })
+  })
+  for (const mode of ['normal','blocked','exit'] as const) {
+    const game=new Game(page,info)
+    await game.open('&inflate='+mode)
+    await game.reaches('home')
+    const n=await page.locator('#ticks path').count()
+    await expect(page.locator('#ticks .lit')).toHaveCount(n)
+    const state=await page.evaluate(()=>(window as unknown as {inflation:unknown}).inflation)
+    expect(state).toEqual(mode==='blocked'?{created:1,requests:0,done:0,retired:0}:
+      mode==='exit'?{created:1,requests:2,done:1,retired:1}:{created:1,requests:n,done:n,retired:1})
+    game.clean()
+  }
 })

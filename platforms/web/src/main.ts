@@ -78,7 +78,7 @@ async function playerStore(store: Store): Promise<Store> {
 async function start(): Promise<void> {
   await coldStart()
   const voice = new Sound()
-  const [module, font, initial] = await Promise.all([engineModule(progress, unpacked), fetch(fontUrl).then((r) => r.arrayBuffer()), query.has('lab') ? Store.blank() : Store.open()])
+  const [module, font, initial] = await Promise.all([engineModule(progress, unpacked, bytes => { reading.textContent = `从 ${Math.floor(bytes / 1024)} KiB 续传` }), fetch(fontUrl).then((r) => r.arrayBuffer()), query.has('lab') ? Store.blank() : Store.open()])
   const { memory } = await init({ module_or_path: module })
   reading.textContent = '启动引擎'
   progress(0.95)
