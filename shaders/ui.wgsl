@@ -80,6 +80,54 @@ fn dots(uv: vec2<f32>, wide: f32) -> vec3<f32> {
     } else if (kind < 3.5) {
         a = sat(0.5 - round_box(i.q, i.half, i.p.x));
         c = shot * i.color.rgb;
+    } else if (kind > 9.5) {
+        // Hill regions of the circular restricted problem. The value is
+        // twice the effective potential minus C. Evaluate the gradient
+        // analytically to avoid screen derivatives in divergent control.
+        let unit = i.p.z / max(i.half.x, 1.0);
+        let xy = i.q * vec2(unit, -unit);
+        let z = vec2(dot(xy, i.r.xy), dot(xy, vec2(-i.r.y, i.r.x)));
+        let mu = i.p.y;
+        let d1 = z + vec2(mu, 0.0);
+        let d2 = d1 - vec2(1.0, 0.0);
+        let dist = vec2(length(d1), length(d2));
+        let inv = 1.0 / max(dist, vec2(0.025));
+        let gm = vec2(1.0-mu, mu) * inv;
+        let force = gm * inv * inv;
+        let speed2 = dot(z,z) + 2.0*(gm.x+gm.y) - i.p.x;
+        let slope = 2.0 * (z - d1*force.x - d2*force.y);
+        let pixel = max(unit*length(slope), 8.0*unit*unit);
+        let height = abs(speed2);
+        let gap = height / pixel;
+        let locked = 1.0-smoothstep(-pixel, pixel, speed2);
+        let ridge = log2(1.0 + 4.0*height);
+        let level = 3.0*ridge;
+        let dw = max(0.012, 4.6 * pixel/(0.25+height));
+        let iso = (1.0 - smoothstep(0.0, dw, abs(level-round(level)))) / (1.0+5.0*dw);
+        let n = normalize(vec3(slope * 0.18 / (0.35+height), 1.0));
+        let side = dot(n, vec3(-0.52,0.73,0.44));
+        let hatch = abs(fract((z.x+z.y)*7.5)-0.5);
+        let slash = 1.0-smoothstep(0.015, 0.015+unit*10.0, hatch);
+        let sea = mix(vec3(0.016,0.054,0.103), vec3(0.033,0.241,0.313), 1.1/(1.1+height));
+        let shore = vec3(0.24,0.083,0.084)+vec3(0.16,0.064,0.024)*slash;
+        let tone = mix(vec3(0.36,0.77,0.89), vec3(1.0,0.52,0.29), locked);
+        c = mix(sea, shore, locked) * (0.78+0.43*side) + tone * (0.25*iso+0.09*max(0.0,side));
+        c += vec3(1.0,0.68,0.42) * (0.72*(1.0-smoothstep(0.22,1.37,gap))+0.22/(1.0+gap*gap*0.19));
+        // The stellar photospheres use the absorbing radii of the solver.
+        let secondary = dist.y < dist.x;
+        let size = select(i.r.z, i.r.w, secondary);
+        let star = select(d1,d2,secondary)/size;
+        let limb = length(star);
+        let rgb = select(vec3(1.0,0.49,0.14), vec3(1.0,0.27,0.10), secondary);
+        let exterior = max(limb-1.0,0.0);
+        let glow = 1.0/(1.0+exterior*(4.0+exterior));
+        let ray = abs(star.x*star.y);
+        c += rgb * (0.78*glow + 0.24/(1.0+48.0*ray+exterior*1.7));
+        let light = sqrt(max(0.0,1.0-limb*limb));
+        let grain = sin(20.0*star.x+5.7*light)*sin(19.0*star.y+3.4*star.x);
+        let core = mix(rgb,vec3(1.0,0.98,0.84), light*(0.87+grain*0.12));
+        c = mix(c,core,sat(0.5+(1.0-limb)*size/unit));
+        a = sat(i.half.x-length(i.q));
     } else if (kind > 8.5) {
         // Non-filtered samples. Never blend two nearly correct trajectories
         // into a false hit. Pending rows have zero alpha.

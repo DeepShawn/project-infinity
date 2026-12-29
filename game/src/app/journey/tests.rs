@@ -848,7 +848,7 @@ fn minimum_reader_ignores_document_order() {
     let mut s = Save::new(Kind::Profile);
     for (_, code, _) in FILES.into_iter().rev() {
         s.put(code, &0_u16);
-        assert_eq!(required(&s), WITH_DESK);
+        assert_eq!(required(&s), WITH_BURN);
     }
 }
 
@@ -998,4 +998,36 @@ fn an_authors_letter_travels_but_a_visitors_work_stays_on_the_device() {
     assert!(switch(&mut h, &mut profile, None));
     assert_eq!(h.load(SLOT), None);
     assert_eq!(h.load(VISIT), Some(guest));
+}
+
+#[test]
+fn reading_a_dispatch_requires_replaying_the_stamped_burn() {
+    use crate::narrows::{Desk, Ledger, Mission, SLOT};
+    use inf_physics::jacobi::Burn;
+    let mut h = Quiet::default();
+    let p = Profile::default();
+    let mut d = Desk::open(Ledger::default());
+    d.select(Mission::Return);
+    d.pin();
+    d.set(Burn::new(86, 1).unwrap());
+    assert!(d.seek(2.5));
+    d.flip();
+    d.seek(0.125);
+    let bytes = d.page().write();
+    h.save(SLOT, Some(&bytes));
+    let pack = Pack::collect(&h, &p).unwrap();
+    assert_eq!(pack.base.get::<u16>(PASS), Ok(Some(21)));
+    assert_eq!(pack.info.flights, Some(1));
+    let mut older = pack.base.clone();
+    older.put(PASS, &WITH_DESK);
+    assert!(Pack::inspect(older).is_none());
+    let mut bad = pack.base;
+    let (_, data) = bad
+        .chunks
+        .iter_mut()
+        .find(|(k, _)| *k == tag(b"BURN"))
+        .unwrap();
+    assert_eq!(data, &bytes);
+    data[9] = 2; // +5 degrees: now hits the secondary instead of coming back
+    assert!(Pack::inspect(bad).is_none());
 }

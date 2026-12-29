@@ -120,6 +120,7 @@ enum Act {
     Sling,
     Survey,
     Dark,
+    Narrows,
     Help,
     Orbit(f32, f32),
     ResetView,
@@ -180,6 +181,7 @@ impl Voyage {
         if !self.inside {
             match a {
                 Act::Seek(i) => return self.seek(i, cx.host),
+                Act::Narrows => return Go::Push(Box::new(super::narrows::Port::open(cx.host))),
                 Act::Dark => return Go::Push(Box::new(super::dark_star::Watch::open(cx.host))),
                 Act::Survey => return Go::Push(Box::new(super::meridian::Bridge::new(cx.profile.seed, cx.host))),
                 Act::Sling => return Go::Push(Box::new(super::sling::Range::open(cx.host))),

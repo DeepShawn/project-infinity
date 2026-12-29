@@ -82,4 +82,6 @@ python3 tools/trials.py live.json "$(git rev-parse HEAD)" native-evidence.zip
 
 可省略最后一个参数来单独复测网页。核对依赖同一提交的 `tests/golden.txt`，原生报告还要能与归档清单中的字节数和 SHA-256 对上。程序只读取本地文件。它能识别漏项或误用旧制品，不能代替实际运行、签名验证或设备测量。
 
+引力渡口对照两条按不同方程求解的轨迹。`cargo run --quiet --locked -p inf-physics --example jacobi | python3 benchmarks/jacobi.py` 核对 2,376 次发射。[复算方法与容差](../benchmark/jacobi-0.31.0/)独立于显示路径。Linux 的 `tools/narrows_check.py` 在实际窗口调整速度与方向、穿过五个事件面、切换视角并回看。测试工具用惯性系参考图核对时间、位置、速度变换和穿越方向。网页在断网后再打开相同发射，检查分支。行囊往返停在第一次过 L1 的精确时刻，验证参照、个人纪录和当前位置。
+
 网页清单独立枚举全部用例。十三组 WebGL、两组 WebGPU、两组长行程和两组 WebKit 分别运行后比对每个用例及项目名。显式跳过和重试单独记数。

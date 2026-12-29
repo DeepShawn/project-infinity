@@ -9,6 +9,7 @@
 pub mod cosmos;
 pub mod echo;
 pub mod force;
+pub mod jacobi;
 pub mod membrane;
 pub mod orbit;
 pub mod photon;

@@ -278,6 +278,38 @@ if (binary) {
     await g.reaches('home')
   }
 
+  async function carriedBurn(g: Game, send:boolean) {
+    await g.tap('braid')
+    await g.reaches('braid')
+    await g.tap('narrows')
+    await g.reaches('narrows')
+    if (send) {
+      await g.tap('burn-trip:2')
+      await g.tap('burn-pin')
+      await g.tap('burn-angle:0')
+      for(let i=0;i<3;i++)await g.tap('burn-event')
+      await expect.poll(()=>g.peek()).toMatchObject({solved:true,stamps:1})
+      await g.tap('burn-axes')
+      await g.tap('burn-zero')
+      await g.tap('burn-event')
+    }
+    await expect.poll(()=>g.peek()).toMatchObject({
+      mission:2,speed:86,angle:5,frame:true,solved:false,stamps:1,
+      best:[86,5],pinned:[86,10],parallel:true,running:false
+    })
+    const state=await g.peek()
+    await g.capture((send?'sent':'returned')+'-flight')
+    if(!send) {
+      await g.tap('burn-event')
+      await g.tap('burn-event')
+      await expect.poll(()=>g.peek()).toMatchObject({solved:true,stamps:1,t:state.target})
+    }
+    await g.tap('burn-back')
+    await g.reaches('braid')
+    await g.tap('seam-back')
+    await g.reaches('home')
+    return state
+  }
   async function carriedMail(g: Game, send: boolean) {
     const source = [1, 3, 4, 16, 21, 0]
     const answer = [21, 9, 8, 22, 1, 0]
@@ -378,6 +410,7 @@ if (binary) {
     const sentArray=await listen(origin,true)
     const sentTape=await calibratedCoast(origin,true)
     const sentStar=await starPrint(origin,true)
+    const sentBurn=await carriedBurn(origin,true)
     const sentMail=await carriedMail(origin,true)
     const sentSpin=await carriedLight(origin,true)
     const sentLoop=await transported(origin,true)
@@ -417,7 +450,7 @@ if (binary) {
     await promisify(execFile)('xvfb-run', script, { timeout: 190_000 })
     const record = JSON.parse(await readFile(join(output, 'travel.json'), 'utf8'))
     const expected = { tick: frozen.tick, hash: frozen.hash, bodies: 3 }
-    const transfer = { ...expected, bows: 1, rays: 1, ears: 1, tapes: 1, duets: 1, rings: 1, spins: 1, letter: 2, dark: 1, depth: 48, second: 54 }
+    const transfer = { ...expected, bows: 1, rays: 1, ears: 1, tapes: 1, duets: 1, rings: 1, spins: 1, letter: 2, flights: 1, dark: 1, depth: 48, second: 54 }
     expect(record.nativeRain).toMatchObject({ ...cloud, done: 1, marked: true })
     expect(record.nativeRain.duration).toBeCloseTo(Number(webRain.duration), 7)
     expect(record.imported).toMatchObject({ ...transfer, drafts: 0, preview: true })
@@ -429,12 +462,19 @@ if (binary) {
     const g = await new Game(await destination.newPage(), info).open()
     await review(g)
     const empty = await g.peek()
-    expect(empty).toMatchObject({ preview: false, bows: 0, rays: 0, ears: 0, tapes: 0, duets: 0, rings: -1, spins: -1, letter: -1, dark: -1, depth: -1, second: -1, bodies: 0, drafts: 0 })
+    expect(empty).toMatchObject({ preview: false, bows: 0, rays: 0, ears: 0, tapes: 0, duets: 0, rings: -1, spins: -1, letter: -1, flights: -1, dark: -1, depth: -1, second: -1, bodies: 0, drafts: 0 })
     await g.tap('back')
     await g.reaches('home')
     await openFile(g, join(output, 'infinity-journey.infinity'))
     const preview = await g.peek()
     expect(preview).toMatchObject({ ...transfer, drafts: 1, preview: true })
+    await g.fits(['list-prev','list-next','carry'])
+    await expect.poll(async()=>Number((await g.peek()).pages)).toBeGreaterThan(1)
+    await g.tap('list-next')
+    await expect.poll(()=>g.peek()).toMatchObject({page:1,preview:true,flights:1})
+    await g.capture('journey-second-page')
+    await g.tap('list-prev')
+    await expect.poll(()=>g.peek()).toMatchObject({page:0,preview:true,flights:1})
     await g.tap('carry')
     await g.reaches('home')
     // Nothing has been edited on the destination. Re-export and compare
@@ -452,8 +492,8 @@ if (binary) {
       const bytes = await readFile(file)
       return { bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
     }
-    expect(proof.pass).toBe(20)
-    expect(proof.chunks).toBe(14)
+    expect(proof.pass).toBe(21)
+    expect(proof.chunks).toBe(15)
     expect(proof.played[1]).toBeGreaterThanOrEqual(proof.played[0])
     await writeFile(info.outputPath('reexport.json'), JSON.stringify({
       ...proof, before: await describe(original), after: await describe(again),
@@ -466,6 +506,8 @@ if (binary) {
     expect(returnedTape).toEqual(sentTape)
     const returnedStar=await starPrint(g,false)
     expect(returnedStar).toEqual(sentStar)
+    const returnedBurn=await carriedBurn(g,false)
+    expect(returnedBurn).toEqual(sentBurn)
     const returnedMail=await carriedMail(g,false)
     expect(returnedMail).toEqual(sentMail)
     const returnedSpin=await carriedLight(g,false)
@@ -499,7 +541,7 @@ if (binary) {
       expect(returnedClock[k]).toEqual(sentClock[k])
     g.clean()
     await destination.close()
-    const evidence = { web: frozen, sentMail, returnedMail, sentSpin, returnedSpin, sentLoop, returnedLoop, sentBalance, returnedBalance, ...record, empty, preview, drawing, reopened, webRain, shot, returned, sentClock, returnedClock, sentArray, returnedArray, sentTape, returnedTape, sentStar, returnedStar }
+    const evidence = { web: frozen, sentBurn, returnedBurn, sentMail, returnedMail, sentSpin, returnedSpin, sentLoop, returnedLoop, sentBalance, returnedBalance, ...record, empty, preview, drawing, reopened, webRain, shot, returned, sentClock, returnedClock, sentArray, returnedArray, sentTape, returnedTape, sentStar, returnedStar }
     await writeFile(info.outputPath('round-trip.json'), JSON.stringify(evidence, null, 2) + '\n')
   })
 }

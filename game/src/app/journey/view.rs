@@ -8,6 +8,8 @@ pub(in crate::app) struct Passage {
     incoming: bool,
     confirm: bool,
     finished: bool,
+    page: usize,
+    pages: usize,
     note: &'static str,
 }
 
@@ -36,6 +38,8 @@ impl Passage {
             incoming: false,
             confirm: false,
             finished: false,
+            page: 0,
+            pages: 1,
             note,
         }
     }
@@ -46,6 +50,8 @@ impl Passage {
             incoming: true,
             confirm: false,
             finished: false,
+            page: 0,
+            pages: 1,
             note: "",
         })
     }
@@ -72,7 +78,7 @@ impl Screen for Passage {
         let empty = Summary::default();
         let s = self.pack.as_ref().map_or(&empty, |p| &p.info);
         format!(
-            r#"{{"preview":{},"confirm":{},"exportable":{},"tick":{},"bodies":{},"hash":"{:016x}","rooms":{},"marks":{},"drafts":{},"scripts":{},"charts":{},"coast":{},"plate":{},"casts":{},"claims":{},"pins":{},"shores":{},"reefs":{},"bows":{},"rays":{},"ears":{},"tapes":{},"duets":{},"rings":{},"spins":{},"letter":{},"dark":{},"depth":{},"second":{},"courier":{},"cities":{},"visit":{},"omitted":{}}}"#,
+            r#"{{"preview":{},"confirm":{},"exportable":{},"tick":{},"bodies":{},"hash":"{:016x}","rooms":{},"marks":{},"drafts":{},"scripts":{},"charts":{},"coast":{},"plate":{},"casts":{},"claims":{},"pins":{},"shores":{},"reefs":{},"bows":{},"rays":{},"ears":{},"tapes":{},"duets":{},"rings":{},"spins":{},"letter":{},"flights":{},"page":{},"pages":{},"dark":{},"depth":{},"second":{},"courier":{},"cities":{},"visit":{},"omitted":{}}}"#,
             self.incoming,
             self.confirm,
             self.pack.is_some(),
@@ -99,6 +105,9 @@ impl Screen for Passage {
             s.rings.map_or(-1, |n| n as i32),
             s.spins.map_or(-1, |n| n as i32),
             s.letter.map_or(-1, i32::from),
+            s.flights.map_or(-1, |n| n as i32),
+            self.page,
+            self.pages,
             s.dark.map_or(-1, |n| n as i32),
             s.depth.map(i32::from).unwrap_or(-1),
             s.second.map(i32::from).unwrap_or(-1),
@@ -259,6 +268,9 @@ impl Screen for Passage {
                     vec![]
                 };
                 let mut detail = detail;
+                if let Some(n) = s.flights {
+                    detail.push(("引力渡口", format!("送达 {n} / 5")));
+                }
                 if let Some(n) = s.letter {
                     detail.push((
                         "断星来信",
@@ -326,8 +338,59 @@ impl Screen for Passage {
                 if let Some((name, tick)) = &s.visit {
                     detail.push(("续行", format!("{name} · 第 {tick} 拍")));
                 }
-                let stride = (104. * u + 0.2 * dy) / (detail.len().saturating_sub(1).max(1) as f32);
-                for (i, (label, value)) in detail.iter().enumerate() {
+                // Keep a full expedition legible instead of shrinking the
+                // type with each new instrument. Page changes never write.
+                let paged = detail.len() > 6;
+                if paged {
+                    self.pages = detail.len().div_ceil(5);
+                    self.page = self.page.min(self.pages - 1);
+                    let y = y0 + 82. * u + 0.2 * dy;
+                    if p.pill(
+                        id("list-prev"),
+                        cx - 128. * u,
+                        y,
+                        82. * u,
+                        38. * u,
+                        "上页",
+                        false,
+                    ) || p.touch.struck(Key::Left)
+                    {
+                        self.page = (self.page + self.pages - 1) % self.pages;
+                    }
+                    if p.pill(
+                        id("list-next"),
+                        cx + 46. * u,
+                        y,
+                        82. * u,
+                        38. * u,
+                        "下页",
+                        false,
+                    ) || p.touch.struck(Key::Right)
+                    {
+                        self.page = (self.page + 1) % self.pages;
+                    }
+                    p.text(
+                        cx,
+                        y + 23. * u,
+                        13. * u,
+                        &format!("{} / {}", self.page + 1, self.pages),
+                        Align::Center,
+                        of(tint, 1.),
+                    );
+                }
+                let (shown, stride) = if paged {
+                    let start = self.page * 5;
+                    (
+                        &detail[start..(start + 5).min(detail.len())],
+                        17.35 * u + 0.05 * dy,
+                    )
+                } else {
+                    (
+                        &detail[..],
+                        (104. * u + 0.2 * dy) / (detail.len().saturating_sub(1).max(1) as f32),
+                    )
+                };
+                for (i, (label, value)) in shown.iter().enumerate() {
                     let yy = y0 + stride * i as f32;
                     p.text(
                         cx - 128. * u,

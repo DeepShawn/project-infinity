@@ -19,6 +19,7 @@ const ECLIPSE: f32 = 6.0;
 const FACET: f32 = 7.0;
 const RIPPLE: f32 = 8.0;
 const SPECTRUM: f32 = 9.0;
+const JACOBI: f32 = 10.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Align { Left, Center, Right }
@@ -45,6 +46,14 @@ impl Ui {
         let span = side.max(2) as f32 / (side.max(2) - 1) as f32;
         self.put(x + w*0.5, y + h*0.5, [w*0.5,0.], [0.,h*0.5],
             [span, 0., 0., SPECTRUM], [0., 1., 1., 0.], [1.;4], [1.;4]);
+    }
+    /// Zero-velocity surface in the plane of a circular binary. Axis is
+    /// the inertial displacement of the secondary relative to the primary
+    /// in units of their separation. It is [1,0] on a co-rotating chart.
+    pub fn jacobi(&mut self, center:[f32;2], radius:f32, extent:f32,
+                  level:f32, mu:f32, axis:[f32;2], radii:[f32;2]) {
+        self.put(center[0], center[1], [radius,0.], [0.,radius],
+            [level,mu,extent,JACOBI], [axis[0],axis[1],radii[0],radii[1]], [1.;4], [1.;4]);
     }
     /// One cell of a signed wave surface. Heights are in row-major
     /// order. Adjacent cells share the exact samples on their boundary.

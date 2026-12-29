@@ -35,6 +35,11 @@ jobs:
         if: matrix.optics || matrix.sling
         run: |
           python3 -m pip install --target "$RUNNER_TEMP/optics" --no-deps --only-binary=:all: --require-hashes -r benchmarks/optics.txt
+      - name: 核验三体渡口全部 2376 条轨道及穿越时刻
+        if: matrix.optics
+        run: |
+          set -eo pipefail
+          cargo run --locked --quiet -p inf-physics --example jacobi | python3 benchmarks/jacobi.py
       - name: 用 65 位精度的独立积分复核视界两侧
         if: matrix.optics
         run: |

@@ -25,6 +25,7 @@ if __package__:
     from .undertow_check import complete as confirm_tape
     from .meridian_check import complete as confirm_stars
     from .dark_check import complete as confirm_dark
+    from .narrows_check import complete as confirm_narrows
     from .detour_check import complete as confirm_detour
     from .spin_check import complete as confirm_spin
     from .armillary_check import complete as confirm_ring
@@ -40,6 +41,7 @@ else:
     from undertow_check import complete as confirm_tape
     from meridian_check import complete as confirm_stars
     from dark_check import complete as confirm_dark
+    from narrows_check import complete as confirm_narrows
     from detour_check import complete as confirm_detour
     from spin_check import complete as confirm_spin
     from armillary_check import complete as confirm_ring
@@ -225,6 +227,15 @@ def round_trip(folder, out):
             and d["empty"].get("spins") == -1, "干涉记录未随行囊往返")
     require(all(d[k].get("letter") == 2 for k in ("imported", "exported", "preview"))
             and d["empty"].get("letter") == -1, "断星记录未随行囊往返")
+    require(all(d[k].get("flights") == 1 for k in ("imported", "exported", "preview"))
+            and d["empty"].get("flights") == -1, "引力渡口未随行囊往返")
+    flight = d["sentBurn"]
+    require(flight == d["returnedBurn"] and flight["stamps"] == 1 and flight["mission"] == 2
+            and flight["t"] == flight["times"][0] and flight["frame"] and not flight["running"]
+            and flight["parallel"] and flight["pinned"] == [86, 10] and flight["best"] == [86, 5]
+            and flight["speed"] == 86 and flight["angle"] == 5 and not flight["solved"]
+            and abs(flight["rotating"][0] - .4380759585384446) < 1e-9
+            and abs(flight["target"] - 2.17882) < 5e-6, "两条发射或回看时刻发生变化")
     envelope = d.get("sentMail")
     require(isinstance(envelope, dict) and envelope == d.get("returnedMail")
             and all(envelope.get(k) == v for k,v in dict(
@@ -321,6 +332,7 @@ def round_trip(folder, out):
             f"空白手机视口用带回的归光钟刻度 (292, 35, 116) 重算两束光的抵达时刻，读数从零开始。"
             "折声阵带回两只斜向听筒和出口方向，两处镜像的第一声分别在 28 与 22.25 毫秒抵达。"
             "星盘保留了一份通关凭证，当前路线仍按相反顺序绕两圈，针尖相差 15.77°。"
+            "双星间的两次发射保留五度之差。携带一条返航凭证，回看仍停在首次过 L1 的瞬间。"
             "断星来信仍停在第 5 步，调回六步绕路后金灯恢复全亮。"
             "干涉仪带回两条六步航线，旋量互为相反数，零相移时金灯熄灭、蓝灯全亮。"
             "暗星天平仍在第四维。沿 W 推第三颗亮星后，模型和镜像在第 60 天分别为 990 和 947 像素。"
@@ -745,6 +757,8 @@ def native(folder, out):
             shutil.copyfile(proof / "documents/documents.json", out / "native-documents.json")
             confirm_dark(proof / "dark")
             shutil.copyfile(proof / "dark/balance.json", out / "native-dark.json")
+            confirm_narrows(proof / "narrows")
+            shutil.copyfile(proof / "narrows/narrows.json", out / "native-narrows.json")
             confirm_detour(proof / "detour")
             shutil.copyfile(proof / "detour/detour.json", out / "native-detour.json")
             confirm_spin(proof / "spin")

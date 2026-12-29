@@ -1527,6 +1527,56 @@ try {
     result.detour={note,reply,cut,opened,dark,guide,repaired,visited,restored}
   }
   await unreachable('detour')
+  {
+    const open=async()=>{
+      await page.goto('about:blank')
+      const home=await page.goto(url.href,{waitUntil:'domcontentloaded'})
+      assert.equal(home?.fromServiceWorker(),true)
+      await enter('home')
+      await tap('braid')
+      await enter('braid')
+      await tap('narrows')
+      await enter('narrows')
+      return read()
+    }
+    const base=await open()
+    assert.deepEqual(base.gates,[false,false,false])
+    await tap('burn-trip:2')
+    await watch('mission',2)
+    const wrong=await read()
+    assert.equal(wrong.end,'Moon')
+    await tap('burn-pin')
+    await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).pinned?.[1]===10)
+    await tap('burn-angle:0')
+    await watch('angle',5)
+    const launch=await read()
+    assert.deepEqual([launch.end,launch.parallel,launch.stamps],['Sun',true,0])
+    assert.ok(Math.abs(launch.level-wrong.level)<1e-13)
+    assert.ok(Math.abs(launch.target-2.17882)<5e-6)
+    await picture('offline-narrows-pair')
+    for(const i of [0,1,4]){
+      await tap('burn-event')
+      await watch('t',launch.times[i])
+    }
+    const closed=await read()
+    assert.deepEqual([closed.solved,closed.stamps,closed.best],[true,1,[86,5]])
+    assert.ok(closed.rotating[2]<0 && Math.abs(closed.rotating[0]-.4380759585384446)<1e-9)
+    await tap('burn-axes')
+    await watch('frame',true)
+    const inertial=await read()
+    assert.deepEqual(inertial,{...closed,frame:true})
+    await picture('offline-narrows-turn')
+    await tap('burn-world')
+    await enter('sandbox')
+    const cosmos=await read()
+    assert.deepEqual([cosmos.dim,cosmos.tick,cosmos.bodies,cosmos.lines,cosmos.twin,cosmos.lever],[3,1,3,2,1,0])
+    await picture('offline-narrows-branches')
+    const restored=await open()
+    assert.deepEqual(restored,inertial)
+    await picture('offline-narrows-restored')
+    result.narrows={base,wrong,launch,closed,inertial,cosmos,restored}
+  }
+  await unreachable('narrows')
 
 
   await pad.detach()
@@ -1558,11 +1608,12 @@ try {
   assert.equal(result.trials.find(t=>t.id==='armillary')?.hash,'52f9a8593ab936d3')
   assert.equal(result.trials.find(t=>t.id==='spin')?.hash,'ab8c692bc4215a12')
   assert.equal(result.trials.find(t=>t.id==='detour')?.hash,'7035580c9c31ccca')
-  assert.ok(result.trials.length >= 56 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t=>t.id==='narrows')?.hash,'24000becec071245')
+  assert.ok(result.trials.length >= 57 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])
-  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯、三城同刻、指星、拓印、合唱时钟、星路、相位海、绘海、一箭双界、星雨、指尖测光、归光钟、悬钟、叩门、听见第四维、盲听寻址、逆潮、双灯求救、第七星、四次补拍、暗星天平、万象星盘、再转一圈与断星来信通过')
+  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯、三城同刻、指星、拓印、合唱时钟、星路、相位海、绘海、一箭双界、星雨、指尖测光、归光钟、悬钟、叩门、听见第四维、盲听寻址、逆潮、双灯求救、第七星、四次补拍、暗星天平、万象星盘、再转一圈、断星来信与引力渡口通过')
   result.complete = true
 } catch (e) {
   result.errors.push(String(e))

@@ -35,3 +35,4 @@ pub mod undertow;
 pub mod facets;
 pub mod view;
 pub mod meridian;
+pub mod narrows;

@@ -24,16 +24,17 @@ struct Drag { id: i64, from: V3, to: V3, body: Option<u32> }
 
 /// Additional experiments can never claim a persistent sandbox slot.
 #[derive(Clone, Copy)]
-enum Visit { Crossing, Trial, Dark }
+enum Visit { Crossing, Trial, Dark, Narrows }
 impl Visit {
     fn name(self) -> &'static str {
-        match self { Self::Crossing => "渡星沙盒", Self::Trial => "校样沙盒", Self::Dark => "暗星沙盒" }
+        match self { Self::Crossing => "渡星沙盒", Self::Trial => "校样沙盒", Self::Dark => "暗星沙盒", Self::Narrows => "双星沙盒" }
     }
     fn file(self) -> &'static str {
         match self {
             Self::Crossing => "infinity-orbits.infinity",
             Self::Trial => "infinity-trial.infinity",
             Self::Dark => "infinity-dark.infinity",
+            Self::Narrows => "infinity-binary.infinity",
         }
     }
 }
@@ -94,6 +95,18 @@ impl Sandbox {
             "第 60 天 · 下方两条时间线从第 16 天分开。拖动时间轴比较它们。"
         } else {
             "第 60 天 · 拖动视角看暗星。想带走这个宇宙，请导出文件。"
+        });
+        Some(s)
+    }
+    pub(super) fn binary(w: &World, tier: usize) -> Option<Self> {
+        let mut s = Self::crossing(w, tier)?;
+        s.visit = Some(Visit::Narrows);
+        s.eye.rot = inf_core::Quat::axis_angle(V3::X, -std::f64::consts::FRAC_PI_2);
+        s.said.clear();
+        s.say(if s.w.twin.is_some() {
+            "双星沙盒 · 两条历史从此刻分开。拨动时间杆比较它们。"
+        } else {
+            "双星沙盒 · 探针获得质量。拨动时间杆继续，离开前可导出。"
         });
         Some(s)
     }
