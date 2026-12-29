@@ -10,7 +10,7 @@
 
 ## 开始玩
 
-第一次玩，点网页游戏首页的 **Wiki**，选[三步回家](https://deepshawn.github.io/project-infinity/wiki.html#triangle)。想逛一逛就查[星盘 24 站](https://deepshawn.github.io/project-infinity/wiki.html#atlas)。查找框可以输入「回声」「换手机」或站号。金色解答要自己点开才会看到。网页游戏完成离线准备后，断网也能查。原生版本可用浏览器对照阅读。[获取单文件与维护说明](docs/architecture/handbook.md)
+第一次玩，点游戏首页的 **Wiki** 或按 H，选[三步回家](https://deepshawn.github.io/project-infinity/wiki.html#triangle)。想逛一逛就查[星盘 24 站](https://deepshawn.github.io/project-infinity/wiki.html#atlas)。查找框可以输入「回声」「换手机」或站号。金色解答要自己点开才会看到。网页游戏完成离线准备后，断网也能查。原生版随包提供同一套攻略。在想重读的文章标题旁点「放书签」，下次打开 Wiki 直接点书签。[获取单文件与维护说明](docs/architecture/handbook.md)
 
 **[一星五影](https://deepshawn.github.io/project-infinity/wiki.html#camera)**　从「星路」出发。拖动小图的红点，越过金线，让三个像变成五个。打开「时刻表」，点最晚到达的光，拍下一次长曝光。在「自由」里接入引力渡口，看看早发的信号能不能比晚发的更迟到。详见[成像原理](docs/research/caustic.md)。
 

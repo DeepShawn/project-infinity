@@ -29,6 +29,7 @@ if __package__:
     from .dark_check import complete as confirm_dark
     from .narrows_check import complete as confirm_narrows
     from .returning_check import complete as confirm_returning, inspect_rift
+    from .guide_check import complete as confirm_guide
     from .caustic_check import complete as confirm_camera, inspect_plate
     from .detour_check import complete as confirm_detour
     from .spin_check import complete as confirm_spin
@@ -49,6 +50,7 @@ else:
     from dark_check import complete as confirm_dark
     from narrows_check import complete as confirm_narrows
     from returning_check import complete as confirm_returning, inspect_rift
+    from guide_check import complete as confirm_guide
     from caustic_check import complete as confirm_camera, inspect_plate
     from detour_check import complete as confirm_detour
     from spin_check import complete as confirm_spin
@@ -836,6 +838,8 @@ def native(folder, out):
             shutil.copyfile(proof / "documents/documents.json", out / "native-documents.json")
             confirm_dark(proof / "dark")
             shutil.copyfile(proof / "dark/balance.json", out / "native-dark.json")
+            confirm_guide(proof / "guide")
+            shutil.copyfile(proof / "guide/guide.json", out / "native-guide.json")
             confirm_camera(proof / "caustic")
             shutil.copyfile(proof / "caustic/caustic.json", out / "native-caustic.json")
             confirm_returning(proof / "returning")

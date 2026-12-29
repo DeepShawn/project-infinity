@@ -54,7 +54,7 @@ impl Local {
         // One core draws, one belongs to the system and the sound.
         let pool = Pool::new(cores.saturating_sub(2).clamp(1, if cfg!(any(target_os = "android", target_os = "ios")) { 3 } else { 12 }));
         let phone = cfg!(any(target_os = "android", target_os = "ios"));
-        let caps = Caps { mouse: !phone, phone, motion: phone, threads: pool.threads, memory: memory(), lab: false, wiki: false, platform: std::env::consts::OS.into() };
+        let caps = Caps { mouse: !phone, phone, motion: phone, threads: pool.threads, memory: memory(), lab: false, wiki: true, platform: std::env::consts::OS.into() };
         Local { cabin: Default::default(), caps, files, pool, voice, wishes, question: None }
     }
 }

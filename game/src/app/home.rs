@@ -453,8 +453,13 @@ impl Screen for Home {
         if let Some(next) = self.sky.go(cx, self.seed, &aim) {
             go = next
         }
-        if wiki {
-            cx.host.wiki()
+        if (wiki || (has_wiki && cx.touch.struck(Key::H))) && !self.mail.visible() {
+            #[cfg(target_arch = "wasm32")]
+            cx.host.wiki();
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                go = Go::Push(Box::new(super::guide::Reader::open(cx.host)));
+            }
         }
         if chart {
             go = Go::Push(Box::new(super::armillary::Chart::open(cx.host, crate::armillary::SLOT)));

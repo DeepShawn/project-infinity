@@ -30,6 +30,8 @@ pub mod beast;
 pub mod ride;
 pub mod explore;
 mod governor;
+#[cfg(not(target_arch = "wasm32"))]
+mod guide;
 mod harbor;
 pub mod home;
 mod inbox;

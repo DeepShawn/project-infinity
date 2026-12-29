@@ -25,8 +25,8 @@ src = args.source
 chars = set(map(chr, range(0x20, 0x7F))) | set("·×÷±°²³⁴∞√∑∂∇≈≠≤≥→←↑↓↔∝πθφψωλμΔΩαβγ…—–‘’“”•、。《》「」『』【】（），：；！？％〇①②③④⑤⑥⑦⑧⑨⑩▲▼◆◇○●■□☉☾★☆♪")
 for d in ("engine", "game", "platforms", "assets/levels", "assets/scripts"):
     for f in (root / d).rglob("*"):
-        # The stand-alone handbook and its search/tests use the browser's
-        # system font. Updating an article must not change the engine fonts.
+        # Only guide/book.txt is drawn by the native game. Ignore the HTML,
+        # search UI and tests rendered in the browser's system fonts.
         if f.relative_to(root).as_posix() in {
             "platforms/web/wiki.html", "platforms/web/src/wiki.ts", "platforms/web/src/handbook.ts",
             "platforms/web/tests/wiki.spec.ts",

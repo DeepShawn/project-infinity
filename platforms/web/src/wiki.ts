@@ -17,6 +17,62 @@ const index = Array.from(document.querySelectorAll('article'), card => {
   const text = [preview.textContent, card.dataset.alias, byStation.get(card.id)].join(' ')
   return {card, text: fold(text)}
 })
+
+// One bookmark per handbook location. A stored value can only select a
+// published article, never navigate to arbitrary content or open an answer.
+const bookmark = find<HTMLAnchorElement>('bookmark')
+const pinKey = 'infinity-wiki:' + location.pathname
+const places = index.map(({card}) => {
+  const heading = card.querySelector('h3')!
+  const title = heading.textContent!.trim()
+  const bar = document.createElement('div')
+  bar.className = 'topic'
+  heading.before(bar)
+  const pin = document.createElement('button')
+  pin.className = 'pin'
+  pin.type = 'button'
+  pin.setAttribute('aria-label', title + '的书签')
+  pin.onclick = () => {
+    const next = pinned === card.id ? '' : card.id
+    const y = pin.getBoundingClientRect().top
+    let saved = true
+    try {
+      if (next) localStorage.setItem(pinKey, next)
+      else localStorage.removeItem(pinKey)
+    } catch { saved = false }
+    mark(next, saved)
+    // The bookmark above the contents may have just taken up a line.
+    // Keep the article being read at its original position.
+    scrollBy(0, pin.getBoundingClientRect().top - y)
+  }
+  bar.append(heading, pin)
+  return {pin, title, id: card.id}
+})
+let pinned = ''
+function mark(key: string, saved = true) {
+  const place = places.find(p => p.id === key)
+  pinned = place?.id ?? ''
+  bookmark.hidden = !place
+  if (place) {
+    bookmark.href = '#' + place.id
+    bookmark.textContent = (saved ? '书签' : '临时书签') + '　·　' + place.title + '　↓'
+  } else {
+    bookmark.removeAttribute('href')
+    bookmark.textContent = ''
+  }
+  for (const {id, pin} of places) {
+    const active = pinned === id
+    pin.setAttribute('aria-pressed', String(active))
+    pin.textContent = active ? (saved ? '已标记' : '仅本次') : '放书签'
+  }
+}
+let last = ''
+try { last = localStorage.getItem(pinKey) ?? '' } catch { /* file URLs or private browsing */ }
+mark(last)
+window.addEventListener('storage', e => {
+  if (!e.key || e.key === pinKey) mark(e.newValue ?? '')
+})
+
 function filter() {
   const keys = query.value.trim().split(/\s+/).map(fold).filter(Boolean)
   let count = 0

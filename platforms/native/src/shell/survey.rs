@@ -14,6 +14,7 @@ pub(super) struct Survey {
     balance: bool,
     narrows: bool,
     caustic: bool,
+    guide: bool,
     returning: bool,
     armillary: bool,
     documents: bool,
@@ -39,6 +40,7 @@ impl Survey {
             .then(|| Self {
                 documents: plan.stop.is_some() && std::env::var_os("INFINITY_DOCUMENT_TEST").is_some(),
                 armillary: plan.stop.is_some() && std::env::var_os("INFINITY_ARMILLARY_TEST").is_some(),
+                guide: plan.stop.is_some() && std::env::var_os("INFINITY_GUIDE_TEST").is_some(),
                 caustic: plan.stop.is_some() && std::env::var_os("INFINITY_CAUSTIC_TEST").is_some(),
                 returning: plan.stop.is_some() && std::env::var_os("INFINITY_RETURNING_TEST").is_some(),
                 narrows: plan.stop.is_some() && std::env::var_os("INFINITY_NARROWS_TEST").is_some(),
@@ -65,6 +67,10 @@ impl Survey {
         crate::simulator::submitted(app.r.presented);
         let view = app.screen();
         let control = match view {
+            "home" if self.guide => "wiki",
+            "guide" if self.guide => "wiki-back",
+            "armillary" if self.guide && app.spot("post-close").is_some() => "post-close",
+            "armillary" if self.guide => "orbit-back",
             "home" if self.documents && app.spot("open-file").is_some() => "open-file",
             "home" if self.documents => "inbox",
             "axiom" if self.documents => "proof-back",
@@ -145,6 +151,8 @@ impl Survey {
             "relay" if self.travel => "relay-end",
             "chamber" if self.travel && app.spot("m0").is_some() => "m0",
             "sandbox" | "studio" if self.travel => "back",
+            "guide" if app.spot("wiki-first").is_some() => "wiki-first",
+            "guide" => "wiki-exit",
             "home" => "letter",
             "letter" if app.spot("add-layer").is_some() => "add-layer",
             "letter" => "send-star",
@@ -158,6 +166,7 @@ impl Survey {
         // The ferry observation contains only the numeric dial, time,
         // navigation and validation fields. It runs in timed checks only.
         let flight = match view {
+            "guide" | "armillary" if self.guide => Some(app.peek()),
             "chamber" if self.acoustic && control!="ruler" => app.acoustic_measure(),
             "sonar" if self.acoustic => Some(app.peek()),
             "axiom" if self.documents => app.handoff_measure(),
@@ -225,6 +234,22 @@ impl Survey {
                     && let Some(pt) = app.spot("close-inbox").and_then(|r| center(r, size, scale))
                 {
                     log::info!("PROBE hit home close-inbox {} {} {} {}", pt[0], pt[1], size.0, size.1);
+                }
+            }
+            if self.guide && let Some(status) = &next.flight {
+                log::info!("PROBE measure {view} {status}");
+                let hit = |name: &str| {
+                    if let Some([x, y]) = app.spot(name).and_then(|r| center(r, size, scale)) {
+                        log::info!("PROBE hit {view} {name} {x} {y} {} {}", size.0, size.1);
+                    }
+                };
+                if view == "guide" {
+                    for name in ["wiki-first", "wiki-contents", "wiki-pin", "wiki-mark", "wiki-search", "wiki-prev", "wiki-next", "wiki-exit"] {
+                        hit(name);
+                    }
+                    for index in 0..40 {
+                        hit(&format!("wiki-item:{index}"));
+                    }
                 }
             }
             if (self.armillary || self.balance || self.narrows || self.caustic || self.returning) && let Some(value) = next.flight.as_ref() {
@@ -411,6 +436,11 @@ impl Survey {
             }
             if self.optics && view == "bezel" && let Some(value) = next.flight.as_ref() {
                 log::info!("PROBE clock {value}");
+            }
+            if view == "home" && control == "letter"
+                && let Some([x, y]) = app.spot("wiki").and_then(|r| center(r, size, scale))
+            {
+                log::info!("PROBE hit home wiki {x} {y} {} {}", size.0, size.1);
             }
             log::info!("PROBE hit {view} {control} {} {} {} {}", at[0], at[1], size.0, size.1);
             if self.optics {

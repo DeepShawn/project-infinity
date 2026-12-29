@@ -108,6 +108,9 @@ jobs:
       - name: X11 双星透镜、同船底片与接入渡口
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/caustic_check.py target/release/infinity proof/caustic
+      - name: X11 玩家 Wiki、断星原题与阅读书签
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/guide_check.py target/release/infinity proof/guide
       - name: X11 一球三史、同刻与先果
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/returning_check.py target/release/infinity proof/returning

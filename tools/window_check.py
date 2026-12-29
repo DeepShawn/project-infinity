@@ -119,7 +119,9 @@ def confirm(folder, android, *, api26=False):
         if probe["method"] not in ("ps", "pidof"):
             raise RuntimeError("Unknown process check")
         healthy(log, data["pid"], probe["pid"], android=android)
-    sequence = [("title", "home", "letter"), ("letter", "letter", "send-star"),
+    sequence = [("wiki", "home", "wiki"), ("book", "guide", "wiki-first"),
+                ("first", "guide", "wiki-exit"),
+                ("title", "home", "letter"), ("letter", "letter", "send-star"),
                 ("impact", "sandbox", "collect"), ("filters", "letter", "add-layer")]
     if android:
         if api26:
@@ -141,7 +143,9 @@ def confirm(folder, android, *, api26=False):
     if android and not api26 and (steps[0]["width"] >= steps[0]["height"]
                     or any(s["width"] <= s["height"] for s in steps[-2:])):
         raise RuntimeError("Expected portrait, then landscape before and after resume")
-    if len({s["sha256"] for s in steps[:4]}) < 4:
+    if len({s["sha256"] for s in steps[:3]}) != 3:
+        raise RuntimeError("Missing distinct native handbook views")
+    if len({s["sha256"] for s in steps[3:7]}) < 4:
         raise RuntimeError("Screenshots did not change")
     for step in steps:
         name = step["name"]
@@ -259,6 +263,9 @@ class Window:
                 f.write(self.shell(*args))
 
     def play(self, *, api26=False):
+        self.tap(self.hit("wiki", "home", "wiki"))
+        self.tap(self.hit("book", "guide", "wiki-first"))
+        self.tap(self.hit("first", "guide", "wiki-exit"))
         self.tap(self.hit("title", "home", "letter"))
         self.tap(self.hit("letter", "letter", "send-star"))
         self.tap(self.hit("impact", "sandbox", "collect"))

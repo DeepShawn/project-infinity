@@ -194,12 +194,16 @@ try {
     assert.equal(stations,24)
     assert.equal(answers,0)
     assert.equal(await book.locator('#edition').textContent(),result.build)
+    await book.locator('#rift .pin').tap()
+    const bookmark=await book.locator('#bookmark').getAttribute('href')
+    assert.equal(bookmark,'#rift')
+    assert.equal(await book.locator('#rift .pin').getAttribute('aria-pressed'),'true')
     await picture('offline-wiki')
     const read=await stamp()
     assert.deepEqual(read,opened)
     await page.getByRole('button',{name:'返回游戏'}).tap()
     await page.waitForFunction(n=>window.infinity.frames>n,opened[0])
-    result.wiki={match,articles,stations,answers,opened,read,resumed:await stamp()}
+    result.wiki={match,articles,stations,answers,bookmark,opened,read,resumed:await stamp()}
   }
   await tap('letter')
   await enter('letter')
