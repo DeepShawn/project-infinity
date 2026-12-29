@@ -30,6 +30,7 @@ if __package__:
     from .narrows_check import complete as confirm_narrows
     from .returning_check import complete as confirm_returning, inspect_rift
     from .guide_check import complete as confirm_guide
+    from .room_guide_check import complete as confirm_room_guide
     from .twins_check import complete as confirm_twins
     from .righting_check import complete as confirm_righting
     from .caustic_check import complete as confirm_camera, inspect_plate
@@ -53,6 +54,7 @@ else:
     from narrows_check import complete as confirm_narrows
     from returning_check import complete as confirm_returning, inspect_rift
     from guide_check import complete as confirm_guide
+    from room_guide_check import complete as confirm_room_guide
     from twins_check import complete as confirm_twins
     from righting_check import complete as confirm_righting
     from caustic_check import complete as confirm_camera, inspect_plate
@@ -846,6 +848,8 @@ def native(folder, out):
             shutil.copyfile(proof / "righting/righting.json", out / "native-righting.json")
             confirm_twins(proof / "twins")
             shutil.copyfile(proof / "twins/twins.json", out / "native-twins.json")
+            confirm_room_guide(proof / "room-guide")
+            shutil.copyfile(proof / "room-guide/room-guide.json", out / "native-room-guide.json")
             confirm_guide(proof / "guide")
             shutil.copyfile(proof / "guide/guide.json", out / "native-guide.json")
             confirm_camera(proof / "caustic")

@@ -5,6 +5,8 @@ declare const __BUILD__: string
 const find = <E extends HTMLElement>(id: string) => document.getElementById(id) as E
 const query = find<HTMLInputElement>('q')
 const status = find('matches')
+const direct = find<HTMLAnchorElement>('direct')
+const destinations = new Map<string, HTMLElement>()
 const clear = find('clear')
 const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('nav a'))
 const sections = Array.from(document.querySelectorAll('section'))
@@ -13,8 +15,17 @@ const byStation = new Map(Array.from(document.querySelectorAll<HTMLAnchorElement
 const fold = (value: string) => value.normalize('NFKC').toLowerCase().replace(/\s+/g, '')
 const index = Array.from(document.querySelectorAll('article'), card => {
   const preview = card.cloneNode(true) as HTMLElement
-  for (const hidden of preview.querySelectorAll('details.answer, .stations')) hidden.remove()
-  const text = [preview.textContent, card.dataset.alias, byStation.get(card.id)].join(' ')
+  for (const hidden of preview.querySelectorAll('details.answer, .stations, .room-list')) hidden.remove()
+  const station = byStation.get(card.id)
+  if (station) destinations.set(station, card)
+  // A bare two-digit number selects a station. Chamber numbers include 第.
+  const title = card.querySelector('h3')!.textContent!.trim()
+  if (card.id.startsWith('room-') && title.startsWith('第')) {
+    const [number, name] = title.split('　')
+    const numbers = card.dataset.alias?.split(/\s+/).filter(s => /^第.+[关间]$/.test(s)) ?? []
+    for (const key of [name, number, title, ...numbers]) destinations.set(fold(key), card)
+  }
+  const text = [preview.textContent, card.dataset.alias, station].join(' ')
   return {card, text: fold(text)}
 })
 
@@ -84,6 +95,15 @@ function filter() {
     section.hidden = !section.querySelector('article:not([hidden])')
     links.find(link => link.hash === '#' + section.id)!.hidden = section.hidden
   }
+  const target = destinations.get(keys.join(''))
+  direct.hidden = !target || target.hidden
+  if (target && !target.hidden) {
+    direct.href = '#' + target.id
+    direct.textContent = '直达　' + target.querySelector('h3')!.textContent!.trim() + '　↓'
+  } else {
+    direct.removeAttribute('href')
+    direct.textContent = ''
+  }
   find('chapters').hidden = !count
   clear.hidden = !query.value
   status.textContent = keys.length === 0 ? '' : count
@@ -104,6 +124,11 @@ query.addEventListener('keydown', e => {
   if (e.isComposing) return
   if (e.key === 'Escape') escape()
   if (e.key === 'Enter' && query.value.trim()) {
+    if (!direct.hidden) {
+      query.blur()
+      direct.click()
+      return
+    }
     const first = document.querySelector<HTMLElement>('article:not([hidden])')
     if (first) {
       query.blur()

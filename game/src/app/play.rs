@@ -460,18 +460,38 @@ impl Play {
         use super::motion::{SPIN,TILT};
         (u8::from(self.sensor) * TILT) | (u8::from(self.twist) * SPIN)
     }
+    pub(super) fn article(&self) -> String {
+        // A relay attempt intentionally has no progress-bearing Origin. Its
+        // validated source can still select the same public instructions.
+        if self.visitor {
+            if let Some(i) = self.source.as_ref().and_then(Source::number) {
+                return format!("room-{}", levels::STAGES[i].id);
+            }
+            if matches!(self.source, Some(Source::Maze { .. })) {
+                return "maze".into();
+            }
+        }
+        match &self.origin {
+            Origin::Stage(i) | Origin::Law { stage: i, .. } => format!("room-{}", levels::STAGES[*i].id),
+            Origin::Maze { .. } => "maze".into(),
+            Origin::Weft { .. } => "loom".into(),
+            Origin::Courier => "letter".into(),
+            Origin::Draft | Origin::Other(_) => "paper".into(),
+        }
+    }
     fn menu(&mut self, cx: &mut Cx) -> Go {
         let mut go = Go::Stay;
         let name = self.s.level().name.clone();
         let ask = self.origin.stage().is_some() && self.asked.is_none();
         let guiding = self.guide.is_some();
+        let wiki = cx.host.caps().wiki;
         let tilts = self.allowed(power::TILT) || self.allowed(power::TURN);
         let mut p = cx.pen();
         let [l, top, r, b] = p.safe;
         let (w, h, u) = (p.w - l - r, p.h - top - b, p.u);
         p.dim(id("menu"), 0.72);
         let relay = self.source.is_some() && self.s.outside.is_none();
-        let rows = 3.0 + (ask || guiding) as u8 as f32 + tilts as u8 as f32 + relay as u8 as f32;
+        let rows = 3.0 + wiki as u8 as f32 + (ask || guiding) as u8 as f32 + tilts as u8 as f32 + relay as u8 as f32;
         let side = w > 475.0 * u && h < 480.0 * u;
         let compact = !side && h < (152.0 + rows * 46.0) * u;
         let hx = l + w * if side { 0.25 } else { 0.5 };
@@ -488,11 +508,15 @@ impl Play {
         p.spaced(hx, title, px, 0.22, &name, Align::Center, of(IVORY, 1.0));
         if self.visitor { p.text(hx, title + 19.0 * u, 12.0 * u, "接力 · 独立尝试", Align::Center, of(BRASS, 0.98)); }
         let mut y = y0 + head + 0.5 * step + 5.0 * u;
+        let label = (17.0 * u).max(17.0).min(0.49 * step).min(width / 10.2);
         let mut item = |p: &mut Pen, k: &str, s: &str| {
-            let color = if k == "relay" { BRASS } else { IVORY };
-            let r = p.word(id(k), x, y, 17.0 * u, 0.22, s, of(color, 0.96)); y += step; r
+            let color = if matches!(k, "relay" | "room-wiki") { BRASS } else { IVORY };
+            let r = p.word(id(k), x, y, label, 0.22, s, of(color, 0.96)); y += step; r
         };
         if item(&mut p, "m0", "继续") || p.touch.struck(Key::Escape) || p.touch.back { self.sheet = Sheet::None }
+        if wiki && (item(&mut p, "room-wiki", "本关攻略") || p.touch.struck(Key::H)) {
+            return super::handbook(cx.host, &self.article());
+        }
         if item(&mut p, "m1", "重新开始") { self.restart(); return Go::Stay }
         if (ask || guiding) && item(&mut p, "m2", if guiding { "送走先知" } else { "请先知带路" }) {
             self.sheet = Sheet::None;
@@ -519,7 +543,7 @@ impl Play {
                 y += step;
             }
         }
-        if p.word(id("m4"), x, y, 17.0 * u, 0.22, "离开", of(IVORY, 0.92)) { go = Go::Pop(Reply::Left) }
+        if p.word(id("m4"), x, y, label, 0.22, "离开", of(IVORY, 0.92)) { go = Go::Pop(Reply::Left) }
         go
     }
 
@@ -822,9 +846,9 @@ impl Screen for Play {
         true
     }
     fn hide(&mut self, cx: &mut Cx) {
-        if self.checkpoint().is_some() && self.over.is_none() && self.s.now().tick > 120 {
-            if self.s.outside.is_some() { self.s.give_up() }
-            let mut s = self.s.store();
+        let last = self.s.outside.as_ref().map_or(self.s.now().tick, |o| o.from);
+        if self.checkpoint().is_some() && self.over.is_none() && last > 120 {
+            let mut s = self.s.bookmark();
             let o = match &self.origin { Origin::Stage(i) => (0u8, *i as u64, String::new()), Origin::Law { law, stage } => (4, *stage as u64, law.to_string()), Origin::Maze { seed, run } => (1, *seed, run.to_string()), Origin::Other(t) => (2, 0, t.clone()), Origin::Draft | Origin::Courier | Origin::Weft { .. } => (3, 0, String::new()) };
             s.put(b"FROM", &o);
             cx.host.save("visit", Some(&s.encode()));
@@ -855,6 +879,28 @@ pub(super) fn portable_visit(b: &[u8]) -> Option<Vec<u8>> {
     let game = resume(b)?;
     if game.s.now().done { return None }
     Reel::capture(&game.s, game.source?)?.encode()
+}
+
+#[cfg(test)]
+mod article_tests {
+    use super::*;
+
+    #[test]
+    fn guests_can_see_directions_without_owning_the_stage() {
+        let check = |source: Source, expected: &str| {
+            let s = Session::new(source.level().unwrap());
+            let p = Play::takeover(s, source, false);
+            assert_eq!(p.article(), expected);
+            assert!(p.guest_attempt());
+            assert_eq!(p.checkpoint(), None);
+            assert_eq!(p.origin.stage(), None);
+        };
+        for (i, stage) in levels::STAGES.iter().enumerate() {
+            check(Source::stage(i, None).unwrap(), &format!("room-{}", stage.id));
+        }
+        check(Source::Maze { seed: 3, run: 2 }, "maze");
+        check(Source::Drawing(Box::new(crate::draft::Plan::example(1))), "paper");
+    }
 }
 
 #[cfg(test)]

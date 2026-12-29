@@ -114,6 +114,9 @@ jobs:
       - name: X11 按星港实测偏角转身、回放与归港
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/righting_check.py target/release/infinity proof/righting
+      - name: X11 暂停后查本关攻略，夹书签再回到原时刻
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/room_guide_check.py target/release/infinity proof/room-guide
       - name: X11 玩家 Wiki、断星原题与阅读书签
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/guide_check.py target/release/infinity proof/guide

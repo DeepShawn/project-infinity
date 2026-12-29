@@ -1,5 +1,6 @@
 import {expect, test} from '@playwright/test'
 import {Game} from './game'
+import {rooms} from './room-data'
 import {readFileSync} from 'node:fs'
 
 // The game owns the names and positions. A stale index can strand a player
@@ -15,7 +16,12 @@ test('玩家 Wiki · 按星盘找路，保留谜底，查词后能继续读 @lay
   await expect(page.locator('#q')).toBeVisible()
   await expect(page.locator('h1')).toHaveText('从第一颗星出发')
   const count = await page.locator('article').count()
-  expect(count).toBeGreaterThanOrEqual(42)
+  expect(count).toBeGreaterThanOrEqual(63)
+  expect(rooms).toHaveLength(20)
+  await expect(page.locator('.room-list a')).toHaveText(rooms.map((e,i)=>'第 '+(i+1)+' 间　'+e.level))
+  expect(await page.locator('.room-list a').evaluateAll(a=>a.map(e=>e.getAttribute('href'))))
+    .toEqual(rooms.map(r=>'#'+r.id))
+  await expect(page.locator('#rooms .answer[open]')).toHaveCount(0)
   await expect(page.locator('.lesson')).toHaveAttribute('href','#twins')
   await expect(page.locator('#twins .answer p:visible')).toHaveCount(0)
   expect(labels).toHaveLength(24)
@@ -26,7 +32,7 @@ test('玩家 Wiki · 按星盘找路，保留谜底，查词后能继续读 @lay
       dead: anchors.filter(a => !document.getElementById(a.hash.slice(1))).map(a => a.href),
       unique: new Set(Array.from(document.querySelectorAll('[id]'),e=>e.id)).size === document.querySelectorAll('[id]').length,
       tooWide: document.documentElement.scrollWidth > window.innerWidth,
-      tooSmall: Array.from(document.querySelectorAll('summary, nav a, .stations a, .pin')).some(el=>el.getBoundingClientRect().height<43)
+      tooSmall: Array.from(document.querySelectorAll('summary, nav a, .stations a, .room-list a, .pin')).some(el=>el.getBoundingClientRect().height<43)
     }
   })
   expect(full).toEqual({dead:[],unique:true,tooWide:false,tooSmall:false})

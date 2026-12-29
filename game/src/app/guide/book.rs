@@ -26,6 +26,7 @@ pub(super) struct Page {
     pub chapter: bool,
     pub station: Option<&'static str>,
     index: String,
+    addresses: Vec<String>,
 }
 
 impl Page {
@@ -37,6 +38,7 @@ impl Page {
             station: None,
             items: vec![],
             index: String::new(),
+            addresses: vec![],
         }
     }
 
@@ -89,7 +91,18 @@ impl Book {
                         chapter = at;
                     } else {
                         pages[chapter].push(label, Ink::Link(at));
-                        page.index = fold(label) + &fold(fields.next().unwrap());
+                        let aliases = fields.next().unwrap();
+                        page.index = fold(label) + &fold(aliases);
+                        if text.starts_with("room-") && label.starts_with('第') {
+                            let (number, name) = label.split_once('　').unwrap();
+                            page.addresses = vec![fold(number), fold(name), fold(label)];
+                            page.addresses.extend(
+                                aliases
+                                    .split_whitespace()
+                                    .filter(|s| s.starts_with('第') && s.ends_with(['间', '关']))
+                                    .map(fold),
+                            );
+                        }
                         article = at;
                     }
                     pages.push(page);
@@ -118,7 +131,7 @@ impl Book {
                     pages[at].push(label, Ink::Link(0));
                     // Station numbers belong to the destination. A cross-link's
                     // surrounding paragraph already contains its own anchor text.
-                    if op == "L" {
+                    if op == "L" || pages[article].key == "room-index" {
                         continue;
                     }
                 }
@@ -162,11 +175,12 @@ impl Book {
     pub fn search(&mut self, text: &str) -> usize {
         let words: Vec<_> = text.split_whitespace().map(fold).collect();
         let mut results = Vec::new();
-        let mut station = None;
+        let key = words.concat();
+        let mut direct = None;
         for (i, page) in self.pages.iter().enumerate() {
             if page.article() && words.iter().all(|w| page.index.contains(w)) {
-                if words.len() == 1 && page.station == Some(words[0].as_str()) {
-                    station = Some(results.len());
+                if page.station == Some(&key) || page.addresses.contains(&key) {
+                    direct = Some(results.len());
                 }
                 results.push(Entry {
                     label: page.title,
@@ -174,8 +188,8 @@ impl Book {
                 });
             }
         }
-        if let Some(j) = station {
-            results.swap(0, j);
+        if let Some(j) = direct {
+            results[..=j].rotate_right(1);
         }
         let count = results.len();
         if count == 0 {
@@ -207,7 +221,7 @@ mod tests {
                 articles.push(i);
             }
         }
-        assert_eq!(articles.len(), 42);
+        assert_eq!(articles.len(), 63);
         let mut numbers: Vec<_> = articles
             .iter()
             .filter_map(|&i| b.pages[i].station)
@@ -224,10 +238,47 @@ mod tests {
                 .filter(|it| matches(it.ink))
                 .count()
         };
-        assert_eq!(count(|i| matches!(i, Ink::Answer(_))), 11);
-        assert_eq!(count(|i| matches!(i, Ink::Hint(_))), 20);
+        assert_eq!(count(|i| matches!(i, Ink::Answer(_))), 31);
+        assert_eq!(count(|i| matches!(i, Ink::Hint(_))), 40);
         assert_eq!(count(|i| matches!(i, Ink::Card(_))), 7);
         assert_eq!(count(|i| matches!(i, Ink::Link(0))), 0);
+    }
+
+    #[test]
+    fn each_chamber_has_a_direct_entry_by_title_and_number() {
+        let mut b = Book::new();
+        for (i, stage) in crate::levels::STAGES.iter().enumerate() {
+            let key = crate::app::play::Play::stage(i).article();
+            let j = b.bookmark(key.as_bytes()).unwrap();
+            let title = format!("第 {} 间　{}", i + 1, stage.name);
+            assert_eq!(b.pages[j].title, title);
+            let links = &b.pages[j].items;
+            assert_eq!(
+                links
+                    .iter()
+                    .filter(|it| matches!(it.ink, Ink::Hint(_)))
+                    .count(),
+                1
+            );
+            assert_eq!(
+                links
+                    .iter()
+                    .filter(|it| matches!(it.ink, Ink::Answer(_)))
+                    .count(),
+                1
+            );
+            for term in [&title, stage.name, &format!("第 {} 关", i + 1)] {
+                assert_ne!(b.search(term), 0);
+                assert_eq!(b.pages[b.results].items[0].ink, Ink::Link(j), "{term}");
+            }
+        }
+        for term in ["第十关", "第十间", "第１０间", "平行线"] {
+            assert_ne!(b.search(term), 0);
+            assert_eq!(
+                b.pages[b.results].items[0].ink,
+                Ink::Link(b.find("room-lines"))
+            );
+        }
     }
 
     #[test]
@@ -265,7 +316,7 @@ mod tests {
         assert_eq!(b.search("2.1837"), 0);
         assert_eq!(b.search("15 → 22 → 01"), 0);
         assert_eq!(b.search("4oieVw"), 0);
-        assert_eq!(b.search("    "), 42);
+        assert_eq!(b.search("    "), 63);
         let t = &b.pages[b.find("triangle")];
         let Ink::Answer(id) = t.items.last().unwrap().ink else {
             panic!()

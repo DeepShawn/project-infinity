@@ -117,7 +117,7 @@ section { padding-bottom: 2.8rem; counter-increment: chapter; }
 article { border-top: 1px solid var(--edge); padding: 1.4rem 0 1.75rem; overflow-wrap: anywhere; }
 h3 { font-size: 1.21rem; letter-spacing: .03em; line-height: 1.6; }
 .topic { display: flex; gap: .75rem; align-items: center; justify-content: space-between; }
-.pin, #bookmark { color: var(--blue); min-height: 44px; }
+.pin, #direct, #bookmark { color: var(--blue); min-height: 44px; }
 .pin { flex: none; font-size: .865rem; padding: 0 .25rem; }
 .pin::before {
   display: inline-block;
@@ -131,8 +131,8 @@ h3 { font-size: 1.21rem; letter-spacing: .03em; line-height: 1.6; }
 }
 .pin[aria-pressed=true], #bookmark { color: var(--gold); }
 .pin[aria-pressed=true]::before { clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 73%, 0 100%); }
-#bookmark { display: flex; align-items: center; padding: .5rem .1rem; text-decoration: none; overflow-wrap: anywhere; }
-#bookmark:hover, .pin:hover { text-decoration: underline; }
+#direct, #bookmark { display: flex; align-items: center; padding: .5rem .1rem; text-decoration: none; overflow-wrap: anywhere; }
+#direct:hover, #bookmark:hover, .pin:hover { text-decoration: underline; }
 article:target { border-top-color: var(--gold); }
 article:target h3, strong { color: #ffdaaa; }
 article p, ul, ol { margin: .72rem 0 0; }
@@ -189,8 +189,28 @@ footer { border-top: 1px solid var(--edge); flex-wrap: wrap; gap: .52rem; font-s
 }
 @media print {
   :root { color-scheme: light; }
-  header, .cover svg, .search, #matches, #bookmark, .pin, nav, .first, footer { display: none; }
+  header, .cover svg, .search, #matches, #direct, #bookmark, .pin, nav, .first, footer { display: none; }
   body, .reader, section, article, details, details p { display: block !important; }
   * { color: #141414 !important; background: none !important; }
   article { break-inside: avoid; }
 }
+
+/* Direct links to the twenty playable rooms. Preserve room numbers as text
+   when filtering, printing or reading the page without scripts. */
+.room-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0 .9rem;
+  list-style: none;
+  padding-inline-start: 0;
+}
+.room-list li { margin: 0; }
+.room-list a {
+  display: flex;
+  align-items: center;
+  min-height: 46px;
+  border-bottom: 1px solid #33404a;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+.room-list a:is(:hover, :focus-visible) { color: var(--gold); }

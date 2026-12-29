@@ -1,6 +1,6 @@
 /** A same-origin reader over the game, with an independent way out even
  * when the offline copy is damaged. No second engine, worker or GPU device. */
-export function handbook(finish: (code?: string) => void): HTMLDialogElement {
+export function handbook(finish: (code?: string) => void, key = ''): HTMLDialogElement {
   const modal = document.createElement('dialog')
   modal.className = 'handbook'
   modal.setAttribute('aria-label', '玩家 Wiki')
@@ -15,7 +15,8 @@ export function handbook(finish: (code?: string) => void): HTMLDialogElement {
   header.append(title, back)
   const frame = document.createElement('iframe')
   frame.title = '掌中无限玩家手册'
-  frame.src = './wiki.html'
+  const chapter = /^[a-z][a-z0-9-]{0,47}$/.test(key) ? key : ''
+  frame.src = './wiki.html' + (chapter ? '#' + chapter : '')
   const message = document.createElement('p')
   message.textContent = '正在打开手册。打不开时请联网修复离线副本。'
   let code: string | undefined
@@ -25,6 +26,9 @@ export function handbook(finish: (code?: string) => void): HTMLDialogElement {
     if (!content || !win || !content.getElementById('chapters')) return
     message.hidden = true
     content.documentElement.classList.add('inside')
+    // Apply the anchor after switching to the shorter embedded header.
+    // The top-level history and the player's own bookmark remain untouched.
+    if (chapter) content.getElementById(chapter)?.scrollIntoView()
     content.addEventListener('keydown', e => {
       if (e.key === 'Escape' && !e.isComposing && content.activeElement?.tagName !== 'INPUT') {
         e.preventDefault()

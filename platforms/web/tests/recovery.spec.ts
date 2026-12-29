@@ -24,8 +24,15 @@ test('前台失去 WebGL 设备后，重建沙盒并接着演算', async ({ page
   await next
   await page.waitForFunction(() => ((window as unknown as Live).infinity?.frames ?? 0) > 2)
   await g.reaches('sandbox')
-  expect(await g.peek()).toMatchObject({ scene: 'eight', bodies: 3, lines: before.lines, active: before.active })
-  await expect.poll(async () => Number((await g.peek()).tick)).toBeGreaterThan(Number(before.tick))
+  // Loading a world intentionally stops the clock. Browser timing alone
+  // must not decide whether we pass: verify the saved instant, then play.
+  const paused = await g.peek()
+  expect(paused).toMatchObject({ scene: 'eight', bodies: 3, lines: before.lines, active: before.active, lever: 0 })
+  expect(Number(paused.tick)).toBeGreaterThanOrEqual(Number(before.tick))
+  await g.spot('lever')
+  expect((await g.peek()).tick).toBe(paused.tick)
+  await g.tap('lever')
+  await expect.poll(async () => Number((await g.peek()).tick)).toBeGreaterThan(Number(paused.tick))
   expect(await page.evaluate(() => sessionStorage.getItem('losses'))).toBe('1')
   g.clean()
 })

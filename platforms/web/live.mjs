@@ -190,7 +190,7 @@ try {
     const articles=await book.locator('article:visible').count()
     const stations=await book.locator('.stations a').count()
     const answers=await book.locator('details.answer[open]').count()
-    assert.ok(articles>=42)
+    assert.ok(articles>=63)
     assert.equal(stations,24)
     assert.equal(answers,0)
     assert.equal(await book.locator('#edition').textContent(),result.build)
@@ -398,6 +398,38 @@ try {
   await tap('enter')
   await enter('chamber')
   await page.waitForFunction(() => JSON.parse(window.infinity.game.peek()).tick > 4)
+  // Try the directions from inside the room before starting the ruler.
+  // The station article pinned at the start must remain the bookmark.
+  {
+    // The guide suspends rendering. Complete the room's fade-in before
+    // suspending, so a screenshot never waits on an intentionally frozen fade.
+    await page.waitForFunction(()=>!JSON.parse(window.infinity.game.stats()).transitioning)
+    await tap('pause')
+    await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).paused)
+    const held=await read()
+    assert.equal(held.level,'换尺')
+    await tap('room-wiki')
+    const book=page.frameLocator('dialog.handbook iframe')
+    const article=book.locator('#room-spindle')
+    const heading=article.locator('h3')
+    await heading.waitFor()
+    await book.locator('html.inside').waitFor()
+    assert.equal(await book.locator('#bookmark').getAttribute('href'),'#rift')
+    assert.equal(await book.locator('details[open]').count(),0)
+    assert.equal(await heading.evaluate(el=>el.getBoundingClientRect().top>=0 &&
+      el.getBoundingClientRect().bottom<=el.ownerDocument.defaultView.innerHeight),true)
+    await article.locator('details:not(.answer) summary').tap()
+    await article.locator('details:not(.answer) p').waitFor({state:'visible'})
+    assert.equal(await article.locator('.answer[open]').count(),0)
+    await picture('offline-chamber-guide')
+    await page.getByRole('button',{name:'返回游戏'}).tap()
+    await page.locator('dialog.handbook').waitFor({state:'detached'})
+    const back=await read()
+    assert.deepEqual(back,held)
+    result.roomGuide={article:'room-spindle',held,back}
+    await tap('m0')
+    await page.waitForFunction(t=>JSON.parse(window.infinity.game.peek()).tick>t,held.tick)
+  }
   await tap('ruler')
   const survey = (key, value) => page.waitForFunction(([k, v]) =>
     JSON.parse(window.infinity.game.peek()).meter?.[k] === v, [key, value])

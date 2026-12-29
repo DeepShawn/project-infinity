@@ -109,7 +109,8 @@ pub trait Host {
     fn fullscreen(&mut self) {}
     /// Leaves for the laboratory (see [`Caps::lab`]).
     fn lab(&mut self) {}
-    fn wiki(&mut self) {}
+    /// The key selects a published article. An empty key selects the front page.
+    fn wiki(&mut self, _key: &str) {}
     /// Platforms that can manage an offline copy may expose it here.
     fn edition(&self) -> Option<offline::Edition> { None }
     fn update_pending(&self) -> bool { false }
@@ -121,6 +122,17 @@ pub trait Host {
 }
 
 pub enum Reply { Left, Solved, Ancestor(Box<kin::Return>), Weft(crate::levels::loom::Card) }
+/// Open either reader at the same published article.
+pub(super) fn handbook(host: &mut dyn Host, key: &str) -> Go {
+    #[cfg(target_arch = "wasm32")]
+    {
+        host.wiki(key);
+        Go::Stay
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    Go::Push(Box::new(guide::Reader::open(host, key)))
+}
+
 /// Where to go after this frame.
 pub enum Go { Stay, Push(Box<dyn Screen>), Swap(Box<dyn Screen>), /** Transfer the selected simulation once covered. */ HandOff, Pop(Reply), /** All the way back to the first screen. */ Home }
 pub trait Screen {
@@ -294,7 +306,7 @@ impl App {
         let mut cx = self.cx(0.0, false);
         for s in stack.iter_mut().rev() {
             s.hide(&mut cx);
-            if s.name() != "relay" && !s.guest_attempt() { break }
+            if !matches!(s.name(), "relay" | "guide") && !s.guest_attempt() { break }
         }
         self.stack = stack;
         self.remember();

@@ -171,13 +171,13 @@ function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, grap
   const see = (on: boolean) => { if (on === shown) return; shown = on; safely(() => { if (on) game.show(); else game.hide() }); if (on) { voice.wake(); last = 0 } else voice.rest() }
   // A Rust host callback runs while the game is mutably borrowed. Defer
   // hide/show until that frame has returned. Keep the existing graphics device.
-  page.read = () => queueMicrotask(() => safely(() => {
+  page.read = key => queueMicrotask(() => safely(() => {
     if (reader || document.querySelector('dialog')) return
     reader = handbook(code => {
       reader = undefined
       see(!document.hidden)
       if (code) safely(() => game.open(code))
-    })
+    }, key)
     see(false)
   }))
   document.addEventListener('visibilitychange', () => see(!document.hidden && !reader))

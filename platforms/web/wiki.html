@@ -55,10 +55,11 @@
     <a id="bookmark" hidden></a>
     <div class="search" role="search" hidden>
       <label for="q">查找</label>
-      <input id="q" type="search" placeholder="例如　回声、黑洞、换手机" enterkeyhint="search" autocomplete="off" maxlength="64">
+      <input id="q" type="search" placeholder="关名、第十关、04、换手机" enterkeyhint="search" autocomplete="off" maxlength="64">
       <button type="button" id="clear" hidden>清空</button>
     </div>
     <p id="matches" role="status" aria-live="polite"></p>
+    <a id="direct" hidden></a>
     <div class="reader">
       <nav id="chapters" aria-label="目录">
         <h2>目录</h2>
@@ -66,6 +67,7 @@
         <a href="#atlas">星盘 24 站</a>
         <a href="#time">时间与引力</a>
         <a href="#walk">探索与文明</a>
+        <a href="#rooms">谜题逐关攻略</a>
         <a href="#doors">房间与第四维</a>
         <a href="#light">星光与潮汐</a>
         <a href="#make">创造与分享</a>
@@ -140,7 +142,7 @@
             <ul>
               <li><a href="#land">探索</a>　从星系一直缩放到街道，走近生命。</li>
               <li><a href="#sandbox">沙盒</a>　拨动时间，造一颗星，让它改变另一个未来。</li>
-              <li><a href="#echo">谜题</a>　先走第一间房，再试着让过去的自己帮忙。</li>
+              <li><a href="#room-index">谜题</a>　先走第一间房，再试着让过去的自己帮忙。</li>
               <li><a href="#paper">创作</a>　画一间只有跨到第四维才能走通的房间。</li>
             </ul>
             <p>点游戏首页上沿的「Wiki」能回到这里。点标题下的「星路」找观测和飞行挑战。喜欢按名字选游戏，用 <a href="#atlas">星盘目录</a>。想玩故事，去找希安的信。</p>
@@ -476,6 +478,258 @@
           <article id="phone" data-alias="慢 掉帧 发热 音量 灵敏度 画质 陀螺仪 感应 权限 自动 省电">
             <h3>手机发热或操作不顺</h3>
             <p>首页右上角「设置」可调画质、音量、灵敏度和运动感应。初次建议用自动，发热时改省电。标准、精致、极限会逐步增加绘制负担。横过手机可以换布局。传感器用不了时，重力罗盘仍能直接拖动。</p>
+          </article>
+        </section>
+        <section id="rooms">
+          <h2>谜题逐关攻略</h2>
+          <article id="room-index" data-alias="操作 新手 摇杆 先知 提示 暂停 选关 谜题房">
+            <h3>进了房间，第一步怎么走</h3>
+            <p class="path">首页 → 谜题 → 选一间房</p>
+            <p>左手按住左半屏，往想走的方向推。右手滑动转头。看准要拿的东西，走近再点它。想放下就点右下角的向下箭头。</p>
+            <p>卡住时点左上暂停，再点「本关攻略」。先看蓝色提示，金色解法默认收起。关掉手册后，点「继续」接着走。有键盘时，暂停后按 H 也能查。</p>
+            <p>想看走法，选择「请先知带路」。先知从起点走，房间里自己的操作仍由你控制。再次暂停后可以「送走先知」。</p>
+            <ul class="room-list">
+              <li><a href="#room-wake">第 1 间　醒来</a></li>
+              <li><a href="#room-fold">第 2 间　折叠</a></li>
+              <li><a href="#room-inside">第 3 间　内大于外</a></li>
+              <li><a href="#room-stairs">第 4 间　不可能的楼梯</a></li>
+              <li><a href="#room-walls">第 5 间　落向墙壁</a></li>
+              <li><a href="#room-fourth">第 6 间　第四个方向</a></li>
+              <li><a href="#room-key">第 7 间　太长的钥匙</a></li>
+              <li><a href="#room-echo">第 8 间　回声</a></li>
+              <li><a href="#room-loan">第 9 间　因果借贷</a></li>
+              <li><a href="#room-lines">第 10 间　平行线</a></li>
+              <li><a href="#room-size">第 11 间　大与小</a></li>
+              <li><a href="#room-light">第 12 间　慢光</a></li>
+              <li><a href="#room-tilt">第 13 间　倾斜</a></li>
+              <li><a href="#room-law">第 14 间　立法</a></li>
+              <li><a href="#room-palm">第 15 间　掌中</a></li>
+              <li><a href="#room-one">第 16 间　归一</a></li>
+              <li><a href="#room-horizon">第 17 间　量到无穷</a></li>
+              <li><a href="#room-spindle">第 18 间　换尺</a></li>
+              <li><a href="#room-chime">第 19 间　合唱时钟</a></li>
+              <li><a href="#room-tower">第 20 间　双生钟楼</a></li>
+            </ul>
+          </article>
+          <article id="room-wake" data-alias="第1关 第一关 第一间 拿箱子 方块 走路 看向哪里 按不住">
+            <h3>第 1 间　醒来</h3>
+            <p>左手在屏幕左边往前拖，右手在右边轻扫转头。先找到一个能拿起的方块。</p>
+            <details><summary>瞄准了却拿不到</summary>
+              <p>走近一点，停下再轻点方块。拿到后右下角会出现放下和投掷两个按钮。</p>
+            </details>
+            <details class="answer"><summary>展开「醒来」解法</summary>
+              <p>走到左前方拿起方块，转向右前的踏板。让方块悬在踏板上方，点向下的箭头。等正前方的门打开，再去门后找终点。</p>
+            </details>
+            <p><a href="#room-index">操作与选关 ↑</a></p>
+          </article>
+          <article id="room-fold" data-alias="第2关 第二关 第二间 缝合 连门 拆门 高台">
+            <h3>第 2 间　折叠</h3>
+            <p>隔着空隙也能点门框。点一扇再点另一扇，看看框里出现了哪里。</p>
+            <details><summary>到了第二个平台就没路了</summary>
+              <p>站到刚出来的门前，朝来时的方向抬头。还有一扇门不在地面上。</p>
+            </details>
+            <details class="answer"><summary>展开「折叠」解法</summary>
+              <p>把远处平台的门和脚边的门连起来，走过去。留在第二座平台，先点半空那扇门，再点刚出来的门。重新穿过去，走向高处的终点。</p>
+            </details>
+            <p><a href="#room-index">操作与选关 ↑</a></p>
+          </article>
+          <article id="room-inside" data-alias="第3关 第三关 第三间 小屋 大殿 室内 外面 拿出来">
+            <h3>第 3 间　内大于外</h3>
+            <p>绕着小屋走一圈，再从入口进去。记住入口在身后哪个方向。</p>
+            <details><summary>里面找不到踏板</summary>
+              <p>带着东西往回走。门的两边相距很近，却没有共用一面墙。</p>
+            </details>
+            <details class="answer"><summary>展开「内大于外」解法</summary>
+              <p>进小屋，一直走到大殿深处拿方块。转身沿原路带出门，走到屋外右边的平台，把方块放上踏板。从方块侧面绕过去，继续向右走。</p>
+            </details>
+            <p><a href="#room-index">操作与选关 ↑</a></p>
+          </article>
+          <article id="room-stairs" data-alias="第4关 第四关 第四间 回到原点 上楼 循环 露台 重接">
+            <h3>第 4 间　不可能的楼梯</h3>
+            <p>先沿连续向上的台阶走一圈。留意最后一道门把你送到了哪一级。</p>
+            <details><summary>怎样跳出循环</summary>
+              <p>看向没有台阶的独立露台。楼梯的上端和下端本来是相接的。</p>
+            </details>
+            <details class="answer"><summary>展开「不可能的楼梯」解法</summary>
+              <p>走完四边，穿过顶端门回到低处。先点东边独立露台上的门，再点脚边的低门。等框内景物变了，穿过低门去露台。</p>
+            </details>
+            <p><a href="#room-index">操作与选关 ↑</a></p>
+          </article>
+          <article id="room-walls" data-alias="第5关 第五关 第五间 天花板 墙面 重力转向">
+            <h3>第 5 间　落向墙壁</h3>
+            <p>进门后松开左手，等脚踩稳，再用右手找下一扇门。</p>
+            <details><summary>第二扇门在哪里</summary>
+              <p>刚才抬头才能看见的那面墙，现在能走上去了。顺着新地面往大殿另一头看。</p>
+            </details>
+            <details class="answer"><summary>展开「落向墙壁」解法</summary>
+              <p>先走进大殿右墙下方的门。落在原来的墙壁上，沿墙走到靠近原天花板的第二扇门。再穿一次，站稳以后沿天花板走向终点。</p>
+            </details>
+            <p><a href="#room-index">操作与选关 ↑</a></p>
+          </article>
+          <article id="room-fourth" data-alias="第6关 第六关 第六间 穿墙 隐 横 第四维 切面 W">
+            <h3>第 6 间　第四个方向</h3>
+            <p>面朝两堵墙，轻点底部写着「横」「隐」的圆环一次。等它转完再横移。</p>
+            <details><summary>绕过第一堵却过不去第二堵</summary>
+              <p>两堵墙的缺口在不同的切面。走到两墙之间，向刚才的反方向横移。</p>
+            </details>
+            <details class="answer"><summary>展开「第四个方向」解法</summary>
+              <p>正对前方并保持朝向。转一次环后横移到第一堵墙的缺口，走过墙再横穿到另一侧的缺口。过第二堵墙后往中间移，等终点显现，转回原切面走进去。</p>
+            </details>
+            <p><a href="#room-index">操作与选关 ↑</a></p>
+          </article>
+          <article id="room-key" data-alias="第7关 第七关 第七间 长杆 过窄门 宽度 横放 两块踏板">
+            <h3>第 7 间　太长的钥匙</h3>
+            <p>拿起长杆后转环，它也跟着转。先放下再转环，杆就留在刚才的朝向。</p>
+            <details><summary>一转回来杆又太宽了</summary>
+              <p>让手空着转回去，再拿起已经变短的杆。每次转环时都面对门。</p>
+            </details>
+            <details class="answer"><summary>展开「太长的钥匙」解法</summary>
+              <p>正对窄门拿起杆，点一次环，放下，等它落地，再转回。捡起眼前的短杆穿门。站在两踏板前的中线上，同样再做一次，让长杆横跨两块踏板，绕到门后。</p>
+            </details>
+            <p><a href="#room-index">操作与选关 ↑</a></p>
+          </article>
+          <article id="room-echo" data-alias="第8关 第八关 第八间 三个人 分身 沙漏 倒带 等多久">
+            <h3>第 8 间　回声</h3>
+            <p>点沙漏，拖时间条，选「从此刻重活」。你之前做过的事会由回声重演。</p>
+            <details><summary>门开得太短</summary>
+              <p>在踏板上多站一会儿再倒流。倒回来之前走过的路也要花时间重演。</p>
+            </details>
+            <details class="answer"><summary>展开「回声」解法</summary>
+              <p>第一趟站在左踏板上等约 15 秒，倒回出发时重活。第二趟去右踏板等约 12 秒，再倒回开头重活。第三趟去中央门前等两道回声都站稳，再走过去。</p>
+            </details>
+            <p><a href="#room-index">操作与选关 ↑</a></p>
+          </article>
+          <article id="room-loan" data-alias="第9关 第九关 第九间 复制方块 借东西 带回过去 消失">
+            <h3>第 9 间　因果借贷</h3>
+            <p>拿着物体进入沙漏，它也能回到较早的时刻。旧的动作还会继续发生。</p>
+            <details><summary>为什么借来的方块消失了</summary>
+              <p>第一趟要让原件留在踏板上一段时间，最后确实拿着它离开。第二趟别打断旧的自己。</p>
+            </details>
+            <details class="answer"><summary>展开「因果借贷」解法</summary>
+              <p>把方块放在右踏板上，等约 12 秒。再拿起它，带着它倒回开头重活。把带来的方块放在左踏板上，等回声压住右边，趁它拿走原件前穿门。</p>
+            </details>
+            <p><a href="#room-index">操作与选关 ↑</a></p>
+          </article>
+          <article id="room-lines" data-alias="第10关 第十关 第十间 分叉 留下这条线 拉杆 门框">
+            <h3>第 10 间　平行线</h3>
+            <p>先去找只能拉一次的拉杆。想同时保留动过和没动过它的两间房，需要在倒流时留下分支。</p>
+            <details><summary>空门框没有亮</summary>
+              <p>把时间条退到碰拉杆之前，确认「留下这条线」显示「是」，再点「从此刻重活」。</p>
+            </details>
+            <details class="answer"><summary>展开「平行线」解法</summary>
+              <p>拉下开关等两秒。留分支退回拉之前。穿过中央门框到另一条线，去左边拿方块。带着它穿门回来，压住右边踏板。绕到中央门后。</p>
+            </details>
+            <p><a href="#room-index">操作与选关 ↑</a></p>
+          </article>
+          <article id="room-size" data-alias="第11关 第十一关 第十一间 放大 缩小 重量 九百公斤">
+            <h3>第 11 间　大与小</h3>
+            <p>从两侧各穿一次门，比较回来时的身高。再看哪一侧靠近需要重量的踏板。</p>
+            <details><summary>人过去了，方块没留住</summary>
+              <p>让手里的方块先越过门面。脚留在这一边，等它出现在远处后放手。</p>
+            </details>
+            <details class="answer"><summary>展开「大与小」解法</summary>
+              <p>拿起靠近出生点的方块，走向右边小门。慢慢把方块推过小门，让它从左边大门出来，落到门外的重踏板上。放手，走右侧通路。</p>
+            </details>
+            <p><a href="#room-index">操作与选关 ↑</a></p>
+          </article>
+          <article id="room-light" data-alias="第12关 第十二关 第十二间 光路 同时 脉冲 接收器">
+            <h3>第 12 间　慢光</h3>
+            <p>光有飞行时间。停下来观察两路光抵达接收器的先后。</p>
+            <details><summary>门只亮一下</summary>
+              <p>控制一段光路的长短。把三扇可接线的门按远近分开看，留意身后那扇。</p>
+            </details>
+            <details class="answer"><summary>展开「慢光」解法</summary>
+              <p>走到右侧光路中段，回头选起点后方偏右的门。走回靠右的近端，再点最靠右一列中离起点近的门。沿中路前进，等同一轮两束光都到达。</p>
+            </details>
+            <p><a href="#room-index">操作与选关 ↑</a></p>
+          </article>
+          <article id="room-tilt" data-alias="第13关 第十三关 第十三间 重力罗盘 迷宫 斜坡 滚球 感应器">
+            <h3>第 13 间　倾斜</h3>
+            <p>用手拖重力罗盘就能控制球。想用手机倾斜，可在暂停菜单打开感应。</p>
+            <details><summary>球总撞在挡板上</summary>
+              <p>先让球慢下来。沿每道隔板走向开口，过了拐角再横移。</p>
+            </details>
+            <details class="answer"><summary>展开「倾斜」解法</summary>
+              <p>球从左侧出发。先从靠近自己的一端绕开第一道隔板，再从远端绕第二道，再从近端绕第三道。把球送到右后方凹处，再沿最右边通道走过去。</p>
+            </details>
+            <p><a href="#room-index">操作与选关 ↑</a></p>
+          </article>
+          <article id="room-law" data-alias="第14关 第十四关 第十四间 引力 负数 律仪 滑杆">
+            <h3>第 14 间　立法</h3>
+            <p>点右侧的圆环按钮打开律仪。改一点引力，观察自己的脚会落在哪里。</p>
+            <details><summary>越过高墙又被挡住</summary>
+              <p>第二段路的障碍和第一段长在不同的面上。等站稳再改。</p>
+            </details>
+            <details class="answer"><summary>展开「立法」解法</summary>
+              <p>把引力调到 −1 附近，等自己站上天花板。越过第一道高墙，在两墙之间改回 +1。落回地面，从后半段下方走出去。</p>
+            </details>
+            <p><a href="#room-index">操作与选关 ↑</a></p>
+          </article>
+          <article id="room-palm" data-alias="第15关 第十五关 第十五间 模型 小门 放大 五千公斤">
+            <h3>第 15 间　掌中</h3>
+            <p>低头看模型，抬头在大房间里找一样的门。试试把小物件送进去。</p>
+            <details><summary>方块卡在模型外面</summary>
+              <p>方块要对齐模型的门洞。放低视角，轻轻前进，看到放大后的方块再松手。</p>
+            </details>
+            <details class="answer"><summary>展开「掌中」解法</summary>
+              <p>捡起左边的小方块，走到右边模型入口前。把它送进小门，让放大的它从大门出来，落到中央的重踏板上。后退让开，绕左边走。</p>
+            </details>
+            <p><a href="#room-index">操作与选关 ↑</a></p>
+          </article>
+          <article id="room-one" data-alias="第16关 第十六关 第十六间 最后一关 回声 切面 门对">
+            <h3>第 16 间　归一</h3>
+            <p>墙后有踏板，墙前有门。先把两边的路线分开想。</p>
+            <details><summary>自己一走开，门就失效</summary>
+              <p>给过去的自己留一份守住踏板的工作。倒流前面对哪个方向，重活时也会带上它。</p>
+            </details>
+            <details class="answer"><summary>展开「归一」解法</summary>
+              <p>转环，沿隐藏方向横移绕过墙，回中间切面，在右边踏板等约 15 秒。倒回开头重活，从墙后沿原路绕回墙前。到左侧门旁等回声踩住踏板，再把两门连起来，穿过放大的出口。</p>
+            </details>
+            <p><a href="#room-index">操作与选关 ↑</a></p>
+          </article>
+          <article id="room-horizon" data-alias="第17关 第十七关 第十七间 换站 留印 无限回廊 测站甲乙">
+            <h3>第 17 间　量到无穷</h3>
+            <p>点右上角「量尺」。读固定测站的结果，改变圈数，观察每一圈加了多长。</p>
+            <details><summary>留了印为什么还没开</summary>
+              <p>甲、乙两站测的是相反方向。切换测站后，要给新读数再留一次印。</p>
+            </details>
+            <details class="answer"><summary>展开「量到无穷」解法</summary>
+              <p>先在甲站留印。切换到乙站，等目标和读数对应，再留印。关掉量尺走向出口。</p>
+            </details>
+            <p><a href="#room-index">操作与选关 ↑</a></p>
+          </article>
+          <article id="room-spindle" data-alias="第18关 第十八关 第十八间 接线 重连 回廊 门宽 量尺">
+            <h3>第 18 间　换尺</h3>
+            <p>在量尺下方轻点两个门端就能重接。连点同一端可以拆线。</p>
+            <details><summary>长度和目标不一样</summary>
+              <p>试着让光从第一间的尽头进第二间，再由第二间的尽头进第一间。</p>
+            </details>
+            <details class="answer"><summary>展开「换尺」解法</summary>
+              <p>按从左到右的次序数四个门端。先点第一个和第四个，再点第三个和第二个。核对测站显示 16 米，点「留印」，关掉量尺出去。</p>
+            </details>
+            <p><a href="#room-index">操作与选关 ↑</a></p>
+          </article>
+          <article id="room-chime" data-alias="第19关 第十九关 第十九间 敲钟 时钟 对拍 星门">
+            <h3>第 19 间　合唱时钟</h3>
+            <p>点右上角「时钟」。敲一个键就过去一拍。看各圈的亮点什么时候落在星门上。</p>
+            <details><summary>两个钟总错开一拍</summary>
+              <p>点「对拍提示」，看看哪个键现在就能敲。可以让较早的声音自己绕回来。</p>
+            </details>
+            <details class="answer"><summary>展开「合唱时钟」解法</summary>
+              <p>从首拍开始，按从上往下的次序各敲一行，再点「到星门」。等两路同时亮，关掉时钟，趁门打开走出去。</p>
+            </details>
+            <p><a href="#room-index">操作与选关 ↑</a></p>
+          </article>
+          <article id="room-tower" data-alias="第20关 第二十关 第二十间 两块踏板 休止 空一拍 合唱 回声">
+            <h3>第 20 间　双生钟楼</h3>
+            <p>先留在出生踏板上排好节奏。要让第二个人去踩另一块踏板。</p>
+            <details><summary>声音对了，门还没开</summary>
+              <p>看看「踏板」后面写的是几块。让过去的你重演敲击，现在的你去右边。</p>
+            </details>
+            <details class="answer"><summary>展开「双生钟楼」解法</summary>
+              <p>从首拍起按第一行、空一拍、第二行、空一拍、第三行。等到星门，再点「倒回首拍」。走到右踏板，等回声奏完后从中路通过。</p>
+            </details>
+            <p><a href="#room-index">操作与选关 ↑</a></p>
           </article>
         </section>
       </div>

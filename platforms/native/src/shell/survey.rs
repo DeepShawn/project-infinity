@@ -15,6 +15,7 @@ pub(super) struct Survey {
     narrows: bool,
     caustic: bool,
     guide: bool,
+    room_guide: bool,
     returning: bool,
     armillary: bool,
     documents: bool,
@@ -40,7 +41,9 @@ impl Survey {
             .then(|| Self {
                 documents: plan.stop.is_some() && std::env::var_os("INFINITY_DOCUMENT_TEST").is_some(),
                 armillary: plan.stop.is_some() && std::env::var_os("INFINITY_ARMILLARY_TEST").is_some(),
-                guide: plan.stop.is_some() && std::env::var_os("INFINITY_GUIDE_TEST").is_some(),
+                guide: plan.stop.is_some() && (std::env::var_os("INFINITY_GUIDE_TEST").is_some()
+                    || std::env::var_os("INFINITY_ROOM_GUIDE_TEST").is_some()),
+                room_guide: plan.stop.is_some() && std::env::var_os("INFINITY_ROOM_GUIDE_TEST").is_some(),
                 caustic: plan.stop.is_some() && std::env::var_os("INFINITY_CAUSTIC_TEST").is_some(),
                 returning: plan.stop.is_some() && std::env::var_os("INFINITY_RETURNING_TEST").is_some(),
                 narrows: plan.stop.is_some() && std::env::var_os("INFINITY_NARROWS_TEST").is_some(),
@@ -67,6 +70,9 @@ impl Survey {
         crate::simulator::submitted(app.r.presented);
         let view = app.screen();
         let control = match view {
+            "home" if self.room_guide => "rooms",
+            "atlas" if self.room_guide => "enter",
+            "chamber" if self.room_guide && app.spot("m0").is_some() => "m0",
             "home" if self.guide => "wiki",
             "guide" if self.guide => "wiki-back",
             "twins" if self.guide && app.spot("twin-close").is_some() => "twin-close",
@@ -170,6 +176,7 @@ impl Survey {
         // The ferry observation contains only the numeric dial, time,
         // navigation and validation fields. It runs in timed checks only.
         let flight = match view {
+            "chamber" if self.room_guide && control == "m0" => Some(app.peek()),
             "guide" | "armillary" | "twins" | "righting" if self.guide => Some(app.peek()),
             "chamber" if self.acoustic && control!="ruler" => app.acoustic_measure(),
             "sonar" if self.acoustic => Some(app.peek()),
@@ -254,6 +261,8 @@ impl Survey {
                     for index in 0..64 {
                         hit(&format!("wiki-item:{index}"));
                     }
+                } else if view == "chamber" && self.room_guide {
+                    hit("room-wiki");
                 } else if view == "righting" {
                     for name in ["keel-help", "keel-replay", "keel-next", "keel-prev", "keel-return",
                                  "keel-mail", "keel-undo", "keel-again", "keel-hint", "keel-invite", "keel-leave"] {

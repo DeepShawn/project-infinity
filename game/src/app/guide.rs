@@ -60,8 +60,13 @@ impl Reader {
         }
     }
 
-    pub fn open(host: &dyn super::Host) -> Self {
+    pub fn open(host: &dyn super::Host, key: &str) -> Self {
         let mut r = Self::new();
+        // Back from a directly requested article returns to the paused game.
+        // A search or a link from here still has the normal history.
+        if !key.is_empty() {
+            r.position.number = r.book.find(key);
+        }
         if let Some(bytes) = host.read_disk("wiki") {
             r.bookmark = r.book.bookmark(&bytes);
         }

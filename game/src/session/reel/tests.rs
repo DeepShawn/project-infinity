@@ -200,3 +200,43 @@ fn a_return_across_the_birth_of_a_sheet_has_a_camera_and_a_floor() {
         s.now().hash()
     );
 }
+
+#[test]
+fn checkpoint_while_reading_keeps_departure_and_preview_separate() {
+    for id in ["echo", "loan", "lines"] {
+        let mut b = Bot::new(levels::build(levels::stage(id).unwrap()));
+        if id == "loan" {
+            b.walk(1.8, 3.6).unwrap();
+            b.take(0).unwrap();
+        }
+        b.wait(181);
+        let session = &mut b.s;
+        let saved = session.store().encode();
+        let tick = session.tl.tick;
+        assert!(session.leave(id == "lines"));
+        for t in [140, 0, 101, 24, tick] {
+            session.watch(t);
+            let preview = session.now().hash();
+            let file = session.bookmark();
+            assert_eq!(file.encode(), saved, "{id} saved the wrong time at {t}");
+            assert_eq!(Session::restore(&file).unwrap().tl.tick, tick);
+            assert_eq!(session.tl.tick, t);
+            assert_eq!(session.now().hash(), preview);
+            let o = session.outside.as_ref().unwrap();
+            assert_eq!(o.from, tick);
+            assert_eq!(o.cargo.is_some(), id == "loan");
+            assert_eq!(o.branch.is_some(), id == "lines");
+        }
+        session.watch(37);
+        assert!(session.arrive());
+        session.step(Input::default());
+        assert_eq!(session.now().lives.len(), 2);
+        assert_eq!(session.now().sheets.len(), if id == "lines" { 2 } else { 1 });
+        let first = session.bookmark().encode();
+        assert_eq!(first, session.store().encode());
+        if session.leave(false) {
+            session.watch(0);
+            assert_eq!(session.bookmark().encode(), first, "earlier than second birth");
+        }
+    }
+}

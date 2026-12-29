@@ -29,7 +29,7 @@ extern "C" {
     #[wasm_bindgen(method, js_name = endMotion)] fn end_motion(this: &Page);
     #[wasm_bindgen(method)] fn fullscreen(this: &Page);
     #[wasm_bindgen(method)] fn lab(this: &Page);
-    #[wasm_bindgen(method)] fn wiki(this: &Page);
+    #[wasm_bindgen(method)] fn wiki(this: &Page, key: &str);
     #[wasm_bindgen(method)] fn edition(this: &Page) -> Edition;
     #[wasm_bindgen(method, js_name = updatePending)] fn update_pending(this: &Page) -> bool;
     #[wasm_bindgen(method)] fn install(this: &Page, action: &str);
@@ -71,7 +71,7 @@ impl Host for Browser {
     fn end_motion(&mut self) { self.page.end_motion() }
     fn fullscreen(&mut self) { self.page.fullscreen() }
     fn lab(&mut self) { self.page.lab() }
-    fn wiki(&mut self) { self.page.wiki() }
+    fn wiki(&mut self, key: &str) { self.page.wiki(key) }
     fn update_pending(&self) -> bool { self.page.update_pending() }
     fn edition(&self) -> Option<inf_game::app::offline::Edition> {
         let e = self.page.edition();

@@ -103,7 +103,22 @@ impl Session {
 
     /// Everything needed to go on later: the level, all lives, and the present.
     pub fn store(&self) -> Save {
-        let c = &self.tl.now;
+        self.encode_visit(&self.tl.now, self.tl.tick, self.outside.is_none())
+    }
+
+    /// A suspended visit resumes at the last committed tick. The player
+    /// browsing its past must keep the same preview, cargo and fork choice.
+    pub fn bookmark(&self) -> Save {
+        let Some(o) = &self.outside else { return self.store() };
+        let mut at = None;
+        self.tl.follow(&mut at, o.from);
+        let (tick, mut anchor) = at.expect("an existing departure on this timeline");
+        anchor.lives = self.tl.now.lives.clone();
+        anchor.events.clear();
+        self.encode_visit(&anchor, tick, true)
+    }
+
+    fn encode_visit(&self, c: &Chamber, tick: u64, record: bool) -> Save {
         let mut s = Save::new(Kind::Replay);
         s.put(b"LEVL", &*c.level);
         let mut w = Writer::new();
@@ -115,7 +130,7 @@ impl Session {
             l.branch.as_deref().cloned().enc(&mut w);
             l.took.enc(&mut w);
             w.bool(l.track.is_some());
-            let t = match &l.track { Some(t) => (**t).clone(), None => { let mut g = Log::new(l.start); for i in self.tl.track(l.start..self.tl.tick) { g.push(i) } g } };
+            let t = match &l.track { Some(t) => (**t).clone(), None => { let mut g = Log::new(l.start); for i in self.tl.track(l.start..tick) { g.push(i) } g } };
             let r = t.range();
             w.uint(r.end);
             w.uint(t.runs() as u64);
@@ -126,7 +141,7 @@ impl Session {
         let mut w = Writer::new();
         c.save(&mut w);
         s.chunks.push((inf_core::save::tag(b"NOW_"), w.buf));
-        if self.outside.is_none() && let Some(raw) = self.recording.as_ref().and_then(Recording::store) {
+        if record && let Some(raw) = self.recording.as_ref().and_then(Recording::store) {
             s.chunks.push((inf_core::save::tag(b"TAKE"), raw));
         }
         s
