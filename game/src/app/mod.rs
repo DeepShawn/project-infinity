@@ -16,6 +16,8 @@ mod braid;
 mod armillary;
 mod dark_star;
 mod narrows;
+mod panel;
+mod returning;
 mod meridian;
 mod ripple;
 mod reef;
@@ -333,6 +335,7 @@ impl App {
             }
             crate::armillary::SLOT | "star-loop" | "star-light" | crate::armillary::detour::SLOT => Box::new(armillary::Chart::open(self.host.as_ref(), screen)),
             crate::narrows::SLOT => Box::new(narrows::Port::open(self.host.as_ref())),
+            crate::returning::SLOT => Box::new(returning::Port::open(self.host.as_ref())),
             crate::dark_star::SLOT => Box::new(dark_star::Watch::open(self.host.as_ref())),
             crate::meridian::SLOT => Box::new(meridian::Bridge::new(self.profile.seed, self.host.as_ref())),
             crate::sling::SLOT => Box::new(sling::Range::open(self.host.as_ref())),

@@ -78,7 +78,7 @@ impl Screen for Passage {
         let empty = Summary::default();
         let s = self.pack.as_ref().map_or(&empty, |p| &p.info);
         format!(
-            r#"{{"preview":{},"confirm":{},"exportable":{},"tick":{},"bodies":{},"hash":"{:016x}","rooms":{},"marks":{},"drafts":{},"scripts":{},"charts":{},"coast":{},"plate":{},"casts":{},"claims":{},"pins":{},"shores":{},"reefs":{},"bows":{},"rays":{},"ears":{},"tapes":{},"duets":{},"rings":{},"spins":{},"letter":{},"flights":{},"page":{},"pages":{},"dark":{},"depth":{},"second":{},"courier":{},"cities":{},"visit":{},"omitted":{}}}"#,
+            r#"{{"preview":{},"confirm":{},"exportable":{},"tick":{},"bodies":{},"hash":"{:016x}","rooms":{},"marks":{},"drafts":{},"scripts":{},"charts":{},"coast":{},"plate":{},"casts":{},"claims":{},"pins":{},"shores":{},"reefs":{},"bows":{},"rays":{},"ears":{},"tapes":{},"duets":{},"rings":{},"spins":{},"letter":{},"flights":{},"rifts":{},"page":{},"pages":{},"dark":{},"depth":{},"second":{},"courier":{},"cities":{},"visit":{},"omitted":{}}}"#,
             self.incoming,
             self.confirm,
             self.pack.is_some(),
@@ -106,6 +106,7 @@ impl Screen for Passage {
             s.spins.map_or(-1, |n| n as i32),
             s.letter.map_or(-1, i32::from),
             s.flights.map_or(-1, |n| n as i32),
+            s.rifts.map_or(-1, |n| n as i32),
             self.page,
             self.pages,
             s.dark.map_or(-1, |n| n as i32),
@@ -268,6 +269,9 @@ impl Screen for Passage {
                     vec![]
                 };
                 let mut detail = detail;
+                if let Some(n) = s.rifts {
+                    detail.push(("先到的我", format!("收齐 {n} / 6")));
+                }
                 if let Some(n) = s.flights {
                     detail.push(("引力渡口", format!("送达 {n} / 5")));
                 }

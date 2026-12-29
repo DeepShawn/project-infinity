@@ -80,6 +80,26 @@ fn dots(uv: vec2<f32>, wide: f32) -> vec3<f32> {
     } else if (kind < 3.5) {
         a = sat(0.5 - round_box(i.q, i.half, i.p.x));
         c = shot * i.color.rgb;
+    } else if (kind > 10.5) {
+        // Two clocks on one dial. Equal-phase curves follow the actual
+        // centres. The hands advance with proper ages, not frame time.
+        let st = i.q * vec2(1.0,-1.0) / max(i.half,vec2(1.0));
+        let radius = length(st);
+        let pixel = 1.0 / max(i.half.x,1.0);
+        let dist = vec2(length(st-i.r.xy),length(st-i.r.zw));
+        let enabled = step(vec2(0.0), i.p.xy);
+        let phase = dist*4.0 - i.p.xy*0.25;
+        let width = vec2(0.012+pixel*3.0);
+        let iso = 1.0-smoothstep(vec2(0.0),width,abs(fract(phase+0.5)-0.5));
+        let waves = enabled * (0.10 + 0.04*cos(6.2831853*phase) + 0.13*iso)
+                    / (1.0 + dist*dist*4.6);
+        let stone = mix(vec3(0.045,0.065,0.106),vec3(0.023,0.030,0.067),radius);
+        let rim = 0.055 / (1.0+abs(1.0-radius)*45.0);
+        let spacing = abs(fract(6.0 * radius + 0.5) - 0.5);
+        let guide = 1.0-smoothstep(0.0,5.0*pixel,spacing);
+        c = stone + vec3(1.0,0.60,0.21)*waves.x + vec3(0.22,0.80,1.0)*waves.y;
+        c += vec3(0.56,0.74,0.96) * (rim+0.056*guide);
+        a = sat((1.0-radius)/pixel);
     } else if (kind > 9.5) {
         // Hill regions of the circular restricted problem. The value is
         // twice the effective potential minus C. Evaluate the gradient

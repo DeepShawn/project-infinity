@@ -26,6 +26,7 @@ if __package__:
     from .meridian_check import complete as confirm_stars
     from .dark_check import complete as confirm_dark
     from .narrows_check import complete as confirm_narrows
+    from .returning_check import complete as confirm_returning, inspect_rift
     from .detour_check import complete as confirm_detour
     from .spin_check import complete as confirm_spin
     from .armillary_check import complete as confirm_ring
@@ -42,6 +43,7 @@ else:
     from meridian_check import complete as confirm_stars
     from dark_check import complete as confirm_dark
     from narrows_check import complete as confirm_narrows
+    from returning_check import complete as confirm_returning, inspect_rift
     from detour_check import complete as confirm_detour
     from spin_check import complete as confirm_spin
     from armillary_check import complete as confirm_ring
@@ -227,6 +229,15 @@ def round_trip(folder, out):
             and d["empty"].get("spins") == -1, "干涉记录未随行囊往返")
     require(all(d[k].get("letter") == 2 for k in ("imported", "exported", "preview"))
             and d["empty"].get("letter") == -1, "断星记录未随行囊往返")
+    require(all(d[k].get("rifts") == 1 for k in ("imported", "exported", "preview"))
+            and d["empty"].get("rifts") == -1, "先到的我未随行囊往返")
+    rift = d.get("sentRift")
+    require(isinstance(rift, dict) and rift == d.get("returnedRift")
+            and rift["seals"] == 1 and rift["task"] == 6 and rift["setting"] == [27, 70]
+            and rift["rank"] == 1 and rift["t"] == rift["times"][3] < rift["times"][2]
+            and rift["alive"] == [True, True] and not rift["running"] and not rift["guide"],
+            "先果凭证或两球同台时刻发生变化")
+    inspect_rift(rift)
     require(all(d[k].get("flights") == 1 for k in ("imported", "exported", "preview"))
             and d["empty"].get("flights") == -1, "引力渡口未随行囊往返")
     flight = d["sentBurn"]
@@ -332,6 +343,7 @@ def round_trip(folder, out):
             f"空白手机视口用带回的归光钟刻度 (292, 35, 116) 重算两束光的抵达时刻，读数从零开始。"
             "折声阵带回两只斜向听筒和出口方向，两处镜像的第一声分别在 28 与 22.25 毫秒抵达。"
             "星盘保留了一份通关凭证，当前路线仍按相反顺序绕两圈，针尖相差 15.77°。"
+            f"先果的记录仍在。另一组双门在第 {rift['t']:.6f} 秒停表，蓝球先到，金球尚未入门。"
             "双星间的两次发射保留五度之差。携带一条返航凭证，回看仍停在首次过 L1 的瞬间。"
             "断星来信仍停在第 5 步，调回六步绕路后金灯恢复全亮。"
             "干涉仪带回两条六步航线，旋量互为相反数，零相移时金灯熄灭、蓝灯全亮。"
@@ -757,6 +769,8 @@ def native(folder, out):
             shutil.copyfile(proof / "documents/documents.json", out / "native-documents.json")
             confirm_dark(proof / "dark")
             shutil.copyfile(proof / "dark/balance.json", out / "native-dark.json")
+            confirm_returning(proof / "returning")
+            shutil.copyfile(proof / "returning/returning.json", out / "native-returning.json")
             confirm_narrows(proof / "narrows")
             shutil.copyfile(proof / "narrows/narrows.json", out / "native-narrows.json")
             confirm_detour(proof / "detour")

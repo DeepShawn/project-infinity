@@ -129,6 +129,13 @@ class TravelReportTests(unittest.TestCase):
                         chosen=54, choices=[6, 12, 54, 60, 66, 72, 78],
                         lights=[[1, 1, 0], [1, 0, 1], [1, 1, 1]] + [[1, 0, 0]]*4)
             tape = dict(round=2, cuts=0, anchor=-1, landed=False, bars=[0.97] + [0.03]*34)
+            rift = dict(task=6, setting=[27, 70], rank=1, seals=1, alive=[True, True],
+                        running=False, guide=False, gap=2.530759222181281,
+                        angles=[0, -48.652626036927415, -114.40617064438325],
+                        arrivals=[30, 29.536153005099848, 27.005393782918567],
+                        t=29.536153005099848, duration=32.84080818743308, horizon=32.84080818743308,
+                        times=[15.340808187433083, 17.2361972106135, 32.84080818743308, 29.536153005099848],
+                        points=[[5.202923391572981, 5.26204681158924], [9.909339168554895, -11.260772497592864]])
             burn = dict(stamps=1, mission=2, t=.350635946398705, times=[.350635946398705, .720672417138366, 0, 0, 2.17882005323525, 0],
                         frame=True, running=False, parallel=True, pinned=[86,10], best=[86,5],
                         speed=86, angle=5, solved=False, rotating=[.4380759585384446], target=2.17882005323525)
@@ -142,6 +149,7 @@ class TravelReportTests(unittest.TestCase):
                         pixels=0, passive=0, mirrorPixels=43, signal=[5,2,1,990,990,947], state="Resolved")
             report = dict(web=world, drawing=dict(echo=True, slot=1), steps=[dict(name=n) for n in names],
                           sentArray=folded.copy(), returnedArray=folded.copy(),
+                          sentRift=rift.copy(), returnedRift=rift.copy(),
                           sentBurn=burn.copy(), returnedBurn=burn.copy(),
                           sentMail=envelope.copy(), returnedMail=envelope.copy(),
                           sentSpin=spin.copy(), returnedSpin=spin.copy(),
@@ -152,12 +160,12 @@ class TravelReportTests(unittest.TestCase):
                           sentClock=dict(clock, judged=True, clock=max(times)),
                           returnedClock=dict(clock, judged=False, clock=0),
                           webRain=dict(rain, done=0, marked=False), nativeRain=rain,
-                          empty=dict(bows=0, rays=0, ears=0, tapes=0, duets=0, rings=-1, spins=-1, letter=-1, flights=-1, dark=-1, depth=-1, second=-1, bodies=0, drafts=0), shot=dict(record, delivered=True, clock=103.1, duration=103.1),
+                          empty=dict(bows=0, rays=0, ears=0, tapes=0, duets=0, rings=-1, spins=-1, letter=-1, flights=-1, rifts=-1, dark=-1, depth=-1, second=-1, bodies=0, drafts=0), shot=dict(record, delivered=True, clock=103.1, duration=103.1),
                           nativeAim=dict(record, delivered=False, clock=0),
                           nativeShot=dict(record, delivered=True, clock=103.1, duration=103.1),
                           returned=dict(record, delivered=False, clock=0))
             for key in ("imported", "exported", "preview", "reopened"):
-                report[key] = dict(world, drafts=int(key != "imported"), bows=1, rays=1, ears=1, tapes=1, duets=1, rings=1, spins=1, letter=2, flights=1, dark=1, depth=48, second=54)
+                report[key] = dict(world, drafts=int(key != "imported"), bows=1, rays=1, ears=1, tapes=1, duets=1, rings=1, spins=1, letter=2, flights=1, rifts=1, dark=1, depth=48, second=54)
             path.write_text(json.dumps(report))
             self.assertIn(world["hash"], round_trip(root, root)[-1])
             for key, field, bad, reason in [
@@ -169,6 +177,11 @@ class TravelReportTests(unittest.TestCase):
                 ("empty", "bows", 1, "未在空白旅程"),
                 ("empty", "tapes", 1, "逆潮书签"),
                 ("imported", "duets", 0, "逆潮书签"),
+                ("imported", "rifts", 0, "先到的我"),
+                ("empty", "rifts", 1, "先到的我"),
+                ("sentRift", "rank", 2, "先果凭证"),
+                ("returnedRift", "t", 29.536, "先果凭证"),
+                ("returnedRift", "alive", [False, True], "先果凭证"),
                 ("preview", "flights", 0, "引力渡口"),
                 ("empty", "flights", 1, "引力渡口"),
                 ("sentBurn", "t", .3505, "两条发射"),
@@ -234,6 +247,11 @@ class TravelReportTests(unittest.TestCase):
                 path.write_text(json.dumps(broken))
                 with self.subTest(key=key), self.assertRaisesRegex(ValueError, reason):
                     round_trip(root, root)
+            # Agreement alone cannot certify two identical corrupt transfers.
+            moved = dict(rift, points=[[5.2, 5.26], rift["points"][1]])
+            path.write_text(json.dumps(dict(report, sentRift=moved, returnedRift=moved)))
+            with self.assertRaisesRegex(ValueError, "Time gate: position"):
+                round_trip(root, root)
             shifted = dict(report, nativeRain=dict(rain, clock=42.500001, duration=42.500001))
             path.write_text(json.dumps(shifted))
             with self.assertRaisesRegex(ValueError, "星雨最后抵达时刻不同"):

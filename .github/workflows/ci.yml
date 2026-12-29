@@ -40,6 +40,11 @@ jobs:
         run: |
           set -eo pipefail
           cargo run --locked --quiet -p inf-physics --example jacobi | python3 benchmarks/jacobi.py
+      - name: 半角四次方程独立核对所有时间门历史
+        if: matrix.sling
+        run: |
+          set -eo pipefail
+          cargo run --locked --quiet -p inf-physics --example returning | python3 benchmarks/returning.py
       - name: 用 65 位精度的独立积分复核视界两侧
         if: matrix.optics
         run: |

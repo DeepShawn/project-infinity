@@ -278,6 +278,57 @@ if (binary) {
     await g.reaches('home')
   }
 
+  // Keep two distinct records. The solved puzzle is not the active table.
+  // At this timestamp the blue ball has landed but gold has yet to enter.
+  async function carriedRift(g: Game, send: boolean) {
+    type Frame = { t:number, times:number[], points:[number,number][] }
+    const frame = async()=>await g.peek() as unknown as Frame
+    const step = async(i:number)=>{
+      const t=(await frame()).times[i]
+      expect(t).toBeGreaterThan(0)
+      await g.tap('rift-next')
+      await expect.poll(()=>g.peek()).toMatchObject({t,running:false})
+    }
+    await g.tap('rooms')
+    await g.reaches('atlas')
+    await g.tap('returning')
+    await g.reaches('returning')
+    if (send) {
+      await g.tap('rift-task:2')
+      await g.tap('rift-level:0')
+      await g.tap('rift-delay:0')
+      await g.tap('rift-path:1')
+      await expect.poll(()=>g.peek()).toMatchObject({task:2,setting:[21,55],target:0})
+      for(const i of [0,1,3,2])await step(i)
+      await g.tap('rift-mark')
+      await expect.poll(()=>g.peek()).toMatchObject({done:true,seals:1,record:[21,55]})
+      await g.tap('rift-task:6')
+      await g.tap('rift-path:1')
+      for(const i of [0,1,3])await step(i)
+    }
+    await expect.poll(()=>g.peek()).toMatchObject({
+      task:6,setting:[27,70],rank:1,seals:1,alive:[true,true],running:false,guide:false
+    })
+    const state=await frame()
+    expect(state.t).toBe(state.times[3])
+    expect(state.times[2]-state.t).toBeCloseTo(3.305,3)
+    expect(Math.hypot(...state.points[1])).toBeCloseTo(15,10)
+    await g.capture((send?'sent':'returned')+'-rift')
+    if(!send) {
+      await step(2)
+      await expect.poll(()=>g.peek()).toMatchObject({alive:[true,false]})
+      await g.tap('rift-task:2')
+      await g.tap('rift-recall')
+      await expect.poll(()=>g.peek()).toMatchObject({
+        task:2,setting:[21,55],seen:1,done:true,seals:1,record:[21,55]
+      })
+    }
+    await g.tap('rift-back')
+    await g.reaches('atlas')
+    await g.tap('back')
+    await g.reaches('home')
+    return state
+  }
   async function carriedBurn(g: Game, send:boolean) {
     await g.tap('braid')
     await g.reaches('braid')
@@ -410,6 +461,7 @@ if (binary) {
     const sentArray=await listen(origin,true)
     const sentTape=await calibratedCoast(origin,true)
     const sentStar=await starPrint(origin,true)
+    const sentRift=await carriedRift(origin,true)
     const sentBurn=await carriedBurn(origin,true)
     const sentMail=await carriedMail(origin,true)
     const sentSpin=await carriedLight(origin,true)
@@ -450,7 +502,7 @@ if (binary) {
     await promisify(execFile)('xvfb-run', script, { timeout: 190_000 })
     const record = JSON.parse(await readFile(join(output, 'travel.json'), 'utf8'))
     const expected = { tick: frozen.tick, hash: frozen.hash, bodies: 3 }
-    const transfer = { ...expected, bows: 1, rays: 1, ears: 1, tapes: 1, duets: 1, rings: 1, spins: 1, letter: 2, flights: 1, dark: 1, depth: 48, second: 54 }
+    const transfer = { ...expected, bows: 1, rays: 1, ears: 1, tapes: 1, duets: 1, rings: 1, spins: 1, letter: 2, flights: 1, rifts: 1, dark: 1, depth: 48, second: 54 }
     expect(record.nativeRain).toMatchObject({ ...cloud, done: 1, marked: true })
     expect(record.nativeRain.duration).toBeCloseTo(Number(webRain.duration), 7)
     expect(record.imported).toMatchObject({ ...transfer, drafts: 0, preview: true })
@@ -462,7 +514,7 @@ if (binary) {
     const g = await new Game(await destination.newPage(), info).open()
     await review(g)
     const empty = await g.peek()
-    expect(empty).toMatchObject({ preview: false, bows: 0, rays: 0, ears: 0, tapes: 0, duets: 0, rings: -1, spins: -1, letter: -1, flights: -1, dark: -1, depth: -1, second: -1, bodies: 0, drafts: 0 })
+    expect(empty).toMatchObject({ preview: false, bows: 0, rays: 0, ears: 0, tapes: 0, duets: 0, rings: -1, spins: -1, letter: -1, flights: -1, rifts: -1, dark: -1, depth: -1, second: -1, bodies: 0, drafts: 0 })
     await g.tap('back')
     await g.reaches('home')
     await openFile(g, join(output, 'infinity-journey.infinity'))
@@ -471,10 +523,10 @@ if (binary) {
     await g.fits(['list-prev','list-next','carry'])
     await expect.poll(async()=>Number((await g.peek()).pages)).toBeGreaterThan(1)
     await g.tap('list-next')
-    await expect.poll(()=>g.peek()).toMatchObject({page:1,preview:true,flights:1})
+    await expect.poll(()=>g.peek()).toMatchObject({page:1,preview:true,flights:1,rifts:1})
     await g.capture('journey-second-page')
     await g.tap('list-prev')
-    await expect.poll(()=>g.peek()).toMatchObject({page:0,preview:true,flights:1})
+    await expect.poll(()=>g.peek()).toMatchObject({page:0,preview:true,flights:1,rifts:1})
     await g.tap('carry')
     await g.reaches('home')
     // Nothing has been edited on the destination. Re-export and compare
@@ -492,8 +544,8 @@ if (binary) {
       const bytes = await readFile(file)
       return { bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
     }
-    expect(proof.pass).toBe(21)
-    expect(proof.chunks).toBe(15)
+    expect(proof.pass).toBe(22)
+    expect(proof.chunks).toBe(16)
     expect(proof.played[1]).toBeGreaterThanOrEqual(proof.played[0])
     await writeFile(info.outputPath('reexport.json'), JSON.stringify({
       ...proof, before: await describe(original), after: await describe(again),
@@ -506,6 +558,8 @@ if (binary) {
     expect(returnedTape).toEqual(sentTape)
     const returnedStar=await starPrint(g,false)
     expect(returnedStar).toEqual(sentStar)
+    const returnedRift=await carriedRift(g,false)
+    expect(returnedRift).toEqual(sentRift)
     const returnedBurn=await carriedBurn(g,false)
     expect(returnedBurn).toEqual(sentBurn)
     const returnedMail=await carriedMail(g,false)
@@ -541,7 +595,7 @@ if (binary) {
       expect(returnedClock[k]).toEqual(sentClock[k])
     g.clean()
     await destination.close()
-    const evidence = { web: frozen, sentBurn, returnedBurn, sentMail, returnedMail, sentSpin, returnedSpin, sentLoop, returnedLoop, sentBalance, returnedBalance, ...record, empty, preview, drawing, reopened, webRain, shot, returned, sentClock, returnedClock, sentArray, returnedArray, sentTape, returnedTape, sentStar, returnedStar }
+    const evidence = { web: frozen, sentRift, returnedRift, sentBurn, returnedBurn, sentMail, returnedMail, sentSpin, returnedSpin, sentLoop, returnedLoop, sentBalance, returnedBalance, ...record, empty, preview, drawing, reopened, webRain, shot, returned, sentClock, returnedClock, sentArray, returnedArray, sentTape, returnedTape, sentStar, returnedStar }
     await writeFile(info.outputPath('round-trip.json'), JSON.stringify(evidence, null, 2) + '\n')
   })
 }

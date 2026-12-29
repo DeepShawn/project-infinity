@@ -24,7 +24,7 @@ impl Screen for Atlas {
         let mazes = cx.profile.mazes;
         let dark = self.dark;
         let mut go = Go::Stay;
-        let (open_loom, open_coast, open_sky, open_cast);
+        let (open_loom, open_coast, open_sky, open_cast, open_return);
         {
             let mut p = cx.pen();
             let (w, h, u) = (p.w, p.h, p.u);
@@ -85,7 +85,7 @@ impl Screen for Atlas {
                 p.text(x, y + r + 15.0 * u, label, name, Align::Center, of(if field { BRASS } else { IVORY }, if field {0.84 + 0.16*k} else {0.79 + 0.21 * k}));
                 if q.clicked { if on { go = Go::Push(Box::new(Play::stage(i))); p.play(inf_audio::Kind::Choose, 1.0, 1.0) } else { self.want = i; p.play(inf_audio::Kind::Tick, 1.0, 0.8 + 0.05 * i as f32) } }
             }
-            // The four field studies have permanent places, even when
+            // The field studies have permanent places, even when
             // all twenty cells of the atlas contain a chamber.
             let (origin, span) = if tall || short { (sl + 12.*u, aw - 24.*u) } else { (x0, cw) };
             let wide = span.min(450. * u);
@@ -97,9 +97,12 @@ impl Screen for Atlas {
             let x2 = x + third + gap;
             let x3 = x2 + third + gap;
             let y2 = y + height + gap;
-            open_loom = p.pill(id("loom"), x, y, third, height, "折光工坊", false);
-            open_coast = p.pill(id("beacon"), x2, y, third, height, "潮汐信标", false);
-            open_sky = p.pill(id("umbra"), x3, y, third, height, "三城同刻", false);
+            let fourth = (wide - 3.*gap)/4.;
+            let step = fourth + gap;
+            open_loom = p.pill(id("loom"), x, y, fourth, height, "折光工坊", false);
+            open_coast = p.pill(id("beacon"), x+step, y, fourth, height, "潮汐信标", false);
+            open_sky = p.pill(id("umbra"), x+2.*step, y, fourth, height, "三城同刻", false);
+            open_return = p.pill(id("returning"), x+3.*step, y, fourth, height, "先到的我", false);
             open_cast = p.pill(id("imprint"), x, y2, third, height, "四维拓印", false);
             let label = if mazes > 0 && third >= 136.*u { format!("无尽迷宫 · {mazes}") } else { "无尽迷宫".into() };
             if p.pill(id("maze"), x2, y2, third, height, &label, false) {
@@ -110,6 +113,9 @@ impl Screen for Atlas {
                 go = Go::Push(Box::new(Play::stage(self.want)))
             }
             if p.orb(id("back"), sl + 30.0 * u, st + 30.0 * u, 18.0 * u, Icon::Back, 0.0).clicked || p.touch.struck(Key::Escape) || p.touch.back { go = Go::Pop(Reply::Left) }
+        }
+        if open_return && matches!(&go, Go::Stay) {
+            go = Go::Push(Box::new(super::returning::Port::open(cx.host)))
         }
         if open_cast && matches!(&go, Go::Stay) {
             go=Go::Push(Box::new(super::imprint::Desk::open(cx.host)))

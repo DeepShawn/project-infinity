@@ -848,7 +848,7 @@ fn minimum_reader_ignores_document_order() {
     let mut s = Save::new(Kind::Profile);
     for (_, code, _) in FILES.into_iter().rev() {
         s.put(code, &0_u16);
-        assert_eq!(required(&s), WITH_BURN);
+        assert_eq!(required(&s), WITH_RIFT);
     }
 }
 
@@ -1030,4 +1030,50 @@ fn reading_a_dispatch_requires_replaying_the_stamped_burn() {
     assert_eq!(data, &bytes);
     data[9] = 2; // +5 degrees: now hits the secondary instead of coming back
     assert!(Pack::inspect(bad).is_none());
+}
+
+#[test]
+fn the_passage_replays_each_gate_before_swapping_a_travelers_book() {
+    use crate::returning::{Desk, Ledger, Mark, SLOT, Task};
+    use inf_physics::returning::Setting;
+    let mut h = Quiet::default();
+    let mut p = Profile::default();
+    let mut d = Desk::open(Ledger::default());
+    d.select(Task::Chord);
+    assert!(d.shift(Setting::new(19, 48).unwrap()));
+    d.seek(d.horizon());
+    for i in 0..3 {
+        d.choose(i);
+        assert_eq!(d.record(), if i == 2 { Mark::Seal } else { Mark::Hit });
+    }
+    d.select(Task::Free);
+    d.choose(1);
+    d.seek(d.selected().final_run.stop);
+    let b = d.page().write();
+    h.save(SLOT, Some(&b));
+    let pack = Pack::collect(&h, &p).unwrap();
+    assert_eq!(pack.base.get::<u16>(PASS), Ok(Some(22)));
+    assert_eq!(pack.info.rifts, Some(1));
+    let mut older = pack.base.clone();
+    older.put(PASS, &WITH_BURN);
+    assert!(Pack::inspect(older).is_none());
+    let mut forged = pack.base.clone();
+    let (_, raw) = forged
+        .chunks
+        .iter_mut()
+        .find(|(k, _)| *k == tag(b"RIFT"))
+        .unwrap();
+    assert_eq!(raw, &b);
+    raw[9] = 18; // Loses one of the three required arrivals.
+    assert!(Pack::inspect(forged).is_none());
+    h.save(SLOT, None);
+    assert!(switch(&mut h, &mut p, Some(pack)));
+    let loaded = Desk::open(Ledger::read(&h.load(SLOT).unwrap()).unwrap());
+    assert_eq!(loaded.time(), d.time());
+    assert_eq!(
+        loaded.selected().at(loaded.time()),
+        d.selected().at(d.time())
+    );
+    assert!(switch(&mut h, &mut p, None));
+    assert!(h.load(SLOT).is_none());
 }

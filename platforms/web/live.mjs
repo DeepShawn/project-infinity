@@ -1578,6 +1578,60 @@ try {
   }
   await unreachable('narrows')
 
+  {
+    const open=async()=>{
+      await page.goto('about:blank')
+      const home=await page.goto(url.href,{waitUntil:'domcontentloaded'})
+      assert.equal(home?.fromServiceWorker(),true)
+      await enter('home')
+      await tap('rooms')
+      await enter('atlas')
+      await tap('returning')
+      await enter('returning')
+      return read()
+    }
+    const base=await open()
+    assert.deepEqual([base.task,base.setting,base.seals],[0,[10,40],0])
+    await tap('rift-task:6')
+    await watch('task',6)
+    await tap('rift-path:1')
+    await watch('rank',1)
+    const offset=await read()
+    assert.equal(offset.angles.length,3)
+    assert.ok(Math.abs(offset.angles[1]+48.652626)<1e-6)
+    const event=async i=>{
+      await tap('rift-next')
+      await watch('t',offset.times[i])
+      return read()
+    }
+    const born=await event(0)
+    const meeting=await event(1)
+    const [[x,z],[u,w]]=meeting.points
+    assert.ok(Math.abs(Math.hypot(x-u,z-w)-1.5)<1e-10)
+    await picture('offline-rift-contact')
+    const early=await event(3)
+    assert.ok(early.t<early.times[2] && Math.abs(Math.hypot(...early.points[1])-15)<1e-10)
+    await picture('offline-rift-first')
+    await tap('rift-path:2')
+    await watch('rank',2)
+    const other=await read()
+    assert.equal(other.t,early.t)
+    assert.deepEqual(other.alive,[false,false])
+    await picture('offline-rift-other')
+    const restored=await open()
+    assert.deepEqual(restored,other)
+    await tap('rift-path:1')
+    await watch('rank',1)
+    assert.deepEqual(await read(),early)
+    const closed=await event(2)
+    assert.deepEqual(closed.alive,[true,false])
+    assert.ok(Math.abs(closed.t-born.t-17.5)<1e-10)
+    assert.ok(Math.abs(born.points[1][1]+closed.points[0][1]-6.75)<1e-10)
+    await picture('offline-rift-entry')
+    result.returning={base,offset,born,meeting,early,other,restored,closed}
+  }
+  await unreachable('returning')
+
 
   await pad.detach()
   await context.setOffline(false)
@@ -1609,11 +1663,12 @@ try {
   assert.equal(result.trials.find(t=>t.id==='spin')?.hash,'ab8c692bc4215a12')
   assert.equal(result.trials.find(t=>t.id==='detour')?.hash,'7035580c9c31ccca')
   assert.equal(result.trials.find(t=>t.id==='narrows')?.hash,'24000becec071245')
-  assert.ok(result.trials.length >= 57 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t=>t.id==='returning')?.hash,'3cff55c93bede970')
+  assert.ok(result.trials.length >= 58 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])
-  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯、三城同刻、指星、拓印、合唱时钟、星路、相位海、绘海、一箭双界、星雨、指尖测光、归光钟、悬钟、叩门、听见第四维、盲听寻址、逆潮、双灯求救、第七星、四次补拍、暗星天平、万象星盘、再转一圈、断星来信与引力渡口通过')
+  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯、三城同刻、指星、拓印、合唱时钟、星路、相位海、绘海、一箭双界、星雨、指尖测光、归光钟、悬钟、叩门、听见第四维、盲听寻址、逆潮、双灯求救、第七星、四次补拍、暗星天平、万象星盘、再转一圈、断星来信、引力渡口与先到的我通过')
   result.complete = true
 } catch (e) {
   result.errors.push(String(e))

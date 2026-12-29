@@ -22,7 +22,7 @@ pub(super) use view::Passage;
 // The third field is the first reader able to replay this document.
 // Both directions negotiate from the same table. Browsing a new activity
 // alone does not raise the minimum version of a journey.
-const FILES: [(&str, &[u8; 4], u16); 30] = [
+const FILES: [(&str, &[u8; 4], u16); 31] = [
     ("profile", b"PROF", V1),
     ("explore", b"EXPL", V1),
     ("annals", b"ANNA", V1),
@@ -54,6 +54,7 @@ const FILES: [(&str, &[u8; 4], u16); 30] = [
     // Only the player’s own design travels. A visiting letter has its own exchange format.
     (crate::armillary::detour::SLOT, b"MAIL", WITH_DESK),
     (crate::narrows::SLOT, b"BURN", WITH_BURN),
+    (crate::returning::SLOT, b"RIFT", WITH_RIFT),
 ];
 const PASS: &[u8; 4] = b"PASS";
 const V1: u16 = 1;
@@ -77,6 +78,7 @@ const WITH_RING: u16 = 18;
 const WITH_SPIN: u16 = 19;
 const WITH_DESK: u16 = 20;
 const WITH_BURN: u16 = 21;
+const WITH_RIFT: u16 = 22;
 
 fn required(s: &Save) -> u16 {
     FILES
@@ -136,6 +138,7 @@ struct Summary {
     spins: Option<usize>,
     letter: Option<u8>,
     flights: Option<usize>,
+    rifts: Option<usize>,
     second: Option<u8>,
     scripts: usize,
     courier: usize,
@@ -357,6 +360,9 @@ impl Pack {
                     info.cities = eras.len()
                 }
             }
+        }
+        if let Some(d) = s.raw(b"RIFT") {
+            info.rifts = Some(crate::returning::Ledger::read(d)?.count());
         }
         if let Some(d) = s.raw(b"BURN") {
             info.flights = Some(crate::narrows::Ledger::read(d)?.count());

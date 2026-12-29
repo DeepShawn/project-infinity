@@ -13,6 +13,7 @@ pub mod jacobi;
 pub mod membrane;
 pub mod orbit;
 pub mod photon;
+pub mod returning;
 pub mod rigid;
 pub mod swarm;
 pub mod sling;
