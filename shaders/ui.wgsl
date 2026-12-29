@@ -52,6 +52,51 @@ fn dots(uv: vec2<f32>, wide: f32) -> vec3<f32> {
     let edge = smoothstep(1.0 - 2.2 / max(wide, 2.2), 1.0, max(f.x, f.y));
     return c * (1.0 - 0.22 * edge * smoothstep(2.0, 4.0, wide));
 }
+// Trace a detector sample back to the unlensed sky. The diffuse source
+// has structure on several scales so the parity flip is visible. The
+// point-flash times and gains used by the shutter are computed on the CPU.
+fn binary_sky(z:vec2<f32>, source:vec2<f32>, lenses:vec2<f32>, mu:f32, pixel:f32) -> vec3<f32> {
+    let left = z - vec2(lenses.x, 0.0);
+    let right = z - vec2(lenses.y, 0.0);
+    let r2 = max(vec2(dot(left,left), dot(right,right)), vec2(0.00001));
+    let deflect = vec2(1.0-mu, mu) / r2;
+    let beta = z - (deflect.x * left + deflect.y * right);
+    let d = beta - source;
+    let rr = dot(d,d);
+    let r = sqrt(rr);
+    let shear = (deflect.x / r2.x) * vec2(sq(left.x)-sq(left.y), 2.0*left.x*left.y)
+              + (deflect.y / r2.y) * vec2(sq(right.x)-sq(right.y), 2.0*right.x*right.y);
+    let g = length(shear);
+    let footprint = pixel * (1.0 + g);
+
+    // Dust and stars are fixed to the background, independent of the aim.
+    let dust = noise(vec3(beta * vec2(1.6, 4.0), 16.0));
+    let grain = noise(vec3(beta * 15.0, 6.0));
+    let band = beta.y + 0.36*beta.x + 0.42*(dust.x - 0.6);
+    let cloud = (0.1 + dust.y) * (0.65 + grain.w*0.7) / (1.0 + 12.0*band*band);
+    let cell = beta * 11.0;
+    let rnd = hash3(vec3<u32>(vec3(floor(clamp(cell,vec2(-200.0),vec2(200.0)))+300.0, 3.0)));
+    let star = fract(cell) - 0.2 - 0.6*rnd.xy;
+    let blur = 0.006 + sq(5.0 * footprint);
+    let field = sq(sq(rnd.z)) * 0.009 / blur * exp(-dot(star,star)/blur);
+    var sky = vec3(0.012,0.026,0.063)
+            + mix(vec3(0.018,0.165,0.186),vec3(0.139,0.081,0.206),dust.z) * cloud
+            + vec3(0.82,0.92,1.0)*field;
+
+    // Two winding arms and a single offset gas knot in the source plane.
+    // Use the Jacobian to soften compressed detail near the lens poles.
+    let twist = 4.2 * log(1.0 + 15.0*r) + 0.65*grain.y;
+    let proj = dot(vec2(d.x*d.x-d.y*d.y,2.0*d.x*d.y),vec2(cos(twist),sin(twist)));
+    let arm = sat(0.5 + 0.5*proj/(rr + sq(footprint)));
+    let veil = (0.33 + sq(arm) * (1.55 + grain.x)) / (1.0 + rr*26.0);
+    let tint = mix(vec3(1.0,0.49,0.16),vec3(0.38,0.80,1.0),smoothstep(0.04,0.31,r));
+    sky += tint * (0.54*veil + 0.62/(1.0 + rr*470.0));
+    let knot = d - vec2(-0.108,0.067);
+    sky += vec3(0.48,0.97,0.91) / (1.0+1200.0*dot(knot,knot));
+    let w2 = 0.0009 + sq(0.47*footprint);
+    sky += vec3(1.35,1.32,1.12)*(0.0012/w2)*exp(-rr/w2);
+    return sky * smoothstep(0.0002,0.006,min(r2.x,r2.y));
+}
 @fragment fn fs(i: V) -> @location(0) vec4<f32> {
     // Sample first: control flow below depends on per-quad data.
     let glyph = textureSampleLevel(t_life, s_clamp, i.uv, 0.0).r;
@@ -80,6 +125,12 @@ fn dots(uv: vec2<f32>, wide: f32) -> vec3<f32> {
     } else if (kind < 3.5) {
         a = sat(0.5 - round_box(i.q, i.half, i.p.x));
         c = shot * i.color.rgb;
+    } else if (kind > 11.5) {
+        let unit = i.p.z / max(i.half.x,1.0);
+        let z = i.q * vec2(unit,-unit);
+        let falloff = dot(z,z)/sq(i.p.z);
+        c = binary_sky(z,i.r.xy,i.r.zw,i.p.x,unit) * (1.0 - 0.42*falloff);
+        a = sat(i.half.x - length(i.q) + 0.5);
     } else if (kind > 10.5) {
         // Two clocks on one dial. Equal-phase curves follow the actual
         // centres. The hands advance with proper ages, not frame time.

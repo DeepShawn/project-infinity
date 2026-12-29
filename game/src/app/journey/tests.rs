@@ -834,6 +834,45 @@ fn dark_receipts_are_recomputed_before_switching_journeys() {
 }
 
 #[test]
+fn a_lens_album_replays_each_exposure_and_does_not_upgrade_an_older_bag() {
+    use crate::caustic::{Desk, Ledger, SLOT, Task};
+    let mut h = Quiet::default();
+    let mut p = Profile::default();
+    let old = Pack::collect(&h, &p).unwrap();
+    let mut d = Desk::open(Ledger::default());
+    d.select(Task::Boat);
+    d.shift(Task::Boat.example().unwrap());
+    d.seek(d.plate().solution(Task::Boat).unwrap());
+    assert!(d.record());
+    let b = d.page().write();
+    h.save(SLOT, Some(&b));
+    let pack = Pack::collect(&h, &p).unwrap();
+    assert_eq!(pack.base.get::<u16>(PASS), Ok(Some(23)));
+    assert_eq!(pack.info.lenses, Some(1));
+    let mut downgrade = pack.base.clone();
+    downgrade.put(PASS, &WITH_RIFT);
+    assert!(Pack::inspect(downgrade).is_none());
+    let mut forged = pack.base.clone();
+    let (_, film) = forged
+        .chunks
+        .iter_mut()
+        .find(|(k, _)| *k == tag(b"LENS"))
+        .unwrap();
+    assert_eq!(film, &b);
+    film[11] = 6;
+    film[12] = 7;
+    assert!(Pack::inspect(forged).is_none());
+    assert!(switch(&mut h, &mut p, Some(old)));
+    assert_eq!(h.load(SLOT), None);
+    assert_ne!(required(&Pack::collect(&h, &p).unwrap().base), 23);
+    assert!(switch(&mut h, &mut p, Some(pack)));
+    let imported = Desk::open(Ledger::read(&h.load(SLOT).unwrap()).unwrap());
+    assert_eq!(imported.time(), d.time());
+    assert_eq!(imported.plate(), d.plate());
+    assert!(imported.ready());
+}
+
+#[test]
 fn minimum_reader_ignores_document_order() {
     use std::collections::BTreeSet;
     let mut tags = BTreeSet::from([PASS]);
@@ -848,7 +887,7 @@ fn minimum_reader_ignores_document_order() {
     let mut s = Save::new(Kind::Profile);
     for (_, code, _) in FILES.into_iter().rev() {
         s.put(code, &0_u16);
-        assert_eq!(required(&s), WITH_RIFT);
+        assert_eq!(required(&s), WITH_LENS);
     }
 }
 

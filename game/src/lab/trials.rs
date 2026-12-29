@@ -22,6 +22,7 @@ pub const TRIALS: &[Trial] = &[
     Trial { id: "facets", group: SHAPES, name: "四维拓印", about: "同一块超立方体转向两侧，中层完全一样。用另外两刀分辨方向，再从四封印模来信逐格求解。", run: facets::trial },
     Trial { id: "braid", group: SHAPES, name: "星路 · 同一刻", about: "用十种三体开局留下三束不同时的信号，转动切面让它们同时出现。逐个求出一张底片与三条星轨的全部交点。", run: braid::trial },
     Trial { id: "maze", group: SHAPES, name: "四维迷宫", about: "三维里走不通、四维里走得通：四十座迷宫，每一座都验证两遍。", run: maze },
+    Trial { id: "caustic", group: PULL, name: "一星五影", about: "让光源跨过双星焦散。用引力造成的光程差，把同一艘船不同时刻的三次闪光拍进一张底片。", run: caustic::trial },
     Trial { id: "narrows", group: PULL, name: "引力渡口", about: "在同一张零速曲线上调转五度。测量双星间的开口与穿越时刻，核对同一能量下两条轨道的不同结局。", run: narrows::trial },
     Trial { id: "kepler", group: PULL, name: "开普勒轨道", about: "一颗很扁的行星绕三百圈。能量不能漏，位置要与四百年前的公式对得上。", run: kepler },
     Trial { id: "rain", group: PULL, name: "星雨容差", about: "甲乙各抵达 45 次，为什么只有 9 对双中？逐对核对相同初速，再看半格与整格的差别。", run: rain::trial },
@@ -594,6 +595,7 @@ mod spin;
 mod detour;
 mod narrows;
 mod returning;
+mod caustic;
 mod dark_star;
 mod meridian;
 mod ruler;

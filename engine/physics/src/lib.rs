@@ -6,6 +6,7 @@
 //! * [`swarm`]: many particles with short-range forces: molecules, or primitive life;
 //! * [`rigid`]: rigid bodies whose native space has four dimensions.
 
+pub mod caustic;
 pub mod cosmos;
 pub mod echo;
 pub mod force;

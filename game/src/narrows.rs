@@ -194,6 +194,9 @@ impl Ledger {
     pub fn count(&self) -> usize {
         self.solved.iter().flatten().count()
     }
+    pub fn command(&self) -> Burn {
+        self.burn
+    }
     pub fn stamp(&self, m: Mission) -> Option<Burn> {
         self.solved.get(m as usize).copied().flatten()
     }

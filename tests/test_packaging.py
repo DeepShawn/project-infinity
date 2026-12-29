@@ -9,6 +9,7 @@ import unittest
 from zipfile import ZipFile
 
 from tools.apple_profile import BUNDLE, options
+from benchmarks.caustic import expose
 from tools.evidence import android_packages, lens_proof, check_web_engine, endurance, ferry_trip, hashes, relay_trip, round_trip, version, web
 
 
@@ -139,6 +140,14 @@ class TravelReportTests(unittest.TestCase):
             burn = dict(stamps=1, mission=2, t=.350635946398705, times=[.350635946398705, .720672417138366, 0, 0, 2.17882005323525, 0],
                         frame=True, running=False, parallel=True, pinned=[86,10], best=[86,5],
                         speed=86, angle=5, solved=False, rotating=[.4380759585384446], target=2.17882005323525)
+            images = expose(2, 8, 1)
+            pulses = [(i, t) for i, t in enumerate(burn["times"]) if t]
+            events = sorted(([i, j, t+4*p[3]] for i, (_, t) in enumerate(pulses) for j, p in enumerate(images)), key=lambda u:u[2])
+            now = events[4][2]
+            camera = dict(task=5, source=[2,8,1], burn=[86,1], guest=[86,1], images=images, pulses=pulses,
+                          events=events, t=now, duration=events[-1][2], table=False, album=1, focus=1, edges=384,
+                          lit=[[i,j] for i,j,t in events if now-.12 <= t <= now], running=False, ready=False)
+            camera["score"] = len(camera["lit"])
             envelope = dict(mail=True, guest=False, test=True, lost=3, source=[1,3,4,16,21,0],
                             count=5, steps=[21,9,8,22,1], kept=True, solved=False)
             spin = dict(test=4, arm=[1,2,4,16,21,0], steps=[1,15,6,8,10,0], reference=[18,-36,0,-36],
@@ -148,13 +157,14 @@ class TravelReportTests(unittest.TestCase):
             dark = dict(stage=2, x=-2, z=4, mass=2, side=-1, aim=2, day=60, instrument=7, stars=1,
                         pixels=0, passive=0, mirrorPixels=43, signal=[5,2,1,990,990,947], state="Resolved")
             def mark(digit, n, other=None):
-                return dict(code=digit*16, visible=digit*16, level=22, items=n,
+                return dict(code=digit*16, visible=digit*16, level=23, items=n,
                             pages=4, page=0, flip=False, tag="", omitted=False,
                             changes=n-1 if other else 0, peer=other*16 if other else None)
-            report = dict(sentMark=mark("1",13), nativeIn=mark("1",13,"d"), nativeOut=mark("2",15),
-                          previewMark=mark("2",15,"a"), returnedMark=mark("2",15),
+            report = dict(sentMark=mark("1",14), nativeIn=mark("1",14,"d"), nativeOut=mark("2",16),
+                          previewMark=mark("2",16,"a"), returnedMark=mark("2",16),
                           web=world, drawing=dict(echo=True, slot=1), steps=[dict(name=n) for n in names],
                           sentArray=folded.copy(), returnedArray=folded.copy(),
+                          sentLens=camera.copy(), returnedLens=camera.copy(),
                           sentRift=rift.copy(), returnedRift=rift.copy(),
                           sentBurn=burn.copy(), returnedBurn=burn.copy(),
                           sentMail=envelope.copy(), returnedMail=envelope.copy(),
@@ -166,12 +176,12 @@ class TravelReportTests(unittest.TestCase):
                           sentClock=dict(clock, judged=True, clock=max(times)),
                           returnedClock=dict(clock, judged=False, clock=0),
                           webRain=dict(rain, done=0, marked=False), nativeRain=rain,
-                          empty=dict(bows=0, rays=0, ears=0, tapes=0, duets=0, rings=-1, spins=-1, letter=-1, flights=-1, rifts=-1, dark=-1, depth=-1, second=-1, bodies=0, drafts=0), shot=dict(record, delivered=True, clock=103.1, duration=103.1),
+                          empty=dict(bows=0, rays=0, ears=0, tapes=0, duets=0, rings=-1, spins=-1, letter=-1, flights=-1, rifts=-1, lenses=-1, dark=-1, depth=-1, second=-1, bodies=0, drafts=0), shot=dict(record, delivered=True, clock=103.1, duration=103.1),
                           nativeAim=dict(record, delivered=False, clock=0),
                           nativeShot=dict(record, delivered=True, clock=103.1, duration=103.1),
                           returned=dict(record, delivered=False, clock=0))
             for key in ("imported", "exported", "preview", "reopened"):
-                report[key] = dict(world, drafts=int(key != "imported"), bows=1, rays=1, ears=1, tapes=1, duets=1, rings=1, spins=1, letter=2, flights=1, rifts=1, dark=1, depth=48, second=54)
+                report[key] = dict(world, drafts=int(key != "imported"), bows=1, rays=1, ears=1, tapes=1, duets=1, rings=1, spins=1, letter=2, flights=1, rifts=1, lenses=1, dark=1, depth=48, second=54)
             path.write_text(json.dumps(report))
             self.assertIn(world["hash"], round_trip(root, root)[-1])
             for key, field, bad, reason in [
@@ -193,6 +203,10 @@ class TravelReportTests(unittest.TestCase):
                 ("sentRift", "rank", 2, "先果凭证"),
                 ("returnedRift", "t", 29.536, "先果凭证"),
                 ("returnedRift", "alive", [False, True], "先果凭证"),
+                ("preview", "lenses", -1, "一星五影"),
+                ("empty", "lenses", 1, "一星五影"),
+                ("sentLens", "focus", 2, "自由曝光"),
+                ("returnedLens", "source", [1,5,8], "自由曝光"),
                 ("preview", "flights", 0, "引力渡口"),
                 ("empty", "flights", 1, "引力渡口"),
                 ("sentBurn", "t", .3505, "两条发射"),
@@ -258,13 +272,17 @@ class TravelReportTests(unittest.TestCase):
                 path.write_text(json.dumps(broken))
                 with self.subTest(key=key), self.assertRaisesRegex(ValueError, reason):
                     round_trip(root, root)
-            path.write_text(json.dumps(dict(report, previewMark=mark("8",15,"d"))))
+            path.write_text(json.dumps(dict(report, previewMark=mark("8",16,"d"))))
             with self.assertRaisesRegex(ValueError, "星印交接"):
                 round_trip(root, root)
             # Agreement alone cannot certify two identical corrupt transfers.
             moved = dict(rift, points=[[5.2, 5.26], rift["points"][1]])
             path.write_text(json.dumps(dict(report, sentRift=moved, returnedRift=moved)))
             with self.assertRaisesRegex(ValueError, "Time gate: position"):
+                round_trip(root, root)
+            reaimed = dict(camera, images=[images[1], *images[1:]])
+            path.write_text(json.dumps(dict(report, sentLens=reaimed, returnedLens=reaimed)))
+            with self.assertRaisesRegex(ValueError, "Camera: images"):
                 round_trip(root, root)
             shifted = dict(report, nativeRain=dict(rain, clock=42.500001, duration=42.500001))
             path.write_text(json.dumps(shifted))

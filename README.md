@@ -12,6 +12,8 @@
 
 第一次玩，点网页游戏首页的 **Wiki**，选[三步回家](https://deepshawn.github.io/project-infinity/wiki.html#triangle)。想逛一逛就查[星盘 24 站](https://deepshawn.github.io/project-infinity/wiki.html#atlas)。查找框可以输入「回声」「换手机」或站号。金色解答要自己点开才会看到。网页游戏完成离线准备后，断网也能查。原生版本可用浏览器对照阅读。[获取单文件与维护说明](docs/architecture/handbook.md)
 
+**[一星五影](https://deepshawn.github.io/project-infinity/wiki.html#camera)**　从「星路」出发。拖动小图的红点，越过金线，让三个像变成五个。打开「时刻表」，点最晚到达的光，拍下一次长曝光。在「自由」里接入引力渡口，看看早发的信号能不能比晚发的更迟到。详见[成像原理](docs/research/caustic.md)。
+
 **[先到的我](docs/research/returning.md)**　从「谜题」进入，选「自由」再点第二条历史。点三次「下一幕」，蓝球已经抵达桌沿。第四次才轮到金球进入那扇把它送回来的门。试着停在碰撞时刻，切到另一条历史看看。
 
 **[引力渡口](docs/research/jacobi.md)**　从「星路」进入。红纹是探针此刻进不去的区域。试着把初速调到 0.70，看两颗星中间开一条缝。选「返航」，保留一条对照后把方向往回拨一格。用时间尺找出哪一发能回来。点「双线沙盒」可以改动两条历史。

@@ -13,6 +13,7 @@ pub(super) struct Survey {
     meridian: bool,
     balance: bool,
     narrows: bool,
+    caustic: bool,
     returning: bool,
     armillary: bool,
     documents: bool,
@@ -38,6 +39,7 @@ impl Survey {
             .then(|| Self {
                 documents: plan.stop.is_some() && std::env::var_os("INFINITY_DOCUMENT_TEST").is_some(),
                 armillary: plan.stop.is_some() && std::env::var_os("INFINITY_ARMILLARY_TEST").is_some(),
+                caustic: plan.stop.is_some() && std::env::var_os("INFINITY_CAUSTIC_TEST").is_some(),
                 returning: plan.stop.is_some() && std::env::var_os("INFINITY_RETURNING_TEST").is_some(),
                 narrows: plan.stop.is_some() && std::env::var_os("INFINITY_NARROWS_TEST").is_some(),
                 balance: plan.stop.is_some() && std::env::var_os("INFINITY_BALANCE_TEST").is_some(),
@@ -69,6 +71,11 @@ impl Survey {
             "home" if self.armillary => "armillary",
             "armillary" if self.armillary && app.spot("post-close").is_some() => "post-close",
             "armillary" if self.armillary => "orbit-back",
+            "home" if self.caustic => "braid",
+            "braid" if self.caustic => "caustic",
+            "caustic" if self.caustic && app.spot("lens-close").is_some() => "lens-close",
+            "caustic" if self.caustic => "lens-back",
+            "narrows" if self.caustic => "burn-back",
             "home" if self.returning => "rooms",
             "atlas" if self.returning => "returning",
             "returning" if self.returning && app.spot("rift-close").is_some() => "rift-close",
@@ -155,6 +162,7 @@ impl Survey {
             "sonar" if self.acoustic => Some(app.peek()),
             "axiom" if self.documents => app.handoff_measure(),
             "armillary" if self.armillary => Some(app.peek()),
+            "caustic" | "narrows" if self.caustic => Some(app.peek()),
             "returning" if self.returning => Some(app.peek()),
             "narrows" if self.narrows => Some(app.peek()),
             "dark-star" if self.balance => Some(app.peek()),
@@ -219,13 +227,19 @@ impl Survey {
                     log::info!("PROBE hit home close-inbox {} {} {} {}", pt[0], pt[1], size.0, size.1);
                 }
             }
-            if (self.armillary || self.balance || self.narrows || self.returning) && let Some(value) = next.flight.as_ref() {
+            if (self.armillary || self.balance || self.narrows || self.caustic || self.returning) && let Some(value) = next.flight.as_ref() {
                 log::info!("PROBE measure {view} {value}");
                 let extra: &[&str] = match view {
                     "dark-star" => &[
                         "dark-stage:2", "dark-step:0", "dark-step:3", "dark-aim:2",
                         "dark-push:0", "dark-push:1", "dark-read", "dark-flip",
                         "dark-enter", "dark-recall",
+                    ],
+                    "caustic" => &[
+                        "lens-task:1", "lens-task:4", "lens-task:5", "lens-x:0", "lens-x:1",
+                        "lens-y:0", "lens-y:1", "lens-span:0", "lens-next", "lens-shoot",
+                        "lens-guide", "lens-table", "lens-echo:7", "lens-echo:24",
+                        "lens-recall", "lens-glass", "lens-guest", "lens-dock",
                     ],
                     "returning" => &[
                         "rift-task:3", "rift-task:5", "rift-task:6", "rift-path:0",

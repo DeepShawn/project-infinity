@@ -430,6 +430,56 @@ if (binary) {
     await g.reaches('home')
     return state
   }
+  // Keep a photograph from the puzzle, then send a different exposure
+  // using the burn from the live port. The recipient must restore both.
+  async function carriedLens(g: Game, send: boolean) {
+    const lock = async () => {
+      await g.tap('lens-table')
+      await expect.poll(() => g.peek()).toMatchObject({table:true})
+      await g.tap('lens-echo:7')
+      await expect.poll(() => g.peek()).toMatchObject({focus:1, running:false})
+    }
+    const film = { task:4, source:[1,5,8], burn:[86,1], ready:true, score:3,
+      lit:[[0,3],[2,0],[1,1]], focus:1 }
+    const lamp = { task:5, source:[2,8,1], guest:[86,1], burn:[86,1], album:1 }
+    await g.tap('braid')
+    await g.reaches('braid')
+    await g.tap('caustic')
+    await g.reaches('caustic')
+    if (send) {
+      await g.tap('lens-task:4')
+      await g.tap('lens-x:0')
+      await g.tap('lens-y:1')
+      await expect.poll(()=>g.peek()).toMatchObject({source:film.source, guest:[86,1]})
+      await lock()
+      await expect.poll(()=>g.peek()).toMatchObject(film)
+      await g.tap('lens-shoot')
+      await expect.poll(()=>g.peek()).toMatchObject({album:1, record:film.source})
+      await g.tap('lens-task:5')
+      await g.tap('lens-guest')
+      await expect.poll(()=>g.peek()).toMatchObject(lamp)
+      await lock()
+      await g.tap('lens-back')
+    }
+    await expect.poll(()=>g.peek()).toMatchObject({...lamp,focus:1,table:false,ready:false})
+    const state = await g.peek()
+    const events = state.events as unknown as number[][]
+    expect(events).toHaveLength(15)
+    expect(state.t).toBe(events.find(([i,j])=>i===1 && j===1)?.[2])
+    await g.capture((send?'sent':'returned')+'-lens')
+    if (!send) {
+      await g.tap('lens-task:4')
+      await g.tap('lens-recall')
+      await expect.poll(()=>g.peek()).toMatchObject({...film,record:film.source})
+      expect(Number((await g.peek()).t)).toBeCloseTo(2.1836778629292,10)
+      await g.capture('returned-lens-album')
+    }
+    await g.tap('lens-back')
+    await g.reaches('braid')
+    await g.tap('seam-back')
+    await g.reaches('home')
+    return state
+  }
   async function carriedBurn(g: Game, send:boolean) {
     await g.tap('braid')
     await g.reaches('braid')
@@ -564,6 +614,7 @@ if (binary) {
     const sentStar=await starPrint(origin,true)
     const sentRift=await carriedRift(origin,true)
     const sentBurn=await carriedBurn(origin,true)
+    const sentLens=await carriedLens(origin,true)
     const sentMail=await carriedMail(origin,true)
     const sentSpin=await carriedLight(origin,true)
     const sentLoop=await transported(origin,true)
@@ -603,13 +654,13 @@ if (binary) {
     await promisify(execFile)('xvfb-run', script, { timeout: 190_000 })
     const record = JSON.parse(await readFile(join(output, 'travel.json'), 'utf8'))
     const expected = { tick: frozen.tick, hash: frozen.hash, bodies: 3 }
-    const transfer = { ...expected, bows: 1, rays: 1, ears: 1, tapes: 1, duets: 1, rings: 1, spins: 1, letter: 2, flights: 1, rifts: 1, dark: 1, depth: 48, second: 54 }
+    const transfer = { ...expected, bows: 1, rays: 1, ears: 1, tapes: 1, duets: 1, rings: 1, spins: 1, letter: 2, flights: 1, rifts: 1, lenses: 1, dark: 1, depth: 48, second: 54 }
     expect(record.nativeRain).toMatchObject({ ...cloud, done: 1, marked: true })
     expect(record.nativeRain.duration).toBeCloseTo(Number(webRain.duration), 7)
     expect(record.imported).toMatchObject({ ...transfer, drafts: 0, preview: true })
     expect(record.exported).toMatchObject({ ...transfer, drafts: 1, preview: false })
-    expect(sentMark).toMatchObject({ items: 13, level: 22 })
-    expect(record.nativeIn).toMatchObject({ code: sentMark.code, items: 13, level: 22 })
+    expect(sentMark).toMatchObject({ items: 14, level: 23 })
+    expect(record.nativeIn).toMatchObject({ code: sentMark.code, items: 14, level: 23 })
     expect(record.nativeOut.code).not.toBe(sentMark.code)
     // An empty profile cannot fall back to the local firing record.
     const destination = await browser.newContext({
@@ -618,14 +669,14 @@ if (binary) {
     const g = await new Game(await destination.newPage(), info).open()
     await review(g)
     const empty = await g.peek()
-    expect(empty).toMatchObject({ preview: false, bows: 0, rays: 0, ears: 0, tapes: 0, duets: 0, rings: -1, spins: -1, letter: -1, flights: -1, rifts: -1, dark: -1, depth: -1, second: -1, bodies: 0, drafts: 0 })
+    expect(empty).toMatchObject({ preview: false, bows: 0, rays: 0, ears: 0, tapes: 0, duets: 0, rings: -1, spins: -1, letter: -1, flights: -1, rifts: -1, lenses: -1, dark: -1, depth: -1, second: -1, bodies: 0, drafts: 0 })
     await g.tap('back')
     await g.reaches('home')
     await openFile(g, join(output, 'infinity-journey.infinity'))
     const preview = await g.peek()
     expect(preview).toMatchObject({ ...transfer, drafts: 1, preview: true })
     const previewMark = await seeMark(g, 'postmark-preview', true)
-    expect(previewMark).toMatchObject({code: record.nativeOut.code, items: 15, pages: 4, level: 22})
+    expect(previewMark).toMatchObject({code: record.nativeOut.code, items: 16, pages: 4, level: 23})
     await g.fits(['stamp-back', 'stamp-flip', 'stamp-prev', 'stamp-next',
       'stamp-part:0', 'stamp-part:1', 'stamp-part:2', 'stamp-part:3'])
     await g.tap('stamp-part:0')
@@ -639,10 +690,10 @@ if (binary) {
     await g.fits(['list-prev','list-next','carry','postmark'])
     await expect.poll(async()=>Number((await g.peek()).pages)).toBeGreaterThan(1)
     await g.tap('list-next')
-    await expect.poll(()=>g.peek()).toMatchObject({page:1,preview:true,flights:1,rifts:1})
+    await expect.poll(()=>g.peek()).toMatchObject({page:1,preview:true,flights:1,rifts:1,lenses:1})
     await g.capture('journey-second-page')
     await g.tap('list-prev')
-    await expect.poll(()=>g.peek()).toMatchObject({page:0,preview:true,flights:1,rifts:1})
+    await expect.poll(()=>g.peek()).toMatchObject({page:0,preview:true,flights:1,rifts:1,lenses:1})
     await g.tap('carry')
     await g.reaches('home')
     // Nothing has been edited on the destination. Re-export and compare
@@ -663,8 +714,8 @@ if (binary) {
       const bytes = await readFile(file)
       return { bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
     }
-    expect(proof.pass).toBe(22)
-    expect(proof.chunks).toBe(16)
+    expect(proof.pass).toBe(23)
+    expect(proof.chunks).toBe(17)
     expect(proof.played[1]).toBeGreaterThanOrEqual(proof.played[0])
     await writeFile(info.outputPath('reexport.json'), JSON.stringify({
       ...proof, before: await describe(original), after: await describe(again),
@@ -681,6 +732,8 @@ if (binary) {
     expect(returnedRift).toEqual(sentRift)
     const returnedBurn=await carriedBurn(g,false)
     expect(returnedBurn).toEqual(sentBurn)
+    const returnedLens=await carriedLens(g,false)
+    expect(returnedLens).toEqual(sentLens)
     const returnedMail=await carriedMail(g,false)
     expect(returnedMail).toEqual(sentMail)
     const returnedSpin=await carriedLight(g,false)
@@ -714,7 +767,7 @@ if (binary) {
       expect(returnedClock[k]).toEqual(sentClock[k])
     g.clean()
     await destination.close()
-    const evidence = { web: frozen, sentMark, previewMark, returnedMark, sentRift, returnedRift, sentBurn, returnedBurn, sentMail, returnedMail, sentSpin, returnedSpin, sentLoop, returnedLoop, sentBalance, returnedBalance, ...record, empty, preview, drawing, reopened, webRain, shot, returned, sentClock, returnedClock, sentArray, returnedArray, sentTape, returnedTape, sentStar, returnedStar }
+    const evidence = { web: frozen, sentMark, previewMark, returnedMark, sentRift, returnedRift, sentBurn, returnedBurn, sentLens, returnedLens, sentMail, returnedMail, sentSpin, returnedSpin, sentLoop, returnedLoop, sentBalance, returnedBalance, ...record, empty, preview, drawing, reopened, webRain, shot, returned, sentClock, returnedClock, sentArray, returnedArray, sentTape, returnedTape, sentStar, returnedStar }
     await writeFile(info.outputPath('round-trip.json'), JSON.stringify(evidence, null, 2) + '\n')
   })
 }

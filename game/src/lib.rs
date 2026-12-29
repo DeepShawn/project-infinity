@@ -5,6 +5,7 @@
 
 pub mod app;
 pub mod armillary;
+pub mod caustic;
 pub mod axiom;
 pub mod bot;
 pub mod braid;

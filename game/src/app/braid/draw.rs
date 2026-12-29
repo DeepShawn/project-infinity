@@ -150,13 +150,15 @@ impl Voyage {
             art::compass(p, plot, self.findings.marks(), time, u);
             self.itinerary(p, desk, u, &mut act);
             let gap=5.*u;
-            let span=((plot.w-4.*gap)/3.).min(111.*u);
+            let span=((plot.w-5.*gap)/4.).min(111.*u);
+            let compact=span<66.*u;
             for (i,(key,label,target)) in [
-                ("dark-star","暗星天平",Act::Dark),
-                ("narrows","引力渡口",Act::Narrows),
+                ("caustic",if compact {"五影"}else{"一星五影"},Act::Lens),
+                ("dark-star",if compact {"暗星"}else{"暗星天平"},Act::Dark),
+                ("narrows",if compact {"渡口"}else{"引力渡口"},Act::Narrows),
                 ("seventh",if span<102.*u {"第七星"}else{"六站 · 第七星"},Act::Survey)
             ].into_iter().enumerate(){
-                let x=plot.x+0.5*(plot.w-span)+(i as f32-1.)*(span+gap);
+                let x=plot.x+0.5*(plot.w-span)+(i as f32-1.5)*(span+gap);
                 if p.pill(id(key),x,plot.y+3.*u,span,39.*u,label,false){act=target}
             }
         }

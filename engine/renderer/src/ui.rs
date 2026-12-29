@@ -21,6 +21,7 @@ const RIPPLE: f32 = 8.0;
 const SPECTRUM: f32 = 9.0;
 const JACOBI: f32 = 10.0;
 const CLOCKS: f32 = 11.0;
+const LENS: f32 = 12.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Align { Left, Center, Right }
@@ -47,6 +48,12 @@ impl Ui {
         let span = side.max(2) as f32 / (side.max(2) - 1) as f32;
         self.put(x + w*0.5, y + h*0.5, [w*0.5,0.], [0.,h*0.5],
             [span, 0., 0., SPECTRUM], [0., 1., 1., 0.], [1.;4], [1.;4]);
+    }
+    /// A thin binary lens in the plane of the sky, Y up. The two
+    /// deflectors lie on the horizontal diameter, in Einstein units.
+    pub fn lens(&mut self, center:[f32;2], radius:f32, extent:f32, source:[f32;2], lenses:[f32;2], mu:f32) {
+        self.put(center[0], center[1], [radius,0.], [0.,radius],
+            [mu,0.,extent,LENS], [source[0],source[1],lenses[0],lenses[1]], [1.;4], [1.;4]);
     }
     /// Two simultaneous proper ages. Negative age suppresses that clock.
     /// Positions are in units of dial radius, positive Y points up.

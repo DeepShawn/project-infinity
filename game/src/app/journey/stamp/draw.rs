@@ -42,6 +42,7 @@ pub(super) fn title(tag: &[u8; 4]) -> &'static str {
         b"MAIL" => "断星来信",
         b"BURN" => "引力渡口",
         b"RIFT" => "先到的我",
+        b"LENS" => "一星五影",
         _ => "其他",
     }
 }

@@ -80,7 +80,12 @@ class PostmarkTests(TestCase):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "native").mkdir()
-            rows = [(b"PASS", b"\x16")] + [(f"S{i:03}".encode(), bytes([i])) for i in range(12)]
+            rows = [(b"PASS", b"\x17")] + [(f"S{i:03}".encode(), bytes([i])) for i in range(12)]
+            rows.append((b"LENS", bytes.fromhex("01 05 02 08 01 c4 ff 56 01 10 01 05 08 c6 ff")))
+            old_trip = doc([(b"PASS", b"\x16"), *rows[1:-1], profile(2)])
+            self.assertEqual(len(stars(old_trip, 22)[1]), 13)
+            with self.assertRaisesRegex(ValueError, "第 23 版"):
+                stars(old_trip)
             extras = [(b"DRF1", bytes(200)), (b"NOTE", bytes(1))]
             old = doc([profile(21)] + rows)
             new = doc([profile(25)] + rows + extras)
@@ -96,6 +101,11 @@ class PostmarkTests(TestCase):
             report = dict(sentMark=shown(old), nativeIn=shown(old), nativeOut=shown(new),
                           previewMark=shown(new), returnedMark=shown(after))
             verify(root, report, [25, 28])
+            changed = doc([profile(21)] + rows[:-1] + [(b"LENS", rows[-1][1][:-1] + b"\0")])
+            (root/"journey.infinity").write_bytes(changed)
+            with self.assertRaisesRegex(ValueError, "底片"):
+                verify(root, report, [25, 28])
+            (root/"journey.infinity").write_bytes(old)
             for key in report:
                 with self.assertRaisesRegex(ValueError, "文件与画面"):
                     verify(root, dict(report, **{key: shown(doc(rows + [profile(26, 9)]))}), [25, 28])

@@ -185,7 +185,7 @@ impl Screen for Home {
             let caption = if away {
                 "旅程副本  ·  星路"
             } else {
-                "星路  ·  暗星天平"
+                "星路  ·  一星五影"
             };
             let c = mix(BRASS, IVORY, if route.down { 1. } else { 0.24 });
             let px = 14.2 * size;

@@ -23,7 +23,7 @@ pub(super) use view::Passage;
 // The third field is the first reader able to replay this document.
 // Both directions negotiate from the same table. Browsing a new activity
 // alone does not raise the minimum version of a journey.
-const FILES: [(&str, &[u8; 4], u16); 31] = [
+const FILES: [(&str, &[u8; 4], u16); 32] = [
     ("profile", b"PROF", V1),
     ("explore", b"EXPL", V1),
     ("annals", b"ANNA", V1),
@@ -56,6 +56,7 @@ const FILES: [(&str, &[u8; 4], u16); 31] = [
     (crate::armillary::detour::SLOT, b"MAIL", WITH_DESK),
     (crate::narrows::SLOT, b"BURN", WITH_BURN),
     (crate::returning::SLOT, b"RIFT", WITH_RIFT),
+    (crate::caustic::SLOT, b"LENS", WITH_LENS),
 ];
 const PASS: &[u8; 4] = b"PASS";
 const V1: u16 = 1;
@@ -80,6 +81,7 @@ const WITH_SPIN: u16 = 19;
 const WITH_DESK: u16 = 20;
 const WITH_BURN: u16 = 21;
 const WITH_RIFT: u16 = 22;
+const WITH_LENS: u16 = 23;
 
 fn required(s: &Save) -> u16 {
     FILES
@@ -140,6 +142,7 @@ struct Summary {
     letter: Option<u8>,
     flights: Option<usize>,
     rifts: Option<usize>,
+    lenses: Option<usize>,
     second: Option<u8>,
     scripts: usize,
     courier: usize,
@@ -361,6 +364,9 @@ impl Pack {
                     info.cities = eras.len()
                 }
             }
+        }
+        if let Some(d) = s.raw(b"LENS") {
+            info.lenses = Some(crate::caustic::Ledger::read(d)?.count());
         }
         if let Some(d) = s.raw(b"RIFT") {
             info.rifts = Some(crate::returning::Ledger::read(d)?.count());

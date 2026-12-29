@@ -29,6 +29,7 @@ if __package__:
     from .dark_check import complete as confirm_dark
     from .narrows_check import complete as confirm_narrows
     from .returning_check import complete as confirm_returning, inspect_rift
+    from .caustic_check import complete as confirm_camera, inspect_plate
     from .detour_check import complete as confirm_detour
     from .spin_check import complete as confirm_spin
     from .armillary_check import complete as confirm_ring
@@ -48,6 +49,7 @@ else:
     from dark_check import complete as confirm_dark
     from narrows_check import complete as confirm_narrows
     from returning_check import complete as confirm_returning, inspect_rift
+    from caustic_check import complete as confirm_camera, inspect_plate
     from detour_check import complete as confirm_detour
     from spin_check import complete as confirm_spin
     from armillary_check import complete as confirm_ring
@@ -129,8 +131,8 @@ def web(folder, out):
     check_web_engine(folder / "web")
     # Keep an independent release contract. The packaging test exercises it
     # with the actual workflow's browser names and global strategy.job-index.
-    # 7 phone + 2 landscape + 3 tablet + 2 desktop + 2 GPU + 2 expedition.
-    required = {f"browser-chromium-{i}" for i in range(18)} | {"browser-webkit-18", "browser-webkit-19"}
+    # 7 phone + 2 landscape + 4 tablet + 3 desktop + 2 GPU + 2 expedition.
+    required = {f"browser-chromium-{i}" for i in range(20)} | {"browser-webkit-20", "browser-webkit-21"}
     tasks = {p.name for p in folder.glob("browser-*")}
     require(tasks == required, f"浏览器分片不匹配 {sorted(tasks ^ required)}")
     reports = [folder / name / "report.json" for name in sorted(required)]
@@ -203,11 +205,11 @@ def listening(folder, out, version, sha):
 
 
 def star_report(d):
-    for key, count, compared in (("sentMark", 13, False), ("nativeIn", 13, True),
-                                 ("nativeOut", 15, False), ("previewMark", 15, True),
-                                 ("returnedMark", 15, False)):
+    for key, count, compared in (("sentMark", 14, False), ("nativeIn", 14, True),
+                                 ("nativeOut", 16, False), ("previewMark", 16, True),
+                                 ("returnedMark", 16, False)):
         s = d.get(key)
-        require(isinstance(s, dict) and s.get("level") == 22 and s.get("items") == count
+        require(isinstance(s, dict) and s.get("level") == 23 and s.get("items") == count
                 and s.get("pages") == 4 and s.get("page") == 0 and s.get("tag") == ""
                 and s.get("flip") is False and s.get("code") == s.get("visible")
                 and re.fullmatch("[0-9a-f]{16}", str(s.get("code", ""))), "星印显示异常 " + key)
@@ -281,6 +283,16 @@ def round_trip(folder, out):
             and flight["speed"] == 86 and flight["angle"] == 5 and not flight["solved"]
             and abs(flight["rotating"][0] - .4380759585384446) < 1e-9
             and abs(flight["target"] - 2.17882) < 5e-6, "两条发射或回看时刻发生变化")
+    require(all(d[k].get("lenses") == 1 for k in ("imported", "exported", "preview"))
+            and d["empty"].get("lenses") == -1, "一星五影未随行囊往返")
+    camera = d.get("sentLens")
+    require(isinstance(camera, dict) and camera == d.get("returnedLens")
+            and camera["task"] == 5 and camera["source"] == [2, 8, 1] and camera["album"] == 1
+            and camera["burn"] == camera["guest"] == [86, 1] and not camera["table"]
+            and camera["focus"] == 1 and camera["t"] == camera["events"][4][2]
+            and all(t == flight["times"][int(i)] for i, t in camera["pulses"]),
+            "自由曝光或渡口灯号改变")
+    inspect_plate(camera)
     envelope = d.get("sentMail")
     require(isinstance(envelope, dict) and envelope == d.get("returnedMail")
             and all(envelope.get(k) == v for k,v in dict(
@@ -381,6 +393,7 @@ def round_trip(folder, out):
             f"先果的记录仍在。另一组双门在第 {rift['t']:.6f} 秒停表，蓝球先到，金球尚未入门。"
             "双星间的两次发射保留五度之差。携带一条返航凭证，回看仍停在首次过 L1 的瞬间。"
             "断星来信仍停在第 5 步，调回六步绕路后金灯恢复全亮。"
+            "一星五影带回同船底片和另一处自由曝光。渡口三次发光与双星镜的十五次到达逐一复算。"
             "干涉仪带回两条六步航线，旋量互为相反数，零相移时金灯熄灭、蓝灯全亮。"
             "暗星天平仍在第四维。沿 W 推第三颗亮星后，模型和镜像在第 60 天分别为 990 和 947 像素。"
             "第七星的 16 天文单位及补拍的 14.63 天文单位保留，七档三镜的 21 个判断一致。"
@@ -823,6 +836,8 @@ def native(folder, out):
             shutil.copyfile(proof / "documents/documents.json", out / "native-documents.json")
             confirm_dark(proof / "dark")
             shutil.copyfile(proof / "dark/balance.json", out / "native-dark.json")
+            confirm_camera(proof / "caustic")
+            shutil.copyfile(proof / "caustic/caustic.json", out / "native-caustic.json")
             confirm_returning(proof / "returning")
             shutil.copyfile(proof / "returning/returning.json", out / "native-returning.json")
             confirm_narrows(proof / "narrows")

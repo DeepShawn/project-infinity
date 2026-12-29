@@ -126,7 +126,7 @@ def window_grid(pixels, target):
     return f"{value:016x}"
 
 
-def stars(body, version=22):
+def stars(body, version=23):
     docs = unpack(body)
     check(docs.pop(b"PASS", None) == bytes([version]) and b"PROF" in docs, f"需要第 {version} 版")
     profile = unpack(docs[b"PROF"])
@@ -159,7 +159,11 @@ def verify(root, report, played):
     c, last, u = read(root / "reexport.infinity")
     check(a != b and first.keys() < second.keys()
           and second.keys() - first.keys() == {b"DRF1", b"NOTE"}
-          and len(first) == 13 and len(second) == 15, "桌面新增图纸")
+          and len(first) == 14 and len(second) == 16, "桌面新增图纸")
+    # Exact positions in the independent event grids. Tie the preview,
+    # the active guest flight and the saved plate to the portable bytes.
+    photo = bytes([1, 5, 2, 8, 1, 0xc4, 0xff, 86, 1, 16, 1, 5, 8, 0xc6, 0xff])
+    check(first.get(b"LENS") == second.get(b"LENS") == photo, "底片或当前曝光丢失")
     check(b == c and second == last and played == [t, u], "原生导出与网页重寄内容")
     for key, expected in [("sentMark", a), ("nativeIn", a), ("nativeOut", b),
                           ("previewMark", b), ("returnedMark", c)]:
