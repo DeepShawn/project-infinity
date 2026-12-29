@@ -175,6 +175,12 @@ test('完整旅程下载、选择文件、预览、重开与切回本机', async
   expect(mark.peer).not.toBe(mark.code)
   await g.tap('stamp-flip')
   await expect.poll(() => markState(g)).toMatchObject({ ...mark, flip: true, visible: mark.peer })
+  // WebKit can still expose the previous composited canvas after the
+  // game has accepted "看当前". Wait for fresh frames, then read exactly
+  // once. The expectation below still decodes all 64 pixels from the image.
+  const switched = await g.frames()
+  await page.waitForFunction(before =>
+    (window as Window & { infinity?: { frames:number } }).infinity!.frames >= before+3, switched)
   await g.capture('postmark-current', async image => { expect(await readGrid(g, image)).toBe(mark.peer) })
   await g.tap('stamp-part:0')
   await expect.poll(async () => (await markState(g)).tag).not.toBe('')
