@@ -22,6 +22,7 @@ impl Relay {
         let narrow = w < 362. * u;
         let y = top + 31. * u;
         let overlay = self.from == From::Resume;
+        let practice = self.from == From::Practice;
         let export = self.copy.is_some();
         let mut a = None;
         p.ui.grad(
@@ -38,7 +39,9 @@ impl Relay {
         {
             a = Some(Action::Back)
         }
-        let title = if overlay {
+        let title = if practice {
+            "分步练习"
+        } else if overlay {
             "接续房间"
         } else {
             "房间接力"
@@ -144,6 +147,15 @@ impl Relay {
         let end = edge - 53. * u;
         let width = end - start;
         let at = |t: u64| start + width * (t as f32 / total as f32);
+        for cue in &self.cues {
+            let x = at(cue.at);
+            p.ui.disc(
+                x,
+                y1 - 20. * u,
+                3.1 * u,
+                of(BRASS, if cue.at == played { 1. } else { 0.7 }),
+            );
+        }
         let focus = self.seek.unwrap_or(played);
         let spot = at(focus);
         let stride = width / self.marks.len() as f32;
@@ -204,8 +216,15 @@ impl Relay {
                 let part = ((scrub.at[0] - start) / width).clamp(0., 1.);
                 a = Some(Action::Seek((f64::from(part) * total as f64).round() as u64))
             }
-            if p.orb(id("step-back"), x + 21. * u, y1, 16.5 * u, Icon::Minus, 0.)
-                .clicked
+            if p.orb(
+                id("step-back"),
+                x + 21. * u,
+                y1,
+                16.5 * u,
+                if practice { Icon::Back } else { Icon::Minus },
+                0.,
+            )
+            .clicked
                 || p.touch.struck(Key::Left)
             {
                 a = Some(Action::Step(-1))
@@ -215,7 +234,7 @@ impl Relay {
                 edge - 21. * u,
                 y1,
                 16.5 * u,
-                Icon::Plus,
+                if practice { Icon::Next } else { Icon::Plus },
                 0.,
             )
             .clicked
@@ -229,6 +248,7 @@ impl Relay {
         } else {
             y2 - 32. * u
         };
+        let cue = self.cue_hint(p, offset);
         let (hint, color) = if let Some(e) = self.failed {
             (e, RED)
         } else if self.seek.is_some() {
@@ -240,6 +260,8 @@ impl Relay {
                 },
                 BLUE,
             )
+        } else if let Some(desc) = cue.as_deref() {
+            (desc, BRASS)
         } else if let Some((text, until)) = self.notice
             && until > p.time
         {
@@ -361,6 +383,20 @@ impl Relay {
                 ) {
                     a = Some(Action::Seek(0))
                 }
+            } else if practice {
+                if self.takeable()
+                    && (p.pill(
+                        id("show-step"),
+                        l,
+                        y0 - 19. * u,
+                        ew,
+                        38. * u,
+                        "看一步",
+                        false,
+                    ) || p.touch.struck(Key::Up))
+                {
+                    a = Some(Action::Watch)
+                }
             } else if p.pill(
                 id("relay-end"),
                 l,
@@ -380,7 +416,11 @@ impl Relay {
                     y0 - 20. * u,
                     avail - ew,
                     40. * u,
-                    "从这里接手",
+                    if practice {
+                        "我来试"
+                    } else {
+                        "从这里接手"
+                    },
                     true,
                 ) || p.touch.struck(Key::Enter)
                 {

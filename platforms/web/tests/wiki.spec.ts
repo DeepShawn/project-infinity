@@ -16,7 +16,7 @@ test('玩家 Wiki · 按星盘找路，保留谜底，查词后能继续读 @lay
   await expect(page.locator('#q')).toBeVisible()
   await expect(page.locator('h1')).toHaveText('从第一颗星出发')
   const count = await page.locator('article').count()
-  expect(count).toBeGreaterThanOrEqual(63)
+  expect(count).toBeGreaterThanOrEqual(64)
   expect(rooms).toHaveLength(20)
   await expect(page.locator('.room-list a')).toHaveText(rooms.map((e,i)=>'第 '+(i+1)+' 间　'+e.level))
   expect(await page.locator('.room-list a').evaluateAll(a=>a.map(e=>e.getAttribute('href'))))

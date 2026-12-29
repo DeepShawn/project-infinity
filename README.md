@@ -12,6 +12,8 @@
 
 第一次玩，点游戏首页的 **Wiki** 或按 H，选[双生星港](https://deepshawn.github.io/project-infinity/wiki.html#twins)。也可以[直接练习](https://deepshawn.github.io/project-infinity/#w=4oieVwH2j4l1CAgBVFdJTgIBAA)。轻点蓝星，走两站，回到中央。换一条航线再回家，想办法把指北针送回金环正中。如果走偏了，点「重走回程」，再点「找镜港」。点「去星盘」后可以试试[三步回家](https://deepshawn.github.io/project-infinity/wiki.html#triangle)。想逛一逛就查[星盘 24 站](https://deepshawn.github.io/project-infinity/wiki.html#atlas)。查找框可以输入「回声」「换手机」或站号。金色解答要自己点开才会看到。网页游戏完成离线准备后，断网也能查。原生版随包提供同一套攻略。在想重读的文章标题旁点「放书签」，下次打开 Wiki 直接点书签。[获取单文件与维护说明](docs/architecture/handbook.md)
 
+**[我来试](https://deepshawn.github.io/project-infinity/wiki.html#practice)**　在「谜题」进「醒来」，左上暂停，点「分步练习」。先看一步，再按左箭头退回去。「我来试」后点「继续」，自己拿起金圈里的方块。随时可以暂停，回到原局。
+
 **[20 间房的攻略](https://deepshawn.github.io/project-infinity/wiki.html#room-index)**　在房间点左上暂停，再点「本关攻略」。先试文章开头的动作，卡住再展开提示。点「返回游戏」后选「继续」。暂停后也可以按 H。独立阅读时可查「第十关」或「平行线」。
 
 **[无火转身](https://deepshawn.github.io/project-infinity/wiki.html#righting)**　[登船](https://deepshawn.github.io/project-infinity/#w=4oieVwHL34FICQkBS0VFTAMBAAA)，用配重转向。先从左下角围一格，试试看回到原点时船头指向哪里。在「双生星港」走完第一圈也能点「转身」，试着对准刚刚量到的偏角。想自己出题就去「自由画」。[转向原理与题卡格式](docs/research/righting.md)

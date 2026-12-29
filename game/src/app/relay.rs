@@ -1,5 +1,6 @@
 //! The same live room as Play, driven by a bounded recording. The viewer
 //! can move the camera independently and take over the simulated controls.
+mod coach;
 mod draw;
 use super::{
     Cx, Go, Host, Reply, Screen,
@@ -7,7 +8,7 @@ use super::{
     touch::{Key, id},
 };
 use crate::{
-    session::reel::{Projection, Reel, Source},
+    session::reel::{Cue, Projection, Reel, Source},
     view,
 };
 use inf_audio::{Cmd, Kind};
@@ -42,6 +43,7 @@ pub(super) fn measure(
 enum From {
     Local,
     File,
+    Practice,
     /// Only available from the active journey's own interrupted room.
     Resume,
 }
@@ -53,6 +55,7 @@ enum Action {
     ResetView,
     Play,
     Step(i8),
+    Watch,
     Seek(u64),
     End,
     Take,
@@ -66,6 +69,10 @@ pub(super) struct Relay {
     marks: [(u8, bool, bool); 96],
     copy: Option<Vec<u8>>,
     running: bool,
+    // Elapsed inputs rather than the local room clock. Backtracking in the
+    // solution must not move, duplicate or miss the next stopping point.
+    cues: Vec<Cue>,
+    until: Option<u64>,
     seek: Option<u64>,
     credit: f64,
     rate: u8,
@@ -81,6 +88,34 @@ impl Relay {
     pub(super) fn local(reel: Reel) -> Option<Self> {
         Self::new(reel, From::Local)
     }
+    pub(super) fn practice(data: &[u8], stage: usize) -> Option<Self> {
+        let reel = Reel::read(data)?;
+        if reel.source().number() != Some(stage) || !reel.claimed_win() {
+            return None;
+        }
+        let cues = reel.cues();
+        let first = cues.first()?.at;
+        let mut viewer = Self::new(reel, From::Practice)?;
+        viewer.cues = cues;
+        viewer.move_to(first);
+        Some(viewer)
+    }
+
+    fn stop(&self, t: u64, forward: bool) -> u64 {
+        if forward {
+            self.cues
+                .iter()
+                .find(|c| c.at > t)
+                .map_or(self.film().reel().ticks(), |c| c.at)
+        } else {
+            self.cues
+                .iter()
+                .rev()
+                .find(|c| c.at < t)
+                .map_or(0, |c| c.at)
+        }
+    }
+
     pub(super) fn file(data: &[u8]) -> Option<Self> {
         Self::new(Reel::read(data)?, From::File)
     }
@@ -93,9 +128,7 @@ impl Relay {
     }
     fn new(reel: Reel, from: From) -> Option<Self> {
         let marks = reel.marks();
-        let copy = (from == From::Local)
-            .then(|| reel.encode())
-            .flatten();
+        let copy = (from == From::Local).then(|| reel.encode()).flatten();
         let seek = (from == From::Resume).then_some(reel.ticks());
         Some(Self {
             projection: Some(reel.start()?),
@@ -104,6 +137,8 @@ impl Relay {
             marks,
             copy,
             running: false,
+            cues: Vec::new(),
+            until: None,
             seek,
             credit: 0.,
             rate: 1,
@@ -133,6 +168,7 @@ impl Relay {
             return;
         }
         self.running = false;
+        self.until = None;
         self.seek = Some(t.min(self.film().reel().ticks()));
         self.credit = 0.;
         self.notice = None;
@@ -158,6 +194,7 @@ impl Relay {
                 }
             }
             Action::Play => {
+                self.until = None;
                 if self.film().verified() {
                     self.move_to(0);
                 }
@@ -167,7 +204,23 @@ impl Relay {
             }
             Action::Step(delta) => {
                 let t = self.seek.unwrap_or_else(|| self.film().elapsed());
-                self.move_to(t.saturating_add_signed(delta as i64));
+                if self.from == From::Practice {
+                    self.move_to(self.stop(t, delta > 0));
+                    self.turn = [0.; 3];
+                    self.zoom = 1.;
+                } else {
+                    self.move_to(t.saturating_add_signed(delta as i64));
+                }
+            }
+            Action::Watch => {
+                if self.from == From::Practice && self.takeable() {
+                    self.until = Some(self.stop(self.film().elapsed(), true));
+                    self.turn = [0.; 3];
+                    self.zoom = 1.;
+                    self.notice = None;
+                    self.credit = 0.;
+                    self.running = true;
+                }
             }
             Action::Rate => self.rate = if self.rate == 4 { 1 } else { self.rate * 2 },
             Action::Seek(t) => self.move_to(t),
@@ -199,7 +252,7 @@ impl Relay {
             self.credit += f64::from(cx.dt.min(0.25)) * 60. * f64::from(self.rate);
             let due = self.credit.floor() as u64;
             self.credit -= due as f64;
-            (f.elapsed() + due).min(total)
+            (f.elapsed() + due).min(self.until.unwrap_or(total))
         } else {
             return Ok(());
         };
@@ -218,15 +271,23 @@ impl Relay {
             }
         }
         if f.verified() {
+            self.until = None;
             self.seek = None;
             self.running = false;
             cx.play(Kind::Bell, 0.7, 1.2);
-        } else if f.elapsed() == target {
+        } else if f.elapsed() == target && target < total {
             self.seek = None;
+            if self.until == Some(target) {
+                self.until = None;
+                self.running = false;
+                self.notice = None;
+                self.credit = 0.;
+                cx.play(Kind::Tick, 0.9, 1.2);
+            }
         } else {
             self.seek = Some(target);
         }
-        if before != f.segment() {
+        if before != f.segment() && self.from != From::Practice {
             cx.play(Kind::Arrive, 0.72, 0.95);
             self.notice = Some((
                 if f.reel()
@@ -300,8 +361,20 @@ impl Screen for Relay {
         let f = self.film();
         let r = f.reel();
         let c = f.session().now();
+        let lesson = if self.from == From::Practice {
+            let next = self.cues.iter().position(|cue| cue.at == f.elapsed());
+            format!(
+                r#","lesson":true,"stops":{},"cue":{},"until":{},"held":{}"#,
+                self.cues.len(),
+                next.map_or(-1, |n| n as i32),
+                self.until.map_or(-1, |t| t as i64),
+                f.session().me().is_some_and(|a| a.held.is_some())
+            )
+        } else {
+            String::new()
+        };
         format!(
-            r#"{{"level":{},"played":{},"ticks":{},"tick":{},"hash":"{:016x}","lives":{},"turns":{},"forks":{},"life":{},"done":{},"running":{},"seeking":{},"rate":{},"ready":{},"resume":{},"verified":{},"failed":{},"zoom":{},"yaw":{},"rotation":{}}}"#,
+            r#"{{"level":{},"played":{},"ticks":{},"tick":{},"hash":"{:016x}","lives":{},"turns":{},"forks":{},"life":{},"done":{},"running":{},"seeking":{},"rate":{},"ready":{},"resume":{},"verified":{},"failed":{},"zoom":{},"yaw":{},"rotation":{}{}}}"#,
             inf_core::codec::quoted(&c.level.name),
             f.elapsed(),
             r.ticks(),
@@ -321,7 +394,8 @@ impl Screen for Relay {
             self.failed.is_some(),
             self.zoom,
             self.turn[0],
-            self.turn[2]
+            self.turn[2],
+            lesson
         )
     }
     fn hand_off(&mut self, host: &mut dyn Host) -> Option<Box<dyn Screen>> {
@@ -331,7 +405,11 @@ impl Screen for Relay {
         let f = self.projection.take()?;
         let source = f.reel().source().clone();
         let own = self.from == From::Resume && f.verified();
-        let play = Play::takeover(f.take(), source, own);
+        let cue = self.cues.iter().find(|c| c.at == f.elapsed()).copied();
+        let mut play = Play::takeover(f.take(), source, own);
+        if self.from == From::Practice {
+            play.try_step(cue);
+        }
         if own {
             host.save("visit", None)
         }

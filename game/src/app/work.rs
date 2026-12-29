@@ -23,6 +23,7 @@ pub enum Task {
     Chart { at: Ground, width: u32 },
     /// Finds out how a chamber is solved, for the one who asks for a sign.
     Solve { stage: u32 },
+    Lesson { stage: u32 },
     /// The face of a world that was made by hand.
     Globe { look: u32, kind: u8, width: u32 },
     /// Lets one kind of plant evolve, and shapes it for every distance.
@@ -37,7 +38,7 @@ pub enum Task {
 /// A kind of plant as it came out of its evolution.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Grown { pub title: String, pub high: f64, pub wide: f64, pub leaf: f64, pub wood: f64, /** Fitness of the best of every generation. */ pub fit: Vec<f32>, pub lods: Vec<Mesh> }
-pub enum Done { Landfall(Box<crate::prism::Route>), Kin(Box<inf_life::fauna::family::Family>), Web(Web), /** Ground, and the grass on it. */ Tiles(Vec<(Tile, Vec<Prop>)>), Chart(Vec<[u8; 4]>), Solve(Vec<Deed>), Flora(Grown), Grove(Vec<Sprout>), /** Animals, and the meshes of every kind from near to far. */ Fauna(Box<Fauna>, Vec<Mesh>), Folk(Box<History>, Option<Atlas>), /** The task could not be done. */ Nothing }
+pub enum Done { Landfall(Box<crate::prism::Route>), Kin(Box<inf_life::fauna::family::Family>), Web(Web), /** Ground, and the grass on it. */ Tiles(Vec<(Tile, Vec<Prop>)>), Chart(Vec<[u8; 4]>), Solve(Vec<Deed>), Lesson(Vec<u8>), Flora(Grown), Grove(Vec<Sprout>), /** Animals, and the meshes of every kind from near to far. */ Fauna(Box<Fauna>, Vec<Mesh>), Folk(Box<History>, Option<Atlas>), /** The task could not be done. */ Nothing }
 
 impl Codec for Task {
     fn enc(&self, w: &mut Writer) {
@@ -46,6 +47,7 @@ impl Codec for Task {
             Task::Tiles { at, ids } => { w.u8(1); at.enc(w); ids.enc(w) }
             Task::Chart { at, width } => { w.u8(2); at.enc(w); width.enc(w) }
             Task::Solve { stage } => { w.u8(3); stage.enc(w) }
+            Task::Lesson { stage } => { w.u8(12); stage.enc(w) }
             Task::Globe { look, kind, width } => { w.u8(4); look.enc(w); kind.enc(w); width.enc(w) }
             Task::Flora { at, kind } => { w.u8(5); at.enc(w); kind.enc(w) }
             Task::Grove { at, id, room } => { w.u8(6); at.enc(w); id.enc(w); room.enc(w) }
@@ -62,6 +64,7 @@ impl Codec for Task {
             1 => Task::Tiles { at: Codec::dec(r)?, ids: Codec::dec(r)? },
             2 => Task::Chart { at: Codec::dec(r)?, width: Codec::dec(r)? },
             3 => Task::Solve { stage: Codec::dec(r)? },
+            12 => Task::Lesson { stage: Codec::dec(r)? },
             4 => Task::Globe { look: Codec::dec(r)?, kind: Codec::dec(r)?, width: Codec::dec(r)? },
             5 => Task::Flora { at: Codec::dec(r)?, kind: Codec::dec(r)? },
             6 => Task::Grove { at: Codec::dec(r)?, id: Codec::dec(r)?, room: Codec::dec(r)? },
@@ -86,6 +89,7 @@ impl Codec for Done {
             Done::Chart(c) => { w.u8(2); raw(w, c) }
             Done::Solve(d) => { w.u8(3); w.uint(d.len() as u64); for d in d { match d { Deed::Tick(i) => { w.u8(0); i.enc(w) } Deed::Back(n, f) => { w.u8(1); n.enc(w); f.enc(w) } } } }
             Done::Nothing => w.u8(4),
+            Done::Lesson(bytes) => { w.u8(12); bytes.enc(w) }
             Done::Flora(g) => { w.u8(5); g.title.enc(w); (g.high, g.wide, g.leaf, g.wood).enc(w); raw(w, &g.fit); meshes(w, &g.lods) }
             Done::Grove(v) => { w.u8(6); raw(w, v) }
             Done::Fauna(f, v) => { w.u8(7); f.enc(w); meshes(w, v) }
@@ -106,6 +110,7 @@ impl Codec for Done {
             8 => Done::Folk(Box::new(History::dec(r)?), Codec::dec(r)?),
             10 => Done::Kin(Box::new(Codec::dec(r)?)),
             11 => Done::Landfall(Box::new(Codec::dec(r)?)),
+            12 => Done::Lesson(Codec::dec(r)?),
             _ => Done::Nothing,
         })
     }
@@ -135,6 +140,7 @@ pub fn run(t: &Task) -> Done {
     match t {
         Task::Web { seed, grid, count } => Done::Web(web::grow(*seed, if *grid >= 64 { 64 } else { 32 }, (*count).clamp(1000, 400_000) as usize)),
         Task::Kin(origin) => Done::Kin(Box::new(origin.follow())),
+        Task::Lesson { stage } => crate::bot::record_lesson(*stage as usize).map_or(Done::Nothing, Done::Lesson),
         Task::Landfall { seed, knot } => Done::Landfall(Box::new(crate::prism::Route::new(*seed, *knot))),
         Task::Shore { ids } => {
             let at = Ground { system: crate::tide::SYSTEM, rules: Rules::home(), planet: 2, moon: u16::MAX, sites: vec![] };
@@ -195,7 +201,7 @@ mod tests {
         let rules = Rules::home();
         let sys = (1..60).find(|s| System::new(*s, &rules).garden().is_some()).unwrap();
         let at = Ground { system: sys, rules, planet: System::new(sys, &rules).garden().unwrap() as u16, moon: u16::MAX, sites: vec![(V3::Y, 300.0, 10.0)] };
-        for t in [Task::Shore { ids: vec![(3,4)] }, Task::Web { seed: 3, grid: 32, count: 2000 }, Task::Tiles { at: at.clone(), ids: vec![(2, 3, 1, 5)] }, Task::Chart { at: at.clone(), width: 32 }, Task::Flora { at: at.clone(), kind: 4 }, Task::Folk { at: at.clone(), signs: vec![Sign { year: 900.0, place: 3, kind: 0 }], map: 64 }, Task::Fauna { at: at.clone(), plants: vec![14.0; 7] }, Task::Grove { at, id: (1, 17, 9000, 70000), room: vec![] }, Task::Solve { stage: 7 }, Task::Globe { look: 9, kind: 2, width: 32 }] {
+        for t in [Task::Shore { ids: vec![(3,4)] }, Task::Web { seed: 3, grid: 32, count: 2000 }, Task::Tiles { at: at.clone(), ids: vec![(2, 3, 1, 5)] }, Task::Chart { at: at.clone(), width: 32 }, Task::Flora { at: at.clone(), kind: 4 }, Task::Folk { at: at.clone(), signs: vec![Sign { year: 900.0, place: 3, kind: 0 }], map: 64 }, Task::Fauna { at: at.clone(), plants: vec![14.0; 7] }, Task::Grove { at, id: (1, 17, 9000, 70000), room: vec![] }, Task::Solve { stage: 7 }, Task::Lesson { stage: 9 }, Task::Globe { look: 9, kind: 2, width: 32 }] {
             assert_eq!(Task::from_bytes(&t.to_bytes()).as_ref(), Ok(&t));
             let a = run(&t).to_bytes();
             assert_eq!(run_bytes(&t.to_bytes()), a);
@@ -204,5 +210,6 @@ mod tests {
             assert_eq!(back.to_bytes(), a);
         }
         assert!(matches!(run(&Task::Solve { stage: 999 }), Done::Nothing));
+        assert!(matches!(run(&Task::Lesson { stage: 999 }), Done::Nothing));
     }
 }

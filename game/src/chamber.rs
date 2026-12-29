@@ -481,7 +481,7 @@ impl Chamber {
         let (t, s) = (self.tags[k].thing, a.size);
         t != SHARD && self.level.things[t as usize].carry && self.bodies[k].mass <= 110.0 * s * s * s && !self.actors.iter().any(|a| a.held == Some(id))
     }
-    fn aim(a: &Actor, tap: [i16; 2]) -> V4 { let v = a.view(); (v.c[0] * (tap[0] as f64 / TAP) + v.c[1] * (tap[1] as f64 / TAP) - v.c[2]).norm() }
+    pub(crate) fn aim(a: &Actor, tap: [i16; 2]) -> V4 { let v = a.view(); (v.c[0] * (tap[0] as f64 / TAP) + v.c[1] * (tap[1] as f64 / TAP) - v.c[2]).norm() }
     fn tap(&mut self, i: usize, tap: [i16; 2]) {
         let a = self.actors[i].clone();
         let (d, s) = (Self::aim(&a, tap), a.size);

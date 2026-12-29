@@ -10,6 +10,35 @@ pub enum Deed { Tick(Input), Back(u64, bool) }
 pub struct Bot { pub s: Session, /** Everything done so far, for replaying it as a hint. */ pub log: Vec<Deed>, pub limit: u32 }
 type Try = Result<(), String>;
 
+/// Run a fresh solution using the public stage and the actual room simulator.
+/// Only its input recording crosses the worker boundary.
+pub fn record_lesson(i: usize) -> Option<Vec<u8>> {
+    use crate::{levels, session::reel::{Reel, Source}};
+    let stage = levels::STAGES.get(i)?;
+    let mut bot = Bot::new(levels::build(stage));
+    (stage.solve)(&mut bot).ok()?;
+    if !bot.s.now().done { return None }
+    // A solver may finish an ongoing walk or turn after crossing the
+    // goal. Reapply its inputs independently up to the first winning tick.
+    // This also rejects any solution that depended on unrecorded state.
+    let source = Source::stage(i, None)?;
+    let mut s = Session::new(source.level()?);
+    drop(bot.s);
+    for action in bot.log {
+        match action {
+            Deed::Tick(input) => s.step(input),
+            Deed::Back(n, fork) => {
+                let t = s.now().tick.checked_sub(n)?;
+                if !s.leave(fork) { return None }
+                s.watch(t);
+                if !s.arrive() { return None }
+            }
+        }
+        if s.now().done { return Reel::capture(&s, source)?.encode() }
+    }
+    None
+}
+
 /// Just behind an opening, which happens only when it leads straight on.
 fn near2(g: &inf_spacetime::Gate, a: &Actor) -> bool { let l = g.local(a.eye()); l.z < -0.3 * a.size && l.z > -1.2 * a.size && g.inside(l, 0.0) }
 fn unit(v: f64) -> i8 { (v.clamp(-1.0, 1.0) * 127.0).round() as i8 }

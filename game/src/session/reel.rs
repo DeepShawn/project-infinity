@@ -3,6 +3,8 @@
 //! A visitor sends a bounded history of their controls. Even the future
 //! discarded by a fork is replayed. No imported poses, collisions, links,
 //! actor IDs or cached geometry are ever installed in the physics engine.
+mod cue;
+pub use cue::{Cue, Move};
 use super::Session;
 use crate::{
     chamber::{Act, Cmd, Input, LAWS},

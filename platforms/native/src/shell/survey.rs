@@ -16,6 +16,7 @@ pub(super) struct Survey {
     caustic: bool,
     guide: bool,
     room_guide: bool,
+    lesson: bool,
     returning: bool,
     armillary: bool,
     documents: bool,
@@ -37,13 +38,15 @@ struct Layout {
 
 impl Survey {
     pub(super) fn open(plan: &Plan) -> Option<Self> {
+        let lesson = plan.stop.is_some() && std::env::var_os("INFINITY_LESSON_TEST").is_some();
         (plan.stop.is_some() || std::env::var_os("INFINITY_SURVEY").is_some() || std::env::var_os("INFINITY_SELFTEST").is_some() || std::env::args().any(|v| v == "--selftest"))
             .then(|| Self {
                 documents: plan.stop.is_some() && std::env::var_os("INFINITY_DOCUMENT_TEST").is_some(),
                 armillary: plan.stop.is_some() && std::env::var_os("INFINITY_ARMILLARY_TEST").is_some(),
-                guide: plan.stop.is_some() && (std::env::var_os("INFINITY_GUIDE_TEST").is_some()
+                lesson,
+                guide: lesson || plan.stop.is_some() && (std::env::var_os("INFINITY_GUIDE_TEST").is_some()
                     || std::env::var_os("INFINITY_ROOM_GUIDE_TEST").is_some()),
-                room_guide: plan.stop.is_some() && std::env::var_os("INFINITY_ROOM_GUIDE_TEST").is_some(),
+                room_guide: lesson || plan.stop.is_some() && std::env::var_os("INFINITY_ROOM_GUIDE_TEST").is_some(),
                 caustic: plan.stop.is_some() && std::env::var_os("INFINITY_CAUSTIC_TEST").is_some(),
                 returning: plan.stop.is_some() && std::env::var_os("INFINITY_RETURNING_TEST").is_some(),
                 narrows: plan.stop.is_some() && std::env::var_os("INFINITY_NARROWS_TEST").is_some(),
@@ -70,6 +73,7 @@ impl Survey {
         crate::simulator::submitted(app.r.presented);
         let view = app.screen();
         let control = match view {
+            "relay" if self.lesson => "take",
             "home" if self.room_guide => "rooms",
             "atlas" if self.room_guide => "enter",
             "chamber" if self.room_guide && app.spot("m0").is_some() => "m0",
@@ -176,6 +180,7 @@ impl Survey {
         // The ferry observation contains only the numeric dial, time,
         // navigation and validation fields. It runs in timed checks only.
         let flight = match view {
+            "relay" if self.lesson => Some(app.peek()),
             "chamber" if self.room_guide && control == "m0" => Some(app.peek()),
             "guide" | "armillary" | "twins" | "righting" if self.guide => Some(app.peek()),
             "chamber" if self.acoustic && control!="ruler" => app.acoustic_measure(),
@@ -261,8 +266,16 @@ impl Survey {
                     for index in 0..64 {
                         hit(&format!("wiki-item:{index}"));
                     }
+                } else if view == "relay" && self.lesson {
+                    for name in ["step-next", "step-back", "show-step", "rate", "back"] {
+                        hit(name);
+                    }
                 } else if view == "chamber" && self.room_guide {
                     hit("room-wiki");
+                    if self.lesson {
+                        hit("lesson");
+                        hit("m4");
+                    }
                 } else if view == "righting" {
                     for name in ["keel-help", "keel-replay", "keel-next", "keel-prev", "keel-return",
                                  "keel-mail", "keel-undo", "keel-again", "keel-hint", "keel-invite", "keel-leave"] {

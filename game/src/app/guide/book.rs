@@ -221,7 +221,7 @@ mod tests {
                 articles.push(i);
             }
         }
-        assert_eq!(articles.len(), 63);
+        assert_eq!(articles.len(), 64);
         let mut numbers: Vec<_> = articles
             .iter()
             .filter_map(|&i| b.pages[i].station)
@@ -308,6 +308,7 @@ mod tests {
             ("家谱", "kin"),
             ("同船 光路", "camera"),
             ("无火 角动量", "righting"),
+            ("金圈 我来试", "practice"),
         ] {
             assert_ne!(b.search(term), 0, "{term}");
             assert_eq!(b.pages[b.results].items[0].ink, Ink::Link(b.find(first)));
@@ -316,7 +317,7 @@ mod tests {
         assert_eq!(b.search("2.1837"), 0);
         assert_eq!(b.search("15 → 22 → 01"), 0);
         assert_eq!(b.search("4oieVw"), 0);
-        assert_eq!(b.search("    "), 63);
+        assert_eq!(b.search("    "), 64);
         let t = &b.pages[b.find("triangle")];
         let Ink::Answer(id) = t.items.last().unwrap().ink else {
             panic!()

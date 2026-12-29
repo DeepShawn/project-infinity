@@ -16,6 +16,9 @@ impl Origin { /** The built-in chamber this is, if it is one. */ pub fn stage(&s
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sheet { None, Menu, Laws, Meter, Chimes }
 mod meter;
+mod practice;
+use practice::Practice;
+pub(super) use practice::mark_tap;
 pub(crate) mod sound;
 mod chimes;
 /// A future self that shows the way.
@@ -23,7 +26,7 @@ struct Guide { s: Session, deeds: VecDeque<Deed>, acc: f32, start: Level, all: V
 
 pub struct Play {
     pub s: Session, scene: view::Scene, clock: FixedClock, pub origin: Origin,
-    source: Option<Source>, visitor: bool, station: bool,
+    source: Option<Source>, visitor: bool, station: bool, practice: Practice,
     stick: Option<(i64, [f32; 2])>, look: [f64; 2], turn: f64, acts: VecDeque<(Act, [i16; 2])>, cmds: Vec<Cmd>,
     sheet: Sheet, meter: meter::Meter, chimes: chimes::Console, fork: bool, back_for: f32, drag: bool,
     tilt: [f32; 2], sensor: bool, basis: u32, zero: Option<[f32; 2]>, twist: bool,
@@ -65,7 +68,7 @@ impl Play {
             Origin::Maze { seed, run } => Some(Source::Maze { seed: *seed, run: *run }),
             _ => None,
         };
-        Play { s, source, visitor: false, station: false, scene: Default::default(), clock: FixedClock::new(60.0), origin, stick: None, look: [0.0; 2], turn: 0.0, acts: VecDeque::new(), cmds: vec![], sheet: Sheet::None, meter: meter::Meter::default(), chimes: chimes::Console::default(), fork: false, back_for: 0.0, drag: false, tilt: [0.0; 2], sensor: false, basis: 0, zero: None, twist: false, age: 0.0, over: None, said: None, hint_at: 0.0, guide: None, asked: None, flash: 0.0, shake: 0.0, laws, moved: false, first: true, still: 0.0 }
+        Play { s, source, practice: Practice::Idle, visitor: false, station: false, scene: Default::default(), clock: FixedClock::new(60.0), origin, stick: None, look: [0.0; 2], turn: 0.0, acts: VecDeque::new(), cmds: vec![], sheet: Sheet::None, meter: meter::Meter::default(), chimes: chimes::Console::default(), fork: false, back_for: 0.0, drag: false, tilt: [0.0; 2], sensor: false, basis: 0, zero: None, twist: false, age: 0.0, over: None, said: None, hint_at: 0.0, guide: None, asked: None, flash: 0.0, shake: 0.0, laws, moved: false, first: true, still: 0.0 }
     }
     pub(super) fn station(i: usize) -> Play {
         let mut p = Self::stage(i);
@@ -84,6 +87,7 @@ impl Play {
         let mut fresh = Self::new(self.s.level().clone(), self.origin.clone());
         fresh.source = self.source.take();
         fresh.visitor = self.visitor;
+        if self.practising() { fresh.try_step(None) }
         *self = fresh;
     }
     fn relay(&self) -> Go {
@@ -482,7 +486,9 @@ impl Play {
     fn menu(&mut self, cx: &mut Cx) -> Go {
         let mut go = Go::Stay;
         let name = self.s.level().name.clone();
-        let ask = self.origin.stage().is_some() && self.asked.is_none();
+        let stage = self.origin.stage();
+        if let Some(i) = stage && let Some(go) = self.practice.panel(cx,i) { return go }
+        let ask = stage.is_some() && self.asked.is_none();
         let guiding = self.guide.is_some();
         let wiki = cx.host.caps().wiki;
         let tilts = self.allowed(power::TILT) || self.allowed(power::TURN);
@@ -491,7 +497,7 @@ impl Play {
         let (w, h, u) = (p.w - l - r, p.h - top - b, p.u);
         p.dim(id("menu"), 0.72);
         let relay = self.source.is_some() && self.s.outside.is_none();
-        let rows = 3.0 + wiki as u8 as f32 + (ask || guiding) as u8 as f32 + tilts as u8 as f32 + relay as u8 as f32;
+        let rows = 3.0 + stage.is_some() as u8 as f32 + wiki as u8 as f32 + (ask || guiding) as u8 as f32 + tilts as u8 as f32 + relay as u8 as f32;
         let side = w > 475.0 * u && h < 480.0 * u;
         let compact = !side && h < (152.0 + rows * 46.0) * u;
         let hx = l + w * if side { 0.25 } else { 0.5 };
@@ -506,16 +512,23 @@ impl Play {
         let width = if side { 0.41 * w } else { 0.88 * w };
         let px = (22.0 * u).min(width / (name.chars().count().max(1) as f32 * 1.23));
         p.spaced(hx, title, px, 0.22, &name, Align::Center, of(IVORY, 1.0));
-        if self.visitor { p.text(hx, title + 19.0 * u, 12.0 * u, "接力 · 独立尝试", Align::Center, of(BRASS, 0.98)); }
+        if self.visitor { p.text(hx, title + 19.0 * u, 12.0 * u, if self.practising() { "练习 · 不影响进度" } else { "接力 · 独立尝试" }, Align::Center, of(BRASS, 0.98)); }
         let mut y = y0 + head + 0.5 * step + 5.0 * u;
         let label = (17.0 * u).max(17.0).min(0.49 * step).min(width / 10.2);
         let mut item = |p: &mut Pen, k: &str, s: &str| {
-            let color = if matches!(k, "relay" | "room-wiki") { BRASS } else { IVORY };
+            let color = if k == "lesson" { BLUE } else if matches!(k, "relay" | "room-wiki") { BRASS } else { IVORY };
             let r = p.word(id(k), x, y, label, 0.22, s, of(color, 0.96)); y += step; r
         };
         if item(&mut p, "m0", "继续") || p.touch.struck(Key::Escape) || p.touch.back { self.sheet = Sheet::None }
         if wiki && (item(&mut p, "room-wiki", "本关攻略") || p.touch.struck(Key::H)) {
             return super::handbook(cx.host, &self.article());
+        }
+        if let Some(i) = stage && item(&mut p,"lesson","分步练习") {
+            // A page may go away without enough time for a write in
+            // pagehide. Commit the paused owner while the solver is busy.
+            self.hide(cx);
+            self.practice = Practice::Thinking(cx.submit(Task::Lesson { stage: i as u32 }));
+            return Go::Stay
         }
         if item(&mut p, "m1", "重新开始") { self.restart(); return Go::Stay }
         if (ask || guiding) && item(&mut p, "m2", if guiding { "送走先知" } else { "请先知带路" }) {
@@ -543,7 +556,7 @@ impl Play {
                 y += step;
             }
         }
-        if p.word(id("m4"), x, y, label, 0.22, "离开", of(IVORY, 0.92)) { go = Go::Pop(Reply::Left) }
+        if p.word(id("m4"), x, y, label, 0.22, if self.practising() { "回到原局" } else { "离开" }, of(IVORY, 0.92)) { go = Go::Pop(Reply::Left) }
         go
     }
 
@@ -574,6 +587,7 @@ impl Play {
             Origin::Stage(i) => (levels::STAGES[*i].name.to_string(), format!("你领会了「{}」", levels::STAGES[*i].about), if self.station { "回到星路" } else if i + 1 < levels::STAGES.len() { "下一间" } else { "回到宇宙" }),
             Origin::Law { law, .. } => { let l = &crate::explore::quest::LAWS[*law]; let left = l.rooms.iter().filter(|r| cx_solved.iter().all(|s| s != levels::STAGES[**r].id)).count(); if left > 0 { (level.name.clone(), format!("{}之核还有 {left} 道门", l.name), "下一道门") } else { (format!("你领会了{}", l.name), format!("从此你可以{}", l.gift), "回到宇宙") } }
             Origin::Maze { run, .. } => ("迷宫".into(), format!("已连破 {} 座四维迷宫", run + 1), "下一座"),
+            Origin::Other(_) if self.practising() => (level.name.clone(), "练习成功 · 试试自己走一遍".into(), "回到原局"),
             Origin::Other(s) => (level.name.clone(), s.clone(), "离开"),
             Origin::Courier => (level.name.clone(), "希安收到了你的回信".into(), "收下回信章"),
             Origin::Weft { guest, .. } => (level.name.clone(), "三座长廊，共用一个尽头".into(), if *guest { "收下题笺" } else { "继续创作" }),
@@ -743,6 +757,7 @@ impl Screen for Play {
             if outside { self.loom(cx) } else if !over {
                 self.marks(cx, &e, tan);
                 walk = self.controls(cx, tan);
+                self.draw_pointer(cx,walk);
                 if self.s.outside.is_some() { walk = [0.0; 2] }
                 if self.sheet == Sheet::Laws { self.laws_sheet(cx) }
             }
@@ -837,6 +852,7 @@ impl Screen for Play {
         go
     }
     fn done(&mut self, _cx: &mut Cx, id: u64, d: &mut Done) -> bool {
+        if self.practice.receive(id, d) { return true }
         if !super::work::claim(&mut self.asked, id) { return false }
         if let Some(i) = self.origin.stage() && let Done::Solve(log) = d && !log.is_empty() {
             let level = levels::build(&levels::STAGES[i]);
