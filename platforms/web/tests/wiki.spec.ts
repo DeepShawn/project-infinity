@@ -15,7 +15,7 @@ test('玩家 Wiki · 按星盘找路，保留谜底，查词后能继续读 @lay
   await expect(page.locator('#q')).toBeVisible()
   await expect(page.locator('h1')).toHaveText('从第一颗星出发')
   const count = await page.locator('article').count()
-  expect(count).toBeGreaterThanOrEqual(41)
+  expect(count).toBeGreaterThanOrEqual(42)
   await expect(page.locator('.lesson')).toHaveAttribute('href','#twins')
   await expect(page.locator('#twins .answer p:visible')).toHaveCount(0)
   expect(labels).toHaveLength(24)

@@ -14,6 +14,9 @@ use inf_renderer::Align;
 
 fn open(save: &Save, tier: usize, file: bool) -> Option<Box<dyn Screen>> {
     match save.kind {
+        Kind2::World if save.raw(crate::righting::KEY).is_some() => {
+            Some(Box::new(super::righting::Bridge::new(crate::righting::Flight::read(save)?)))
+        }
         Kind2::World if save.raw(crate::armillary::twins::KEY).is_some() => {
             Some(Box::new(super::twins::Ports::new(crate::armillary::twins::Course::read(save)?)))
         }

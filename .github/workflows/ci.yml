@@ -46,6 +46,7 @@ jobs:
           set -eo pipefail
           cargo run --locked --quiet -p inf-physics --example caustic | python3 benchmarks/caustic.py
           cargo run --locked --quiet -p inf-game --example twins | python3 benchmarks/twins.py
+          cargo run --locked --quiet -p inf-game --example righting | python3 benchmarks/righting.py
           cargo run --locked --quiet -p inf-physics --example returning | python3 benchmarks/returning.py
       - name: 用 65 位精度的独立积分复核视界两侧
         if: matrix.optics

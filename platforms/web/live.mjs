@@ -190,7 +190,7 @@ try {
     const articles=await book.locator('article:visible').count()
     const stations=await book.locator('.stations a').count()
     const answers=await book.locator('details.answer[open]').count()
-    assert.ok(articles>=41)
+    assert.ok(articles>=42)
     assert.equal(stations,24)
     assert.equal(answers,0)
     assert.equal(await book.locator('#edition').textContent(),result.build)
@@ -221,6 +221,50 @@ try {
     const trace=[]
     for(const [i,port] of [1,11,0,14,21,0].entries()){
       if(i===3){
+        const angle=(await read()).angle
+        await tap('twin-dock')
+        await enter('righting')
+        const entry=await read()
+        assert.equal(entry.source,true)
+        assert.equal(entry.target,angle)
+        assert.equal(entry.limit,12)
+        assert.equal(entry.solved,false)
+        await picture('offline-bearing')
+        const points=[]
+        await tap('keel-hint')
+        for(let n=0;n<entry.limit;n++){
+          await page.waitForFunction(k=>{
+            const r=JSON.parse(window.infinity.game.peek())
+            return r.hint>=0 && r.path.length===k
+          },n)
+          const point=(await read()).hint
+          await tap('keel-p:'+point)
+          await page.waitForFunction(k=>{
+            const r=JSON.parse(window.infinity.game.peek())
+            return r.path.length===k && r.time===k
+          },n+1)
+          points.push(point)
+        }
+        const docked=await read()
+        assert.deepEqual(docked.path,points)
+        assert.equal(docked.area,7)
+        assert.equal(docked.degrees,31.5)
+        assert.ok(Math.abs(angle-docked.degrees)<.4)
+        assert.ok(docked.home && docked.solved)
+        await picture('offline-righting')
+        await tap('keel-replay')
+        await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).page==='Replay')
+        await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).time>0)
+        const replay=await read()
+        assert.ok(Math.abs(replay.momentum[0]+replay.momentum[1])<1e-9)
+        await tap('keel-return')
+        await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).page==='Pilot')
+        assert.deepEqual(await read(),docked)
+        await tap('keel-leave')
+        await enter('twins')
+        await page.waitForFunction(()=>!JSON.parse(window.infinity.game.stats()).transitioning)
+        assert.deepEqual(await read(),trace[2])
+        result.righting={entry,points,docked,replay}
         await tap('twin-hint')
         await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).guide)
         await picture('twin-mirror')
@@ -1806,11 +1850,12 @@ try {
   assert.equal(result.trials.find(t=>t.id==='returning')?.hash,'3cff55c93bede970')
   assert.equal(result.trials.find(t=>t.id==='caustic')?.hash,'d8b2b304dfa7ceaf')
   assert.equal(result.trials.find(t=>t.id==='twins')?.hash,'73ae93d19d053785')
-  assert.ok(result.trials.length >= 60 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t=>t.id==='righting')?.hash,'674d92a107f3cccc')
+  assert.ok(result.trials.length >= 61 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])
-  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯、三城同刻、指星、拓印、合唱时钟、星路、相位海、绘海、一箭双界、星雨、指尖测光、归光钟、悬钟、叩门、听见第四维、盲听寻址、逆潮、双灯求救、第七星、四次补拍、暗星天平、万象星盘、再转一圈、断星来信、引力渡口、先到的我、一星五影与双生星港通过')
+  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯、三城同刻、指星、拓印、合唱时钟、星路、相位海、绘海、一箭双界、星雨、指尖测光、归光钟、悬钟、叩门、听见第四维、盲听寻址、逆潮、双灯求救、第七星、四次补拍、暗星天平、万象星盘、再转一圈、断星来信、引力渡口、先到的我、一星五影、双生星港与无火转身通过')
   result.complete = true
 } catch (e) {
   result.errors.push(String(e))

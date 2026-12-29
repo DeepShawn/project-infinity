@@ -12,6 +12,8 @@
 
 第一次玩，点游戏首页的 **Wiki** 或按 H，选[双生星港](https://deepshawn.github.io/project-infinity/wiki.html#twins)。也可以[直接练习](https://deepshawn.github.io/project-infinity/#w=4oieVwH2j4l1CAgBVFdJTgIBAA)。轻点蓝星，走两站，回到中央。换一条航线再回家，想办法把指北针送回金环正中。如果走偏了，点「重走回程」，再点「找镜港」。点「去星盘」后可以试试[三步回家](https://deepshawn.github.io/project-infinity/wiki.html#triangle)。想逛一逛就查[星盘 24 站](https://deepshawn.github.io/project-infinity/wiki.html#atlas)。查找框可以输入「回声」「换手机」或站号。金色解答要自己点开才会看到。网页游戏完成离线准备后，断网也能查。原生版随包提供同一套攻略。在想重读的文章标题旁点「放书签」，下次打开 Wiki 直接点书签。[获取单文件与维护说明](docs/architecture/handbook.md)
 
+**[无火转身](https://deepshawn.github.io/project-infinity/wiki.html#righting)**　[登船](https://deepshawn.github.io/project-infinity/#w=4oieVwHL34FICQkBS0VFTAMBAAA)，用配重转向。先从左下角围一格，试试看回到原点时船头指向哪里。在「双生星港」走完第一圈也能点「转身」，试着对准刚刚量到的偏角。想自己出题就去「自由画」。[转向原理与题卡格式](docs/research/righting.md)
+
 **[一星五影](https://deepshawn.github.io/project-infinity/wiki.html#camera)**　从「星路」出发。拖动小图的红点，越过金线，让三个像变成五个。打开「时刻表」，点最晚到达的光，拍下一次长曝光。在「自由」里接入引力渡口，看看早发的信号能不能比晚发的更迟到。详见[成像原理](docs/research/caustic.md)。
 
 **[先到的我](docs/research/returning.md)**　从「谜题」进入，选「自由」再点第二条历史。点三次「下一幕」，蓝球已经抵达桌沿。第四次才轮到金球进入那扇把它送回来的门。试着停在碰撞时刻，切到另一条历史看看。

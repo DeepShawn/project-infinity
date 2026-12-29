@@ -283,7 +283,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_six_cards_in_the_book_pass_the_actual_game_decoder() {
+    fn the_seven_cards_in_the_book_pass_the_actual_game_decoder() {
         let b = Book::new();
         let mut names = vec![];
         for entry in b.pages.iter().flat_map(|p| &p.items) {
@@ -292,7 +292,7 @@ mod tests {
                 names.push(screen.name());
             }
         }
-        assert_eq!(names, ["twins", "armillary", "explore", "imprint", "reef", "loom"]);
+        assert_eq!(names, ["twins", "righting", "armillary", "explore", "imprint", "reef", "loom"]);
     }
 
     #[test]

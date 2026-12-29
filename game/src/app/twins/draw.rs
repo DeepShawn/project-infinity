@@ -143,7 +143,10 @@ impl Layout {
             }
             return;
         }
-        let slots = if n == 3 { 2 } else { 3 };
+        let slots = 3;
+        if n == 3 && self.item(p, 1, slots, "twin-dock", "转身", false) {
+            *act = Act::Dock;
+        }
         if desk.floor() < n {
             if self.item(p, 0, slots, "twin-undo", "撤一步", false) {
                 *act = Act::Undo;

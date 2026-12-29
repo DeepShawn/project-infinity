@@ -25,6 +25,7 @@ enum Act {
     Again,
     Undo,
     Launch,
+    Dock,
     Restart,
     Prev,
     Next,
@@ -162,6 +163,12 @@ impl Ports {
                 *self = Self::new(Course::new((self.c.home() + offset) % PORTS).unwrap());
             }
             Act::Restart => *self = Self::new(Course::new(self.c.home()).unwrap()),
+            Act::Dock => {
+                if let Some(goal) = crate::righting::Dock::transfer(self.c) {
+                    let flight = crate::righting::Flight::new(goal);
+                    return Go::Push(Box::new(super::righting::Bridge::new(flight)));
+                }
+            }
             Act::Launch => return Go::Push(Box::new(Chart::open(cx.host, "star-loop"))),
             Act::Undo => {
                 if n > self.floor() {

@@ -13,7 +13,17 @@ class Guide(TestCase):
         rows = [r.split("\t") for r in text.splitlines()]
         self.assertEqual([r[1] for r in rows if r[0] == "A"], re.findall(r'<article id="([^"]+)"', html))
         cards = re.findall(r'<a href="\./#w=([^"]+)"', html)
-        self.assertEqual(len(cards), 6)
+        # The destination must stay attached to the right exercise. A
+        # missing card and an unrelated duplicate can have the same count.
+        sections = []
+        owner = None
+        for row in rows:
+            if row[0] == "A":
+                owner = row[1]
+            if row[0] == "W":
+                sections.append(owner)
+        self.assertCountEqual(sections, ["twins", "righting", "mail", "land", "cast", "reef", "loom"])
+        self.assertEqual(len(set(cards)), len(cards))
         self.assertEqual([r[1] for r in rows if r[0] == "W"], cards)
         stations = [r[1] for r in rows if r[0] == "L" and re.match(r"^\d\d　", r[2])]
         self.assertEqual(len(set(stations)), 24)
