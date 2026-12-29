@@ -1,6 +1,7 @@
 //! The window: brings what the system reports to the game, and calls it once per picture.
 
 mod survey;
+mod panel;
 
 use crate::{files::Files, host::{self, Local, Mail, Wishes, post}, os, voice::Voice};
 use inf_game::app::{App, Event, Key, Power};
@@ -25,7 +26,7 @@ pub fn kinds() -> Vec<Kind> {
 
 /// Some drivers take the whole program down with them. So every attempt is written down before it
 /// is made and struck out when pictures come; what failed twice is not tried again.
-pub struct Trust { tried: Vec<(String, u8)>, version: &'static str }
+pub struct Trust { tried: Vec<(String, u8)>, version: &'static str, pending: Option<(&'static str, u8)> }
 impl Trust {
     pub fn read(b: Option<Vec<u8>>) -> Trust {
         let version = env!("CARGO_PKG_VERSION");
@@ -33,21 +34,48 @@ impl Trust {
         let mut l = s.lines();
         // Another version may do better.
         let tried = if l.next() == Some(version) { l.filter_map(|l| l.split_once(' ')).filter_map(|(n, k)| Some((n.to_string(), k.parse().ok()?))).collect() } else { vec![] };
-        Trust { tried, version }
+        Trust { tried, version, pending: None }
     }
     pub fn write(&self) -> Vec<u8> { let mut s = format!("{}\n", self.version); for (n, k) in &self.tried { s += &format!("{n} {k}\n") } s.into_bytes() }
     pub fn failures(&self, name: &str) -> u8 { self.tried.iter().find(|t| t.0 == name).map_or(0, |t| t.1) }
     pub fn note(&mut self, name: &str, failures: u8) { self.tried.retain(|t| t.0 != name); if failures > 0 { self.tried.push((name.into(), failures)) } }
-    /// The kinds in the order in which to try them; if nothing is left, everything gets a new chance.
-    pub fn order(&self, all: &[Kind]) -> Vec<Kind> { let v: Vec<Kind> = all.iter().filter(|k| self.failures(k.0) < 2).copied().collect(); if v.is_empty() { all.to_vec() } else { v } }
+    /// Keep an interrupted launch on disk, never a clean close or suspension.
+    /// In memory the old count belongs to exactly this one attempt.
+    fn begin(&mut self, name: &'static str) {
+        let old = self.failures(name);
+        debug_assert!(self.pending.is_none());
+        self.pending = Some((name, old));
+        self.note(name, old.saturating_add(1));
+    }
+    fn cancel(&mut self) -> bool {
+        let Some((name, old)) = self.pending.take() else { return false };
+        self.note(name, old);
+        true
+    }
+    fn stable(&mut self, name: &'static str) {
+        self.pending = None;
+        self.note(name, 0);
+    }
+    /// A driver that closed the process twice should not prevent a
+    /// launch. A new version resets the record. Desktop users can retry
+    /// a selected backend explicitly, without erasing a game.
+    fn candidates(&self, all: &[Kind], requested: &str, losses: u8) -> Vec<Kind> {
+        if requested == "paper" || losses >= 3 {
+            return Vec::new();
+        }
+        all.iter().filter(|k| self.failures(k.0) < 2 || requested == k.0).copied().collect()
+    }
 }
 
 /// What to do besides playing, for tests.
 #[derive(Clone, Debug, Default)]
-pub struct Plan { /** Closes the window after so many seconds. */ pub stop: Option<f32>, /** Where to put a picture of the last moment. */ pub out: Option<PathBuf>, /** Something to open. */ pub open: Option<String> }
+pub struct Plan { pub paper: bool, /** Closes the window after so many seconds. */ pub stop: Option<f32>, /** Where to put a picture of the last moment. */ pub out: Option<PathBuf>, /** Something to open. */ pub open: Option<String> }
 
 pub struct Shell {
     survey: Option<survey::Survey>,
+    panel: Option<panel::Screen>,
+    surface_errors: u8,
+    losses: u8,
     power: Power,
     files: Rc<RefCell<Files>>, voice: Rc<RefCell<Voice>>, wishes: Rc<RefCell<Wishes>>, trust: Trust,
     window: Option<Arc<Window>>, instance: Option<Instance>, app: Option<App>, kind: &'static str,
@@ -61,6 +89,7 @@ impl Shell {
         if let Some(t) = plan.open.clone() { post(Mail::Open(t)) }
         Shell {
             survey: survey::Survey::open(&plan),
+            panel: None, surface_errors: 0, losses: 0,
             power: Power::Normal,
             files: Rc::new(RefCell::new(files)), voice: Rc::default(), wishes: Rc::default(), trust, window: None, instance: None, app: None, kind: "", last: None, submitted: None, from: Instant::now(), frames: 0, slow: 0.0, mouse: [0.0; 2], buttons: 0,
             keys: HashSet::new(), mods: ModifiersState::empty(), awake: false, again: None, safe: [0.0; 4], writes: false, deaf: 0.0, plan, failed: None,
@@ -79,19 +108,23 @@ impl Shell {
         let Some(w) = &self.window else { return };
         let ((pw, ph), k) = (Self::size(w), w.scale_factor() as f32);
         let safe = self.covered(w);
-        if pw > 0 && ph > 0 && let Some(a) = &mut self.app { a.resize(pw as f32 / k, ph as f32 / k, k, safe) }
+        if pw > 0 && ph > 0 && let Some(a) = &mut self.app {
+            let density = if a.gov.is_paper() { panel::density((pw, ph), k) } else { k };
+            a.resize(pw as f32 / k, ph as f32 / k, density, safe)
+        }
     }
     /// Finds graphics that work, and starts the game on them.
     fn build(&mut self, el: &ActiveEventLoop) {
         let Some(window) = self.window.clone() else { return };
         let (w, h) = Self::size(&window);
         let mut why = String::new();
-        for (name, backends) in self.trust.order(&kinds()) {
+        let request = if self.plan.paper { "paper".to_owned() } else { std::env::var("INFINITY_GPU").unwrap_or_default() };
+        for (name, backends) in self.trust.candidates(&kinds(), &request, self.losses) {
             let mut d = InstanceDescriptor::new_with_display_handle(Box::new(el.owned_display_handle()));
             d.backends = backends;
-            let made = Instance::new(d);
-            self.trust.note(name, self.trust.failures(name) + 1);
+            self.trust.begin(name);
             { let f = &mut *self.files.borrow_mut(); f.save("graphics", Some(&self.trust.write())); f.flush() }
+            let made = Instance::new(d);
             let gpu = made.create_surface(window.clone()).map_err(|e| e.to_string()).and_then(|s| pollster::block_on(Gpu::new(&made, Some(s), w, h)));
             let host = Local::new(self.files.clone(), self.voice.clone(), self.wishes.clone());
             match gpu.and_then(|g| App::new(g, FONT, Box::new(host))) {
@@ -103,14 +136,38 @@ impl Shell {
                     return;
                 }
                 // An honest refusal is no crash.
-                Err(e) => { log::warn!("{name} 不能用：{e}"); why += &format!("{name}：{e}\n") }
+                Err(e) => {
+                    self.trust.cancel();
+                    self.files.borrow_mut().save("graphics", Some(&self.trust.write()));
+                    log::warn!("{name} 不能用：{e}"); why += &format!("{name}：{e}\n")
+                }
             }
+        }
+        // The first frame will create a presentation surface while the
+        // window is live and sized. It is not part of the saved game.
+        let host = Local::new(self.files.clone(), self.voice.clone(), self.wishes.clone());
+        match App::paper(1, 1, FONT, Box::new(host)) {
+            Ok(mut a) => {
+                a.thermal(self.power);
+                if let Some(screen) = self.again.take() { a.resume_at(screen) }
+                (self.app, self.instance, self.kind) = (Some(a), None, "paper");
+                self.fit();
+                log::info!("纸上星海 · 本地绘制");
+                return;
+            }
+            Err(e) => why += &format!("纸上星海：{e}\n"),
         }
         log::error!("这台设备上没有可用的图形接口\n{why}");
         self.failed = Some(why);
         el.exit();
     }
+    fn clear_attempt(&mut self) {
+        if self.trust.cancel() {
+            self.files.borrow_mut().save("graphics", Some(&self.trust.write()));
+        }
+    }
     fn wake(&mut self, on: bool) {
+        if !on { self.clear_attempt() }
         if on == self.awake { return }
         if let Some(s) = &mut self.survey { s.wake(on) }
         self.awake = on;
@@ -181,12 +238,33 @@ impl Shell {
         a.frame(dt.min(2.0));
         // A wake-up or a lost surface need not produce a picture.
         if a.r.presented() != previous {
+            if a.gov.is_paper() {
+                let attempt = (|| -> Result<(),String> {
+                    if self.panel.is_none() { self.panel = Some(panel::Screen::open(window.clone())?); }
+                    let measure = self.survey.is_some() && a.time() >= 1.75 && !a.transitioning();
+                    self.panel.as_mut().unwrap().show(&a.r, (w, h), measure)
+                })();
+                if let Err(e) = attempt {
+                    // An obsolete window on the way into the background
+                    // can refuse the last frame. Release its native handle.
+                    self.panel = None;
+                    self.surface_errors += 1;
+                    log::warn!("无法提交本地画面：{e}");
+                    if self.surface_errors >= 3 {
+                        self.wake(false);
+                        self.failed = Some(e);
+                        el.exit();
+                    }
+                    return;
+                }
+                self.surface_errors = 0;
+            }
             if let Some(s) = &mut self.survey { s.observe(a, (w, h), window.scale_factor() as f32) }
             self.frames += 1;
             if self.frames <= 3000 && self.frames.is_power_of_two() { log::info!("第 {} 帧，{:.1} 秒", self.frames, self.from.elapsed().as_secs_f32()) }
             let at = Instant::now();
             if let Some(last) = self.submitted.replace(at) { self.slow = self.slow.max((at - last).as_secs_f32()) }
-            if a.r.presented() == 120 && self.trust.failures(self.kind) > 0 { self.trust.note(self.kind, 0); self.files.borrow_mut().save("graphics", Some(&self.trust.write())) }
+            if a.r.presented() == 120 && self.trust.failures(self.kind) > 0 { self.trust.stable(self.kind); self.files.borrow_mut().save("graphics", Some(&self.trust.write())) }
         }
         let writes = a.writing() && !cfg!(any(target_os = "android", target_os = "ios"));
         if writes != self.writes { self.writes = writes; window.set_ime_allowed(writes) }
@@ -194,7 +272,7 @@ impl Shell {
         // The loudspeaker may come back, or another one.
         self.deaf += dt;
         if self.deaf > 2.0 { self.deaf = 0.0; if self.voice.borrow().lost() { self.voice.borrow_mut().wake() } }
-        if a.r.lost() { log::warn!("图形设备丢失，重新开始"); a.event(Event::Hide); self.again = Some(a.checkpoint()); self.app = None; self.instance = None; self.build(el); self.awake = false; self.wake(true) }
+        if a.r.lost() { self.losses = self.losses.saturating_add(1); log::warn!("图形设备丢失，重新开始"); a.event(Event::Hide); self.again = Some(a.checkpoint()); self.app = None; self.instance = None; self.clear_attempt(); self.build(el); self.awake = false; self.wake(true) }
         if self.plan.stop.is_some_and(|s| self.from.elapsed().as_secs_f32() > s) { self.finish(); el.exit() }
     }
     /// The end of a test: how it went, and a picture.
@@ -203,10 +281,13 @@ impl Shell {
         let s = self.from.elapsed().as_secs_f32();
         log::info!("窗口：{} 帧，{:.1} 秒，平均每秒 {:.1} 帧，最长 {:.0} 毫秒，{} / {}，声音「{}」", self.frames, s, self.frames as f32 / s, self.slow * 1000.0, a.r.names().0, a.r.names().1, self.voice.borrow().name);
         if let Some(dir) = self.plan.out.take() {
-            let Some(t) = a.picture() else { return };
-            let px = a.r.hardware().expect("native device").gpu.read(&t);
+            let ((width, height), px) = if let Some(rgba) = a.r.pixels() {
+                (a.r.extent(), rgba.to_vec())
+            } else if let Some(t) = a.picture() {
+                ((t.width(), t.height()), a.r.hardware().expect("native device").gpu.read(&t))
+            } else { return };
             let p = dir.join("window.png");
-            match host::png(t.width(), t.height(), &px).map_err(|e| e.to_string()).and_then(|d| std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&p, d)).map_err(|e| e.to_string())) { Ok(()) => log::info!("写入 {}", p.display()), Err(e) => log::warn!("没有写成 {}：{e}", p.display()) }
+            match host::png(width, height, &px).map_err(|e| e.to_string()).and_then(|d| std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&p, d)).map_err(|e| e.to_string())) { Ok(()) => log::info!("写入 {}", p.display()), Err(e) => log::warn!("没有写成 {}：{e}", p.display()) }
         }
     }
 }
@@ -243,6 +324,10 @@ impl ApplicationHandler for Shell {
     fn suspended(&mut self, el: &ActiveEventLoop) {
         self.wake(false);
         // Android destroys the window after this.
+        if cfg!(target_os = "android") {
+            self.panel = None;
+            self.surface_errors = 0;
+        }
         if cfg!(target_os = "android") && let Some(r) = self.app.as_mut().and_then(|a| a.r.hardware_mut()) { r.gpu.detach() }
         el.set_control_flow(ControlFlow::Wait);
     }
@@ -253,7 +338,7 @@ impl ApplicationHandler for Shell {
         if self.awake {
             // Sleep the event loop, not the renderer thread. Actual input
             // still wakes it between pictures, even on a hot phone.
-            let fps = self.power.fps();
+            let fps = self.power.fps().or_else(|| (self.kind == "paper").then_some(30));
             #[cfg(all(target_os = "ios", target_abi = "sim"))]
             let fps = if crate::simulator::capturing() { Some(2) } else { fps };
             if let (Some(last), Some(fps)) = (self.last, fps) {
@@ -315,14 +400,43 @@ mod tests {
     #[test] fn graphics_that_crashed_twice_are_left_alone() {
         let all: Vec<Kind> = vec![("dx12", Backends::DX12), ("vulkan", Backends::VULKAN)];
         let mut t = Trust::read(None);
-        for n in 1..=2 { assert_eq!(t.order(&all)[0].0, "dx12"); t.note("dx12", n); t = Trust::read(Some(t.write())) }
-        assert_eq!(t.order(&all).iter().map(|k| k.0).collect::<Vec<_>>(), ["vulkan"]);
+        for n in 1..=2 { assert_eq!(t.candidates(&all, "", 0)[0].0, "dx12"); t.note("dx12", n); t = Trust::read(Some(t.write())) }
+        assert_eq!(t.candidates(&all, "", 0).iter().map(|k| k.0).collect::<Vec<_>>(), ["vulkan"]);
         t.note("vulkan", 1);
         t.note("vulkan", 0);
         assert_eq!((t.failures("vulkan"), t.failures("dx12")), (0, 2));
         t.note("vulkan", 2);
-        assert_eq!(t.order(&all).len(), 2);
+        assert!(t.candidates(&all, "", 0).is_empty());
+        assert_eq!(t.candidates(&all, "vulkan", 0).len(), 1);
+        assert!(t.candidates(&all, "vulkan", 3).is_empty());
+        assert!(Trust::read(None).candidates(&all, "paper", 0).is_empty());
         assert_eq!(Trust::read(Some(b"0.0.0\ndx12 2\n".to_vec())).failures("dx12"), 0);
+    }
+    #[test]
+    fn a_quick_quit_or_a_suspend_is_not_a_driver_crash() {
+        let mut t = Trust::read(None);
+        for _ in 0..6 {
+            t.begin("vulkan");
+            let mut interrupted = Trust::read(Some(t.write()));
+            assert_eq!(interrupted.failures("vulkan"), 1);
+            assert!(!interrupted.cancel());
+            assert!(t.cancel());
+            assert!(!t.cancel());
+            t = Trust::read(Some(t.write()));
+            assert_eq!(t.failures("vulkan"), 0);
+        }
+        t.begin("vulkan");
+        let mut after_crash = Trust::read(Some(t.write()));
+        after_crash.begin("vulkan");
+        after_crash.cancel();
+        assert_eq!(after_crash.failures("vulkan"), 1);
+        after_crash.begin("vulkan");
+        let mut after_two = Trust::read(Some(after_crash.write()));
+        assert_eq!(after_two.failures("vulkan"), 2);
+        after_two.begin("vulkan");
+        after_two.stable("vulkan");
+        assert!(!after_two.cancel());
+        assert_eq!(Trust::read(Some(after_two.write())).failures("vulkan"), 0);
     }
     #[test] fn keys_have_the_names_that_browsers_give_them() {
         for (c, k) in [(KeyCode::KeyW, Key::W), (KeyCode::Digit7, Key::Digit(7)), (KeyCode::ArrowLeft, Key::Left), (KeyCode::NumpadEnter, Key::Enter), (KeyCode::ShiftRight, Key::Shift), (KeyCode::Space, Key::Space), (KeyCode::Escape, Key::Escape), (KeyCode::Backspace, Key::Backspace), (KeyCode::NumpadSubtract, Key::Minus)] { assert_eq!(Key::named(&format!("{c:?}")), Some(k)) }

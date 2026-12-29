@@ -102,6 +102,12 @@ test('纸上星海 · 没有图形接口，从首页到练习并接手 @layout',
 test('纸上星海 · 旋转设备、回收图册、恢复沙盒时钟',async({page},info)=>{
   const g=new Game(page,info)
   await page.goto('./wiki.html')
+  await page.locator('#q').fill('--paper')
+  const guide=page.locator('#softdraw')
+  await expect(guide).toBeVisible()
+  await expect(guide).toContainText('.\\infinity.exe --paper')
+  await expect(guide).toContainText('正常退出或切到后台不算')
+  await expect(guide.locator('a[href="#carry"]')).toHaveCount(1)
   await page.locator('#q').fill('纸上星海')
   await expect(page.locator('article:visible')).toHaveCount(1)
   await page.locator('#softdraw a[href="./?gpu=paper"]').click()

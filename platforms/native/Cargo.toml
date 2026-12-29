@@ -27,6 +27,7 @@ png = "0.18"
 cpal = "0.18"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+softbuffer = { version = "0.4.8", default-features = false, features = ["x11", "x11-dlopen"] }
 wgpu = { version = "31", default-features = false, features = ["std", "wgsl"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

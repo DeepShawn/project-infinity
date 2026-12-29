@@ -15,6 +15,8 @@ import tomllib
 from zipfile import ZipFile
 
 if __package__:
+    from .restart_check import check as confirm_restarts
+    from .paper_check import verify as confirm_paper
     from .postmark_check import verify as postmarks
     from .trials import device, golden
     from .ios_check import confirm_ios, screen as capture_size
@@ -40,6 +42,8 @@ if __package__:
     from .armillary_check import complete as confirm_ring
     from .document_check import complete as confirm_inbox, validate_bridges
 else:
+    from restart_check import check as confirm_restarts
+    from paper_check import verify as confirm_paper
     from postmark_check import verify as postmarks
     from trials import device, golden
     from ios_check import confirm_ios, screen as capture_size
@@ -892,6 +896,14 @@ def native(folder, out):
     require((folder / "infinity-windows-x64-debug/infinity.exe").is_file(), "缺少 Windows Debug")
     compat = folder / "proof-android-26"
     confirm(compat, True, api26=True)
+    restarts = folder / "proof-linux-x64" / "restarts"
+    require(confirm_restarts(restarts) == json.loads((restarts / "restarts.json").read_bytes()),
+            "启动恢复记录不一致")
+    shutil.copyfile(restarts / "restarts.json", out / "restarts.json")
+    paper = {}
+    for key in ("linux-x64", "windows-x64", "macos-arm64", "android-26", "ios"):
+        paper[key] = confirm_paper(folder / ("proof-" + key) / "paper", key)
+    (out / "paper.json").write_text(json.dumps(paper, ensure_ascii=False, indent=2) + "\n")
     shutil.copyfile(compat / "window.json", out / "android-26-window.json")
     apks = [p for p in paths if p.suffix == ".apk"]
     aabs = [p for p in paths if p.suffix == ".aab"]
@@ -899,6 +911,8 @@ def native(folder, out):
     instance = installations(folder, apks, out)
     unsigned = ["unsigned" in p.name for p in apks + aabs if "debug" not in p.name]
     require(len(set(unsigned)) == 1, "Android 签名状态不一致")
+    rows += ["", "- [原生软件画面](paper.json)记录桌面、iOS 模拟器及 Android API 26 模拟器的实际呈现尺寸。Linux 与 Android 另由系统输入翻阅手册、取火、收集。",
+             "- [Linux 启动恢复](restarts.json)分别测试快速退出、异常中断、自动切换与显式重试。"]
     rows += ["", "- Android 模拟器和 Linux 虚拟显示器均用系统输入完成取火、收集与转屏。Android 另验前后台恢复。",
              "- Linux X11 窗口通过按住和移动鼠标测量临界角两侧的轨迹。松开后时间、选择、视距及世界摘要不变。",
              "- Linux X11 分别用系统输入沿 W 方向推第三颗亮星、绕星盘飞两圈。换序后指针相差 15.77°，撤回并调回后与原指向一致。",

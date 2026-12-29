@@ -58,11 +58,14 @@ collect() {
     kill "$logger" 2>/dev/null || status=1
     wait "$logger" 2>/dev/null || true
     cut -c1-260 "$out/logcat.txt" | tail -60
-    timeout 10 "$adb" emu kill >/dev/null 2>&1 || true
-    # Recheck the complete window record, including late logcat events.
+    # The second process has its own log so that PID checks stay strict.
     if ((status == 0)); then
         python3 tools/window_check.py android-log "$out" "$api" || status=1
     fi
+    if [[ $status == 0 && $api == 26 ]]; then
+        python3 tools/paper_check.py start-android "$out" "$adb" >"$out/paper.json" || status=1
+    fi
+    timeout 10 "$adb" emu kill >/dev/null 2>&1 || true
     exit "$status"
 }
 trap collect EXIT

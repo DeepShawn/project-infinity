@@ -62,6 +62,27 @@ jobs:
           target/release/infinity --selftest --out proof
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1280x800x24" target/release/infinity --window 12 --out proof/window; else target/release/infinity --window 12 --out proof/window; fi
           test -s proof/window/window.png
+      - name: 原生 CPU 画布（Windows）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process target\release\infinity.exe -ArgumentList '--paper','--window','12','--out','proof\paper' -Wait -PassThru -NoNewWindow
+          Get-Content proof\paper\log.txt -Encoding utf8
+          if ($p.ExitCode) { exit 1 }
+          python tools/paper_check.py windows-x64 proof/paper
+      - name: 原生 CPU 画布（macOS）
+        if: runner.os == 'macOS'
+        run: |
+          target/release/infinity --paper --window 12 --out proof/paper
+          python3 tools/paper_check.py macos-arm64 proof/paper
+      - name: 原生 CPU 画布（Linux 横竖屏和鼠标）
+        if: runner.os == 'Linux'
+        run: |
+          INFINITY_GPU=paper xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/window_check.py linux proof/paper target/release/infinity
+          python3 tools/paper_check.py linux-x64 proof/paper
+      - name: 快速退出与启动中断分开处理
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/restart_check.py target/release/infinity proof/restarts
       - name: 检查 Linux 运行库版本
         if: runner.os == 'Linux'
         run: |

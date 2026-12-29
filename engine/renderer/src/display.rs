@@ -55,7 +55,7 @@ impl Display {
             self,
             r,
             (&r.gpu.caps.backend, &r.gpu.caps.name),
-            ("Canvas2D", r.name())
+            (if cfg!(target_arch = "wasm32") { "Canvas2D" } else { "softbuffer" }, r.name())
         )
     }
     pub fn pixels(&self) -> Option<&[u8]> {

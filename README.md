@@ -12,6 +12,8 @@
 
 第一次玩，点游戏首页的 **Wiki** 或按 H，选[双生星港](https://deepshawn.github.io/project-infinity/wiki.html#twins)。也可以[直接练习](https://deepshawn.github.io/project-infinity/#w=4oieVwH2j4l1CAgBVFdJTgIBAA)。轻点蓝星，走两站，回到中央。换一条航线再回家，想办法把指北针送回金环正中。如果走偏了，点「重走回程」，再点「找镜港」。点「去星盘」后可以试试[三步回家](https://deepshawn.github.io/project-infinity/wiki.html#triangle)。想逛一逛就查[星盘 24 站](https://deepshawn.github.io/project-infinity/wiki.html#atlas)。查找框可以输入「回声」「换手机」或站号。金色解答要自己点开才会看到。网页游戏完成离线准备后，断网也能查。原生版随包提供同一套攻略。在想重读的文章标题旁点「放书签」，下次打开 Wiki 直接点书签。[获取单文件与维护说明](docs/architecture/handbook.md)
 
+**[原生窗口黑屏时](https://deepshawn.github.io/project-infinity/wiki.html#softdraw)**　桌面版可加 `--paper` 启动，驱动不可用时也会自动尝试。由本地编译的 Rust 核心绘制，通过系统原生表面提交。[原理、开关和取样方法](docs/architecture/paper.md#原生窗口)。
+
 **[网页黑屏时](https://deepshawn.github.io/project-infinity/wiki.html#softdraw)**　[用纸上星海开始](https://deepshawn.github.io/project-infinity/?gpu=paper)。不用清空网站数据。仍在原来的浏览器里打开，沙盒恢复后轻点右侧时间杆的圆钮继续。软件绘制采用省电画质，性能测试请看[实验室](https://deepshawn.github.io/project-infinity/lab.html?gpu=paper#film)。
 
 **[我来试](https://deepshawn.github.io/project-infinity/wiki.html#practice)**　在「谜题」进「醒来」，左上暂停，点「分步练习」。先看一步，再按左箭头退回去。「我来试」后点「继续」，自己拿起金圈里的方块。随时可以暂停，回到原局。

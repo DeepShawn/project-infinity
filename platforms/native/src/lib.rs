@@ -21,9 +21,10 @@ infinity                      打开游戏
 infinity <地址或 .infinity 文件>  打开别人分享的世界
 infinity --selftest [--out 目录]  检查这台机器上的引擎：全部实验、速度，以及每一种图形接口
 infinity --window 秒 [--out 目录]  打开窗口若干秒，然后报告帧率并留下一张画面
+infinity --paper               由处理器在原生窗口绘制，保留本机存档
 infinity --version
 
-环境变量：INFINITY_GPU=dx12|vulkan|metal|gl 指定图形接口，INFINITY_DATA=目录 指定存档位置";
+环境变量：INFINITY_GPU=dx12|vulkan|metal|gl|paper 指定图形接口，INFINITY_DATA=目录 指定存档位置";
 
 /// The editions for computers, with their command line. Returns the exit code.
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -42,7 +43,7 @@ pub fn main(args: &[String]) -> i32 {
     let dir = os::data();
     note::begin(Some(out.as_deref().unwrap_or(&dir)));
     log::info!("{}", selftest::version());
-    let mut plan = shell::Plan { stop, out, open: None };
+    let mut plan = shell::Plan { stop, out, open: None, paper: has("--paper") };
     if let Some(a) = args.first().filter(|a| !a.starts_with("--")) { if std::path::Path::new(a).is_file() { os::read(a.as_ref()) } else { plan.open = Some(a.clone()) } }
     let el = match winit::event_loop::EventLoop::new() { Ok(e) => e, Err(e) => { log::error!("无法打开窗口：{e}"); return 1 } };
     match shell::run(el, dir, plan) { Ok(()) => 0, Err(e) => { log::error!("{e}"); os::regret(&e); 1 } }

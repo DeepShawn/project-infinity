@@ -64,7 +64,12 @@ public final class Game extends NativeActivity implements SensorEventListener {
         // Only log visible test targets on request in a debuggable package.
         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
                 && getIntent().getBooleanExtra("survey", false)) {
-            try { Os.setenv("INFINITY_SURVEY", "1", true); }
+            try {
+                Os.setenv("INFINITY_SURVEY", "1", true);
+                if (getIntent().getBooleanExtra("paper", false)) {
+                    Os.setenv("INFINITY_GPU", "paper", true);
+                }
+            }
             catch (ErrnoException e) { throw new IllegalStateException(e); }
         }
         if (Build.VERSION.SDK_INT >= 28) {

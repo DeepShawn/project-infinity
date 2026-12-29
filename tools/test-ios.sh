@@ -89,3 +89,24 @@ sim 45 spawn "$phone" launchctl list >"$out/processes.txt" || record_timeout "$?
 cut -c1-260 "$out/console.txt" | tail -60
 kill -0 "$game"
 python3 tools/ios_check.py "$out" | tee "$out/window.json"
+# Start the same application in a second process without Metal. The standard
+# run above retains its own console, process list, screenshot and self-test.
+mkdir "$out/paper"
+first=$game
+printf '%s simctl launch paper\n' "$(date -u +%FT%TZ)" | tee -a "$out/stages.txt"
+SIMCTL_CHILD_INFINITY_GPU=paper SIMCTL_CHILD_INFINITY_SURVEY=1 \
+    xcrun simctl launch --console-pty --terminate-running-process "$phone" "$id" >"$out/paper/console.txt" 2>&1 &
+game=$!
+for _ in $(seq 90); do
+    grep -qE 'PROBE paper |程序中断' "$out/paper/console.txt" && break
+    kill -0 "$game" 2>/dev/null || break
+    sleep 1
+done
+kill "$first" 2>/dev/null || true
+wait "$first" 2>/dev/null || true
+kill -0 "$game"
+grep -q 'PROBE paper ' "$out/paper/console.txt"
+sim 45 io "$phone" screenshot "$out/paper/title.png" || record_timeout "$?" screenshot-paper
+sim 45 spawn "$phone" launchctl list >"$out/paper/processes.txt" || record_timeout "$?" launchctl-paper
+kill -0 "$game"
+python3 tools/paper_check.py ios "$out/paper" | tee "$out/paper.json"

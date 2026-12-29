@@ -84,14 +84,7 @@ def screen(png):
     raise ValueError("模拟器截图不完整")
 
 
-def confirm_ios(folder):
-    png = (folder / "title.png").read_bytes()
-    width, height = screen(png)
-    console = (folder / "console.txt").read_text(errors="replace")
-    if "SELFTEST FAILED" in console or "程序中断" in console or not re.search(
-            r"PROBE hit home letter\b.*?SELFTEST PASSED.*?PROBE after selftest [1-9]\d*", console, re.S):
-        raise ValueError("未证实自检后继续显示画面")
-    processes = (folder / "processes.txt").read_text()
+def live_pid(console, processes):
     ids = re.findall(r"^([1-9]\d*)\s+\S+\s+(?:UIKitApplication:)?"
                      + re.escape(BUNDLE) + r"(?:\[|$)", processes, re.M)
     if len(ids) != 1:
@@ -99,10 +92,21 @@ def confirm_ios(folder):
     launched = re.findall(r"^" + re.escape(BUNDLE) + r": (\d+)\s*$", console, re.M)
     if launched and launched != ids:
         raise ValueError("模拟器进程已改变")
+    return int(ids[0])
+
+
+def confirm_ios(folder):
+    png = (folder / "title.png").read_bytes()
+    width, height = screen(png)
+    console = (folder / "console.txt").read_text(errors="replace")
+    if "SELFTEST FAILED" in console or "程序中断" in console or not re.search(
+            r"PROBE hit home letter\b.*?SELFTEST PASSED.*?PROBE after selftest [1-9]\d*", console, re.S):
+        raise ValueError("未证实自检后继续显示画面")
+    pid = live_pid(console, (folder / "processes.txt").read_text())
     report = folder / "selftest" / "report.md"
     if not report.is_file() or not report.read_text().strip().endswith("全部通过。"):
         raise ValueError("模拟器自检报告缺失或失败")
-    return dict(width=width, height=height, pid=int(ids[0]), sha256=hashlib.sha256(png).hexdigest())
+    return dict(width=width, height=height, pid=pid, sha256=hashlib.sha256(png).hexdigest())
 
 
 if __name__ == "__main__":
