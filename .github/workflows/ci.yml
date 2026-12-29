@@ -270,10 +270,20 @@ jobs:
         run: |
           runner=()
           if [ "$BROWSER" = "chromium" ]; then runner=(xvfb-run -a -s "-screen 0 1280x1100x24"); fi
+          # Select the installed Mesa CPU ICD for Chromium WebGL, as in
+          # the local Linux runs. WebGPU and the separate SwiftShader
+          # endurance test keep Chromium's bundled driver.
+          if [[ "$BROWSER" == chromium && "$SUITE" == WebGL* ]]; then
+            icd=$(dpkg-query -L mesa-vulkan-drivers:amd64 | grep -E '/icd[.]d/lvp_icd([.]x86_64)?[.]json$')
+            test -r "$icd"
+            export VK_DRIVER_FILES="$icd" LP_NUM_THREADS=2
+            echo "WebGL · $VK_DRIVER_FILES"
+          fi
           "${runner[@]}" npx playwright test --workers=1 --trace off --shard ${{ matrix.part }} ${{ matrix.filter }} --reporter=list,json,junit
         working-directory: platforms/web
         env:
           BROWSER: "${{ matrix.browser }}"
+          SUITE: "${{ matrix.suite }}"
           PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/report.json
           PLAYWRIGHT_JUNIT_OUTPUT_FILE: test-results/report.xml
       - uses: actions/upload-artifact@v4

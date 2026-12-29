@@ -17,7 +17,9 @@ export class Game {
     await this.ready()
     // A software fallback must never be counted as a passing GPU run.
     // Paper and staged recovery scenarios explicitly use page.goto().
-    if (!this.webgpu) expect((await this.stats()).backend).toBe('Gl')
+    const { backend, gpu } = await this.stats()
+    this.info.annotations.push({ type: 'renderer', description: `${backend} · ${gpu}` })
+    if (!this.webgpu) expect(backend).toBe('Gl')
     return this
   }
   async ready(): Promise<void> {
@@ -25,7 +27,7 @@ export class Game {
   }
   screen(): Promise<string> { return this.page.evaluate(() => (window as Hooks).infinity!.game.screen()) }
   async peek(): Promise<Record<string, number | string | boolean>> { return JSON.parse(await this.page.evaluate(() => (window as Hooks).infinity!.game.peek())) }
-  async stats(): Promise<{ backend: string; width: number; height: number; time: number; transitioning: boolean }> { return JSON.parse(await this.page.evaluate(() => (window as Hooks).infinity!.game.stats())) }
+  async stats(): Promise<{ backend: string; gpu: string; width: number; height: number; time: number; transitioning: boolean }> { return JSON.parse(await this.page.evaluate(() => (window as Hooks).infinity!.game.stats())) }
   frames(): Promise<number> { return this.page.evaluate(() => (window as Hooks).infinity!.frames) }
   /** Where a control is, once it has come to rest: many of them glide into place. */
   async spot(name: string): Promise<{ x: number; y: number; w: number; h: number }> {
