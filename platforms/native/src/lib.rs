@@ -110,6 +110,11 @@ fn android_main(app: winit::platform::android::activity::AndroidApp) {
     log::info!("{}", selftest::version());
     os::begin(&app);
     let dir = app.internal_data_path().unwrap_or_else(|| "/data/local/tmp".into());
+    let dir = files::android_dir(
+        dir,
+        std::env::var("INFINITY_SURVEY").as_deref() == Ok("1"),
+        std::env::var("INFINITY_GPU").as_deref() == Ok("paper"),
+    );
     let el = winit::event_loop::EventLoop::builder().with_android_app(app).build().expect("an event loop");
     if let Err(e) = shell::run(el, dir, shell::Plan::default()) { log::error!("{e}") }
     // Android may keep the process and start the game in it once more, but an event loop exists

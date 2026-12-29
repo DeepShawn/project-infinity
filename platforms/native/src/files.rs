@@ -15,6 +15,18 @@ fn write(to: &Path, data: &[u8]) -> std::io::Result<()> {
     drop(f);
     fs::rename(&new, to)
 }
+/// Only debuggable Android survey launches set INFINITY_SURVEY. The two
+/// drivers replay the same task on one installation. A real fallback must
+/// instead keep the player's whole profile, including their collected spark.
+#[cfg(any(target_os = "android", test))]
+pub fn android_dir(root: PathBuf, survey: bool, paper: bool) -> PathBuf {
+    if survey {
+        root.join("survey").join(if paper { "paper" } else { "hardware" })
+    } else {
+        root
+    }
+}
+
 impl Files {
     pub fn new(dir: PathBuf) -> Files {
         if let Err(e) = fs::create_dir_all(&dir) { log::warn!("无法建立存档目录 {}：{e}", dir.display()) }
@@ -44,6 +56,23 @@ impl Files {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn debug_windows_replay_independently_and_real_fallback_resumes() {
+        let root = std::env::temp_dir().join(format!("infinity-survey-{}", std::process::id()));
+        let open = |survey, paper| Files::new(android_dir(root.clone(), survey, paper));
+        assert_eq!(android_dir(root.clone(), false, false), root);
+        for (survey, paper, spark) in [(false, false, 1), (true, false, 2), (true, true, 3)] {
+            let mut f = open(survey, paper);
+            assert_eq!(f.load("courier"), None);
+            f.save("courier", Some(&[spark]));
+            f.flush();
+        }
+        assert_eq!(open(false, true).load("courier"), Some(vec![1]));
+        assert_eq!(open(true, false).load("courier"), Some(vec![2]));
+        assert_eq!(open(true, true).load("courier"), Some(vec![3]));
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test] fn what_is_kept_is_still_there_afterwards() {
         let dir = std::env::temp_dir().join(format!("infinity-files-{}", std::process::id()));
         let mut f = Files::new(dir.clone());

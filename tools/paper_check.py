@@ -77,17 +77,14 @@ def verify(folder, target):
     return state
 
 
-def isolate_letter(adb, app):
-    """Keep the first run's spark. A second Android process shares the first one's files."""
+def start_paper(adb, app):
+    """The debuggable survey picks its own storage before opening the window."""
     debug_package(app)
     if command(adb, "shell", "getprop", "ro.kernel.qemu").strip() != b"1":
-        raise RuntimeError("Only isolate the test letter on an emulator")
+        raise RuntimeError("Only start a test session on an emulator")
     command(adb, "shell", "am", "force-stop", app)
-    # A fresh test AVD is discarded after this pair. Never clear the package,
-    # replace an earlier backup or touch the other saves or graphics history.
-    run = (adb, "shell", "run-as", app)
-    command(*run, "mkdir", "files/hardware-proof")
-    command(*run, "mv", "files/courier.save", "files/hardware-proof/courier.save")
+    command(adb, "shell", "am", "start", "-W", "-n", activity(app),
+            "--ez", "paper", "true", "--ez", "survey", "true")
 
 
 def android_run(proof, adb):
@@ -97,9 +94,7 @@ def android_run(proof, adb):
     out.mkdir()
     (out / "package.txt").write_text(app + "\n")
     (out / "sdk.txt").write_bytes((proof / "sdk.txt").read_bytes())
-    isolate_letter(adb, app)
-    command(adb, "shell", "am", "start", "-W", "-n", activity(app),
-            "--ez", "paper", "true", "--ez", "survey", "true")
+    start_paper(adb, app)
     window = Window(out, adb=adb)
     # Include buffered start-up messages only from the new Activity process.
     with (out / "logcat.txt").open("wb") as log:
