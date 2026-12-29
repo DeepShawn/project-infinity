@@ -1,14 +1,36 @@
 """The release gate should reject a blank frame or stale process."""
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import call, patch
 from pathlib import Path
 
 from tools.ios_check import BUNDLE, live_pid
-from tools.paper_check import readings, verify
+from tools.paper_check import isolate_letter, readings, verify
 
 
 class Paper(unittest.TestCase):
     record = "PROBE paper 30 400 710 400 710 56800 540 36"
+
+    @patch("tools.paper_check.command", return_value=b"1\r\n")
+    def test_second_process_preserves_the_hardware_letter_before_replaying(self, adb):
+        app = "io.github.deepshawn.infinity.debug.r7a2"
+        isolate_letter("adb", app)
+        self.assertEqual(adb.call_args_list, [
+            call("adb", "shell", "getprop", "ro.kernel.qemu"),
+            call("adb", "shell", "am", "force-stop", app),
+            call("adb", "shell", "run-as", app, "mkdir", "files/hardware-proof"),
+            call("adb", "shell", "run-as", app, "mv", "files/courier.save",
+                 "files/hardware-proof/courier.save"),
+        ])
+
+    @patch("tools.paper_check.command", return_value=b"")
+    def test_letter_isolation_refuses_release_or_physical_device(self, adb):
+        with self.assertRaises(ValueError):
+            isolate_letter("adb", "io.github.deepshawn.infinity")
+        adb.assert_not_called()
+        with self.assertRaisesRegex(RuntimeError, "emulator"):
+            isolate_letter("adb", "io.github.deepshawn.infinity.debug")
+        adb.assert_called_once_with("adb", "shell", "getprop", "ro.kernel.qemu")
 
     def test_cpu_window_sampling_uses_actual_buffer_geometry(self):
         row, = readings("[1.2] INFO  " + self.record + "\n")

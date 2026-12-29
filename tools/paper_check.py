@@ -8,10 +8,10 @@ import sys
 
 if __package__:
     from .ios_check import screen, live_pid
-    from .window_check import Window, activity, application, command, confirm, ERROR
+    from .window_check import Window, activity, application, command, confirm, ERROR, debug_package
 else:
     from ios_check import screen, live_pid
-    from window_check import Window, activity, application, command, confirm, ERROR
+    from window_check import Window, activity, application, command, confirm, ERROR, debug_package
 
 
 def readings(text):
@@ -77,6 +77,19 @@ def verify(folder, target):
     return state
 
 
+def isolate_letter(adb, app):
+    """Keep the first run's spark. A second Android process shares the first one's files."""
+    debug_package(app)
+    if command(adb, "shell", "getprop", "ro.kernel.qemu").strip() != b"1":
+        raise RuntimeError("Only isolate the test letter on an emulator")
+    command(adb, "shell", "am", "force-stop", app)
+    # A fresh test AVD is discarded after this pair. Never clear the package,
+    # replace an earlier backup or touch the other saves or graphics history.
+    run = (adb, "shell", "run-as", app)
+    command(*run, "mkdir", "files/hardware-proof")
+    command(*run, "mv", "files/courier.save", "files/hardware-proof/courier.save")
+
+
 def android_run(proof, adb):
     """Run a second debuggable Activity, keeping the hardware evidence separate."""
     app = application(proof)
@@ -84,7 +97,7 @@ def android_run(proof, adb):
     out.mkdir()
     (out / "package.txt").write_text(app + "\n")
     (out / "sdk.txt").write_bytes((proof / "sdk.txt").read_bytes())
-    command(adb, "shell", "am", "force-stop", app)
+    isolate_letter(adb, app)
     command(adb, "shell", "am", "start", "-W", "-n", activity(app),
             "--ez", "paper", "true", "--ez", "survey", "true")
     window = Window(out, adb=adb)
