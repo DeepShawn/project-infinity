@@ -25,6 +25,7 @@ if __package__:
     from .undertow_check import complete as confirm_tape
     from .meridian_check import complete as confirm_stars
     from .dark_check import complete as confirm_dark
+    from .detour_check import complete as confirm_detour
     from .spin_check import complete as confirm_spin
     from .armillary_check import complete as confirm_ring
     from .document_check import complete as confirm_inbox, validate_bridges
@@ -39,6 +40,7 @@ else:
     from undertow_check import complete as confirm_tape
     from meridian_check import complete as confirm_stars
     from dark_check import complete as confirm_dark
+    from detour_check import complete as confirm_detour
     from spin_check import complete as confirm_spin
     from armillary_check import complete as confirm_ring
     from document_check import complete as confirm_inbox, validate_bridges
@@ -119,8 +121,8 @@ def web(folder, out):
     check_web_engine(folder / "web")
     # Keep an independent release contract. The packaging test exercises it
     # with the actual workflow's browser names and global strategy.job-index.
-    # 7 phone + 2 landscape + 2 tablet + 2 desktop + 2 GPU + 2 expedition.
-    required = {f"browser-chromium-{i}" for i in range(17)} | {"browser-webkit-17", "browser-webkit-18"}
+    # 7 phone + 2 landscape + 3 tablet + 2 desktop + 2 GPU + 2 expedition.
+    required = {f"browser-chromium-{i}" for i in range(18)} | {"browser-webkit-18", "browser-webkit-19"}
     tasks = {p.name for p in folder.glob("browser-*")}
     require(tasks == required, f"浏览器分片不匹配 {sorted(tasks ^ required)}")
     reports = [folder / name / "report.json" for name in sorted(required)]
@@ -221,6 +223,14 @@ def round_trip(folder, out):
             and d["empty"].get("rings") == -1, "星盘回环未随行囊往返")
     require(all(d[k].get("spins") == 1 for k in ("imported", "exported", "preview"))
             and d["empty"].get("spins") == -1, "干涉记录未随行囊往返")
+    require(all(d[k].get("letter") == 2 for k in ("imported", "exported", "preview"))
+            and d["empty"].get("letter") == -1, "断星记录未随行囊往返")
+    envelope = d.get("sentMail")
+    require(isinstance(envelope, dict) and envelope == d.get("returnedMail")
+            and all(envelope.get(k) == v for k,v in dict(
+                mail=True, guest=False, test=True, lost=3, source=[1,3,4,16,21,0],
+                count=5, steps=[21,9,8,22,1], kept=True, solved=False).items()),
+            "断星原题、在途路线或已完成的回信丢失")
     pair = d.get("sentSpin")
     require(isinstance(pair, dict) and pair == d.get("returnedSpin")
             and all(pair.get(k) == v for k,v in dict(
@@ -311,6 +321,7 @@ def round_trip(folder, out):
             f"空白手机视口用带回的归光钟刻度 (292, 35, 116) 重算两束光的抵达时刻，读数从零开始。"
             "折声阵带回两只斜向听筒和出口方向，两处镜像的第一声分别在 28 与 22.25 毫秒抵达。"
             "星盘保留了一份通关凭证，当前路线仍按相反顺序绕两圈，针尖相差 15.77°。"
+            "断星来信仍停在第 5 步，调回六步绕路后金灯恢复全亮。"
             "干涉仪带回两条六步航线，旋量互为相反数，零相移时金灯熄灭、蓝灯全亮。"
             "暗星天平仍在第四维。沿 W 推第三颗亮星后，模型和镜像在第 60 天分别为 990 和 947 像素。"
             "第七星的 16 天文单位及补拍的 14.63 天文单位保留，七档三镜的 21 个判断一致。"
@@ -504,6 +515,49 @@ def imprint_trip(folder, out):
             "各层面数相同，越界差值小于十亿分之一。详见[逐步读数](imprint-trip.json)。"]
 
 
+def letter_trip(folder, out):
+    """Confirm both downloaded letters, the native solution and the restored draft."""
+    import base64
+    if __package__:
+        from .detour_check import SOURCE, LIGHT, TARGET, check_flight
+    else:
+        from detour_check import SOURCE, LIGHT, TARGET, check_flight
+    reports = list((folder / "travel").rglob("letter-trip.json"))
+    require(len(reports) == 1, "缺少或重复的断星回信")
+    root = reports[0].parent
+    native = root / "linux"
+    d = json.loads(reports[0].read_bytes())
+    a, b = d["author"], d["verified"]
+    require(a == d["restored"] and a["source"] == a["steps"] == SOURCE and a["lost"] == 3
+            and a["spin"] == TARGET and a["select"] and not any(a[k] for k in ("guest","kept","test")),
+            "断星草稿在来信后发生变化")
+    record = json.loads((native / "native-letter.json").read_bytes())
+    require(d["record"] == record and len(record["readings"]) == 7, "缺少原生绕路记录")
+    check_flight(b, LIGHT, "web", guest=True)
+    require(b["received"] and b["raw"] == a["raw"], "带回的信没有对齐罗盘")
+    for i, s in enumerate(record["readings"]):
+        check_flight(s, LIGHT[:i], f"native {i}", guest=True)
+        require(not s["received"] and not s["hint"] and s["kept"] is (i == 6), "原生窗口读到了答案")
+    controls = [f"port:{k}" for k in LIGHT] + ["post-send", "post-file"]
+    names = [f"hop-{i}" for i in range(7)] + ["reply"]
+    require([(s["name"],s["screen"],s["control"]) for s in record["steps"]] ==
+            [(k,"armillary",c) for k,c in zip(names,controls)], "断星操作路径错误")
+    for step in record["steps"]:
+        raw = (native / (step["name"]+".png")).read_bytes()
+        require(hashlib.sha256(raw).hexdigest() == step["sha256"]
+                and capture_size(raw) == (step["width"],step["height"]), "断星画面不符")
+    require(d["code"] != d["reply"], "回信与题目相同")
+    for path,key,digest in [(root / "detour.infinity","code","sha256"),
+                            (native / "detour-reply.infinity","reply","replySha256")]:
+        raw = path.read_bytes()
+        require(0 < len(raw) <= 64 and b"MISS" in raw and hashlib.sha256(raw).hexdigest() == d[digest]
+                and base64.urlsafe_b64encode(raw).decode().rstrip("=") == d[key], "断星文件损坏")
+    shutil.copyfile(reports[0], out / "letter-trip.json")
+    return ["", "## 断星来信", "",
+            "手机视口画六步闭环，熄灭 04 号星。Linux 读取原题，用独立矩阵复算选路，在窗口逐站绕行。"
+            "网页验算回信，三轴重合、金灯全亮，原题仍在。详见[往返记录](letter-trip.json)。"]
+
+
 def reef_trip(folder, out):
     """The native guest gets only the chart. Check it against the direct solver."""
     import base64
@@ -691,6 +745,8 @@ def native(folder, out):
             shutil.copyfile(proof / "documents/documents.json", out / "native-documents.json")
             confirm_dark(proof / "dark")
             shutil.copyfile(proof / "dark/balance.json", out / "native-dark.json")
+            confirm_detour(proof / "detour")
+            shutil.copyfile(proof / "detour/detour.json", out / "native-detour.json")
             confirm_spin(proof / "spin")
             shutil.copyfile(proof / "spin/spin.json", out / "native-spin.json")
             confirm_ring(proof / "armillary")
@@ -763,6 +819,7 @@ def collect(kind, folder, out):
         summary += loom_trip(folder, out)
         summary += imprint_trip(folder, out)
         summary += reef_trip(folder, out)
+        summary += letter_trip(folder, out)
     (out / "TEST-REPORT.md").write_text("\n".join(summary) + "\n")
     for src in ["CHANGELOG.md", "docs/review/devices.md", "assets/fonts/OFL.txt"]:
         shutil.copyfile(ROOT / src, out / Path(src).name)

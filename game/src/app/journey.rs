@@ -22,7 +22,7 @@ pub(super) use view::Passage;
 // The third field is the first reader able to replay this document.
 // Both directions negotiate from the same table. Browsing a new activity
 // alone does not raise the minimum version of a journey.
-const FILES: [(&str, &[u8; 4], u16); 28] = [
+const FILES: [(&str, &[u8; 4], u16); 29] = [
     ("profile", b"PROF", V1),
     ("explore", b"EXPL", V1),
     ("annals", b"ANNA", V1),
@@ -51,6 +51,8 @@ const FILES: [(&str, &[u8; 4], u16); 28] = [
     (crate::dark_star::SLOT, b"DARK", WITH_DARK),
     (crate::armillary::SLOT, b"RING", WITH_RING),
     (crate::armillary::spin::SLOT, b"SPIN", WITH_SPIN),
+    // Only the player’s own design travels. A visiting letter has its own exchange format.
+    (crate::armillary::detour::SLOT, b"MAIL", WITH_DESK),
 ];
 const PASS: &[u8; 4] = b"PASS";
 const V1: u16 = 1;
@@ -72,9 +74,11 @@ const WITH_STAR: u16 = 16;
 const WITH_DARK: u16 = 17;
 const WITH_RING: u16 = 18;
 const WITH_SPIN: u16 = 19;
+const WITH_DESK: u16 = 20;
 
 fn required(s: &Save) -> u16 {
-    FILES.iter()
+    FILES
+        .iter()
         .filter_map(|(_, key, v)| s.raw(key).map(|_| *v))
         .max()
         .unwrap_or(V1)
@@ -128,6 +132,7 @@ struct Summary {
     dark: Option<usize>,
     rings: Option<usize>,
     spins: Option<usize>,
+    letter: Option<u8>,
     second: Option<u8>,
     scripts: usize,
     courier: usize,
@@ -350,6 +355,14 @@ impl Pack {
                 }
             }
         }
+        if let Some(d) = s.raw(b"MAIL") {
+            let desk = crate::armillary::detour::Desk::read(d, false)?;
+            info.letter = Some(if desk.marked().is_some() {
+                2
+            } else {
+                u8::from(desk.seal().is_some())
+            });
+        }
         if let Some(d) = s.raw(b"SPIN") {
             info.spins = Some(crate::armillary::spin::Plate::read(d)?.book.count());
         }
@@ -376,7 +389,9 @@ impl Pack {
             info.rays = Some(crate::bezel::Book::read(d)?.count());
         }
         if let Some(d) = s.raw(b"BOWS") {
-            if d.len()!=7 { return None; }
+            if d.len() != 7 {
+                return None;
+            }
             let histories = crate::sling::Histories::build()?;
             info.bows = Some(crate::sling::Book::read(d, &histories)?.count());
         }
@@ -507,11 +522,13 @@ fn switch(h: &mut dyn Host, player: &mut Profile, incoming: Option<Pack>) -> boo
     if replacing {
         // Reclaim inactive documents too. In particular, a lost index may
         // restart numbering at one while stale overlay files still exist.
-        for key in FILES
-            .iter()
-            .map(|(key, _, _)| *key)
-            .chain(["received", "parcel", super::loom::INCOMING, super::imprint::INCOMING, crate::axiom::book::INCOMING])
-        {
+        for key in FILES.iter().map(|(key, _, _)| *key).chain([
+            "received",
+            "parcel",
+            super::loom::INCOMING,
+            super::imprint::INCOMING,
+            crate::axiom::book::INCOMING,
+        ]) {
             h.write_disk(&overlay(key), None);
         }
     }

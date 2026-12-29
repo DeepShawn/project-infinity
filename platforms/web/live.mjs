@@ -1457,6 +1457,76 @@ try {
     result.spin={closed,recombined,quarter,inverted,exchanged,cleared,swapped,restored}
   }
   await unreachable('spin')
+  {
+    const send=async name=>{
+      await tap('post-send')
+      await watch('outbox',true)
+      const pending=page.waitForEvent('download')
+      await tap('post-file')
+      const file=await pending
+      assert.equal(file.suggestedFilename(),name)
+      const bytes=await readFile(await file.path())
+      assert.ok(bytes.length<=32 && bytes.includes(Buffer.from('MISS')))
+      await writeFile(join(out,name),bytes)
+      return bytes.toString('base64url')
+    }
+    const open=async (code)=>{
+      const link=new URL(url)
+      if(code) link.hash='w='+code
+      await page.goto('about:blank')
+      const app=await page.goto(link.href,{waitUntil:'domcontentloaded'})
+      assert.equal(app?.fromServiceWorker(),true)
+      if(!code){
+        await enter('home')
+        await tap('armillary')
+      }
+      await enter('armillary')
+      if(!code) await tap('orbit-mode:3')
+      await watch('mail',true)
+      return read()
+    }
+    const sail=async path=>{
+      for(const [i,k] of path.entries()){
+        await tap('port:'+k)
+        await watch('count',i+1)
+      }
+      return read()
+    }
+    await tap('orbit-mode:3')
+    await watch('mail',true)
+    await tap('post-example')
+    await watch('select',true)
+    const cut=await read()
+    assert.deepEqual([cut.guest,cut.lost,cut.source,cut.spin],[false,3,[1,3,4,16,21,0],[0,-24,-6,-48]])
+    await picture('offline-detour-cut')
+    const note=await send('detour.infinity')
+    const opened=await open(note)
+    assert.deepEqual([opened.guest,opened.test,opened.received,opened.source,opened.steps],[true,true,false,cut.source,[]])
+    const dark=await sail([1,22,8,9,21,0])
+    assert.deepEqual([dark.raw,dark.power,dark.solved,dark.kept],[cut.raw,[0,1],false,false])
+    await picture('offline-detour-dark')
+    await tap('orbit-retry')
+    await watch('hint',true)
+    const guide=await read()
+    assert.deepEqual([guide.routes,guide.next,guide.count],[1,1<<21,0])
+    const repaired=await sail([21,9,8,22,1,0])
+    assert.deepEqual([repaired.raw,repaired.power,repaired.solved,repaired.spin],[cut.raw,[1,0],true,cut.spin])
+    await picture('offline-detour-light')
+    const reply=await send('detour-reply.infinity')
+    assert.notEqual(reply,note)
+    const visited=await open(reply)
+    assert.deepEqual([visited.guest,visited.received,visited.steps,visited.solved],[true,true,repaired.steps,true])
+    await tap('orbit-reset')
+    await watch('count',0)
+    await tap('post-original')
+    await watch('solved',true)
+    assert.deepEqual(await read(),visited)
+    await picture('offline-detour-reply')
+    const restored=await open()
+    assert.deepEqual(restored,cut)
+    result.detour={note,reply,cut,opened,dark,guide,repaired,visited,restored}
+  }
+  await unreachable('detour')
 
 
   await pad.detach()
@@ -1487,11 +1557,12 @@ try {
   assert.equal(result.trials.find(t=>t.id==='dark-star')?.hash,'c9fb339f920435bd')
   assert.equal(result.trials.find(t=>t.id==='armillary')?.hash,'52f9a8593ab936d3')
   assert.equal(result.trials.find(t=>t.id==='spin')?.hash,'ab8c692bc4215a12')
-  assert.ok(result.trials.length >= 55 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t=>t.id==='detour')?.hash,'7035580c9c31ccca')
+  assert.ok(result.trials.length >= 56 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])
-  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯、三城同刻、指星、拓印、合唱时钟、星路、相位海、绘海、一箭双界、星雨、指尖测光、归光钟、悬钟、叩门、听见第四维、盲听寻址、逆潮、双灯求救、第七星、四次补拍、暗星天平、万象星盘与再转一圈通过')
+  console.log(result.build, result.trials.length, '项实验、碰撞、离线重开、渡星会合、光邮三影、换尺、离线寄题、遇险倒行、潮汐点灯、三城同刻、指星、拓印、合唱时钟、星路、相位海、绘海、一箭双界、星雨、指尖测光、归光钟、悬钟、叩门、听见第四维、盲听寻址、逆潮、双灯求救、第七星、四次补拍、暗星天平、万象星盘、再转一圈与断星来信通过')
   result.complete = true
 } catch (e) {
   result.errors.push(String(e))

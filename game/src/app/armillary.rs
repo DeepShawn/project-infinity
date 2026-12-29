@@ -4,15 +4,18 @@
 use super::{Cx, Go, Host, Reply, Screen, touch::Key};
 use crate::armillary::{
     Guide, Log, Route, SLOT, Test, chart,
+    detour::{self, Desk},
     spin::{self, Plate, Spin, Task},
 };
 use inf_audio::{Cmd, Hit, Kind};
 use inf_renderer::Look;
 
 mod dial;
+mod dispatch;
 mod draw;
 mod interferometer;
 mod places;
+use dispatch::Post;
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 enum Mode {
@@ -20,12 +23,13 @@ enum Mode {
     Map,
     Loop,
     Light,
+    Mail,
 }
 
 impl Mode {
-    const ALL: [Self; 3] = [Self::Map, Self::Loop, Self::Light];
+    const ALL: [Self; 4] = [Self::Map, Self::Loop, Self::Light, Self::Mail];
     fn next(self) -> Self {
-        Self::ALL[(self as usize + 1) % 3]
+        Self::ALL[(self as usize + 1) % Self::ALL.len()]
     }
 }
 
@@ -50,6 +54,7 @@ enum Act {
     Recall,
     Exchange,
     Retry,
+    Post(Post),
 }
 
 #[derive(Clone, Copy)]
@@ -59,7 +64,11 @@ struct Flight {
     t: f32,
 }
 
+#[derive(Default)]
 pub(super) struct Chart {
+    desk: Desk,
+    outbox: bool,
+    notice: Option<&'static str>,
     place: usize,
     mode: Mode,
     plate: Plate,
@@ -77,9 +86,16 @@ impl Chart {
     pub(super) fn open(host: &dyn Host, screen: &str) -> Self {
         Self {
             place: 0,
+            outbox: false,
+            notice: None,
+            desk: host
+                .load(detour::SLOT)
+                .and_then(|d| Desk::read(&d, false))
+                .unwrap_or_default(),
             mode: match screen {
                 "star-loop" => Mode::Loop,
                 "star-light" => Mode::Light,
+                detour::SLOT => Mode::Mail,
                 _ => Mode::Map,
             },
             plate: host
@@ -105,8 +121,13 @@ impl Chart {
     fn light(&self) -> bool {
         self.mode == Mode::Light
     }
+    fn mail(&self) -> bool {
+        self.mode == Mode::Mail
+    }
     fn route(&self) -> Route {
-        if self.light() {
+        if self.mail() {
+            self.desk.route()
+        } else if self.light() {
             self.plate.book.route()
         } else {
             self.log.route()
@@ -134,13 +155,19 @@ impl Chart {
         }
     }
     fn preview_to(&self, to: usize) -> Option<Route> {
-        if self.light() {
+        if self.mail() {
+            self.desk.step(to)
+        } else if self.light() {
             self.plate.book.test().step(self.route(), to)
         } else {
             self.route().follow(self.log.test(), to)
         }
     }
     fn guidance(&self) -> Option<Guide> {
+        if self.mail() {
+            return (self.hint && self.desk.testing() && self.route().count() < 6)
+                .then(|| self.desk.hint());
+        }
         if !self.playing()
             || !self.hint
             || self.index_of_task() == 4
@@ -178,6 +205,9 @@ impl Chart {
         let key = |k| cx.touch.struck(k);
         if key(Key::Escape) || cx.touch.back {
             return Act::Back;
+        }
+        if self.outbox {
+            return Act::None;
         }
         if key(Key::H) {
             return Act::Help;
@@ -228,12 +258,17 @@ impl Chart {
         self.warning = None;
         self.flight = None;
         self.preview = None;
+        if self.mail() && !matches!(a, Act::Back | Act::Help | Act::Select(_)) {
+            return self.dispatch(cx, a);
+        }
         let was = self.log;
         let plate = self.plate;
         match a {
+            Act::Back if self.outbox => self.outbox = false,
             Act::Back if self.help => self.help = false,
             Act::Back => return Go::Pop(Reply::Left),
             Act::Help => self.help = !self.help,
+            Act::Select(_) if self.desk.received().is_some() => return Go::Stay,
             Act::Select(page) => {
                 if self.playing() && page == Mode::Map && self.route().count() != 0 {
                     self.place = self.point()
@@ -343,7 +378,7 @@ impl Chart {
                     self.hint = !self.hint
                 }
             }
-            Act::None => {}
+            Act::None | Act::Post(_) => {}
         }
         if plate != self.plate {
             cx.host.save(spin::SLOT, Some(&self.plate.write()));
@@ -364,6 +399,8 @@ impl Screen for Chart {
             Mode::Map => SLOT,
             Mode::Loop => "star-loop",
             Mode::Light => "star-light",
+            Mode::Mail if self.desk.received().is_some() => detour::VISIT,
+            Mode::Mail => detour::SLOT,
         })
     }
     fn back(&mut self, _: &mut Cx, _: &Reply) {
@@ -372,6 +409,9 @@ impl Screen for Chart {
     fn frame(&mut self, cx: &mut Cx) -> Go {
         if self.entry {
             self.entry = false;
+            if self.desk.received().is_some() {
+                self.store_post(cx.host)
+            }
             cx.sound.push(Cmd::Pad {
                 root: 55.,
                 scale: 4,
@@ -408,6 +448,9 @@ impl Screen for Chart {
         result
     }
     fn peek(&self) -> String {
+        if self.mail() {
+            return self.post_state();
+        }
         if self.light() {
             return self.light_state();
         }

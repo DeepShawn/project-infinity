@@ -18,7 +18,7 @@ const AZURE: [f32; 3] = [0.29, 0.72, 1.];
 const GLOW: [f32; 3] = [1., 0.715, 0.307];
 const ASH: [f32; 3] = [0.017, 0.024, 0.061];
 
-fn path(r: Route) -> String {
+pub(super) fn path(r: Route) -> String {
     let mut s = String::from("01");
     for &i in r.hops() {
         let _ = write!(s, " · {:02}", i + 1);
@@ -28,7 +28,7 @@ fn path(r: Route) -> String {
 
 impl Chart {
     fn delay(&self) -> f64 {
-        if self.plate.book.test() == Task::Bench {
+        if !self.mail() && self.plate.book.test() == Task::Bench {
             m::PI * 0.5 * f64::from(self.phase)
         } else {
             0.
@@ -46,7 +46,7 @@ impl Chart {
     pub(super) fn lamps(&self, p: &mut Pen, d: Dial) {
         let u = p.u;
         let Dial { x, y, r } = d;
-        let reference = Spin::lift(self.plate.arm()).rotor();
+        let reference = Spin::lift(self.reference_arm()).rotor();
         let at = self.live_rotor();
         let phase = self.delay();
         let [gold, blue] = exits(reference, at, phase).map(|v| v as f32);
@@ -110,7 +110,9 @@ impl Chart {
             p.ui.disc(i, j, 2.1 * u, of(c, 1.));
         }
         p.ui.disc(x, pivot, 1.4 * u, of(SUN, 1.));
-        let offset = if self.plate.book.test() == Task::Bench {
+        let offset = if self.mail() && self.desk.selecting() {
+            format!("断 {:02}", self.desk.seal().unwrap().lost() + 1)
+        } else if self.light() && self.plate.book.test() == Task::Bench {
             format!("φ {}°", 90 * u16::from(self.phase))
         } else if self.preview.is_some() {
             "试航".to_owned()

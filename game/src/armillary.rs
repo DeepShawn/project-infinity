@@ -390,6 +390,7 @@ pub struct Guide {
 }
 
 pub mod spin;
+pub mod detour;
 mod log;
 pub use log::{Log, SLOT};
 

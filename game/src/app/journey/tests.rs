@@ -848,7 +848,7 @@ fn minimum_reader_ignores_document_order() {
     let mut s = Save::new(Kind::Profile);
     for (_, code, _) in FILES.into_iter().rev() {
         s.put(code, &0_u16);
-        assert_eq!(required(&s), WITH_SPIN);
+        assert_eq!(required(&s), WITH_DESK);
     }
 }
 
@@ -938,4 +938,64 @@ fn an_interference_experiment_has_separate_arms_and_certificates() {
     assert_eq!(h.load(SLOT), None);
     assert!(switch(&mut h, &mut p, None));
     assert_eq!(h.load(SLOT), Some(bytes));
+}
+
+#[test]
+fn an_authors_letter_travels_but_a_visitors_work_stays_on_the_device() {
+    use crate::armillary::detour::{Desk, SLOT, VISIT};
+    let mut h = Quiet::default();
+    let mut profile = Profile::default();
+    let mut desk = Desk::default();
+    for i in [1, 3, 4, 16, 21, 0] {
+        assert!(desk.tap(i));
+        h.save(SLOT, Some(&desk.write()));
+        let pack = Pack::collect(&h, &profile).unwrap();
+        assert_eq!(pack.info.letter, Some(u8::from(i == 0)));
+    }
+    assert!(desk.fail_at(3));
+    let guest = Desk::open(desk.seal().unwrap().card()).write();
+    h.save(VISIT, Some(&guest));
+    h.save(SLOT, None);
+    let blank = Pack::collect(&h, &profile).unwrap();
+    assert_eq!(blank.base.get::<u16>(PASS), Ok(Some(V1)));
+    assert_eq!(blank.info.letter, None);
+    assert!(desk.test());
+    for i in [21, 9, 8, 22, 1, 0] {
+        assert!(desk.tap(i))
+    }
+    assert!(desk.solved());
+    desk.reset();
+    assert!(desk.tap(1));
+    let bytes = desk.write();
+    h.save(SLOT, Some(&bytes));
+    let pack = Pack::collect(&h, &profile).unwrap();
+    assert_eq!(pack.base.get::<u16>(PASS), Ok(Some(20)));
+    assert_eq!(pack.info.letter, Some(2));
+    let mut old = pack.base.clone();
+    old.put(PASS, &WITH_SPIN);
+    assert!(Pack::inspect(old).is_none());
+
+    // Right compass, opposite spin. Recompute the outer checksums.
+    let mut fake = bytes.clone();
+    let end = fake.len() - 1;
+    assert_eq!(&fake[end - 6..end], &[21, 9, 8, 22, 1, 0]);
+    fake[end - 6..end].copy_from_slice(&[1, 22, 8, 9, 21, 0]);
+    for bad in [guest.clone(), fake, bytes[1..].to_owned()] {
+        let mut forged = pack.base.clone();
+        let (_, data) = forged
+            .chunks
+            .iter_mut()
+            .find(|(k, _)| *k == tag(b"MAIL"))
+            .unwrap();
+        *data = bad;
+        assert!(Pack::read(&forged.encode()).is_none());
+    }
+    h.save(SLOT, None);
+    assert!(switch(&mut h, &mut profile, Some(pack)));
+    let mut restored = Desk::read(&h.load(SLOT).unwrap(), false).unwrap();
+    assert_eq!(restored, desk);
+    assert!(restored.recall() && restored.solved());
+    assert!(switch(&mut h, &mut profile, None));
+    assert_eq!(h.load(SLOT), None);
+    assert_eq!(h.load(VISIT), Some(guest));
 }

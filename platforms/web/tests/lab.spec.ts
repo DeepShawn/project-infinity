@@ -17,7 +17,8 @@ async function open(page: Page, query = ''): Promise<string[]> {
 test('每个实验都成立，并且与原生逐位相同', async ({ page }, info) => {
   const errors = await open(page)
   const out = await page.evaluate(() => (window as Lab).lab!.outcomes)
-  expect(out.length).toBeGreaterThanOrEqual(55)
+  expect(out.length).toBeGreaterThanOrEqual(56)
+  expect(out.find(t => t?.id === 'detour')).toMatchObject({ok:true,same:true,hash:'7035580c9c31ccca'})
   expect(out.find(t => t?.id === 'spin')).toMatchObject({ok:true,same:true,hash:'ab8c692bc4215a12'})
   expect(out.find(t => t?.id === 'armillary')).toMatchObject({ok:true,same:true,hash:'52f9a8593ab936d3'})
   expect(out.find(t => t?.id === 'dark-star')).toMatchObject({ok:true,same:true,hash:'c9fb339f920435bd'})

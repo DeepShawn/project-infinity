@@ -67,6 +67,11 @@ jobs:
         run: |
           set -eo pipefail
           cargo run --locked --quiet -p inf-game --example dark_star | python3 benchmarks/dark_star.py
+      - name: 穷举断星题目、失效星位及每个可解前缀
+        if: matrix.sling
+        run: |
+          set -eo pipefail
+          cargo run --locked --quiet -p inf-game --example detour | python3 benchmarks/detour.py
       - name: 连续追踪旋量符号并独立复算两个输出端
         if: matrix.sling
         run: |
@@ -203,8 +208,10 @@ jobs:
           - { browser: chromium, suite: WebGL 手机, part: 7/7, filter: '--project=phone-webgl --project=small-phone --grep-invert @expedition' }
           - { browser: chromium, suite: WebGL 横屏, part: 1/2, filter: '--project=sideways --grep-invert @expedition' }
           - { browser: chromium, suite: WebGL 横屏, part: 2/2, filter: '--project=sideways --grep-invert @expedition' }
-          - { browser: chromium, suite: WebGL 平板, part: 1/2, filter: '--project=tablet --grep-invert @expedition' }
-          - { browser: chromium, suite: WebGL 平板, part: 2/2, filter: '--project=tablet --grep-invert @expedition' }
+          # In run 52434991097 one tablet job occupied over 23 of its 30 minutes.
+          - { browser: chromium, suite: WebGL 平板, part: 1/3, filter: '--project=tablet --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL 平板, part: 2/3, filter: '--project=tablet --grep-invert @expedition' }
+          - { browser: chromium, suite: WebGL 平板, part: 3/3, filter: '--project=tablet --grep-invert @expedition' }
           - { browser: chromium, suite: WebGL 桌面, part: 1/2, filter: '--project=desktop --grep-invert @expedition' }
           - { browser: chromium, suite: WebGL 桌面, part: 2/2, filter: '--project=desktop --grep-invert @expedition' }
           - { browser: chromium, suite: WebGPU, part: 1/2, filter: '--project=phone-webgpu' }
@@ -306,7 +313,7 @@ jobs:
         env:
           INFINITY_DESKTOP: ${{ github.workspace }}/target/debug/infinity
         working-directory: platforms/web
-        run: npx playwright test --project=phone-webgl --workers=1 --retries=0 --grep @travel tests/journey.spec.ts tests/relay.spec.ts tests/ferry-trip.spec.ts tests/loom-trip.spec.ts tests/imprint.spec.ts tests/reef.spec.ts
+        run: npx playwright test --project=phone-webgl --workers=1 --retries=0 --grep @travel tests/journey.spec.ts tests/relay.spec.ts tests/ferry-trip.spec.ts tests/loom-trip.spec.ts tests/imprint.spec.ts tests/reef.spec.ts tests/detour.spec.ts
       - uses: actions/upload-artifact@v4
         with: { name: web-travel, path: platforms/web/test-results, if-no-files-found: error }
       - if: failure() || cancelled()

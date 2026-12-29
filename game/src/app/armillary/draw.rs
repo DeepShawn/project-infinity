@@ -95,31 +95,40 @@ impl Layout {
             of(c, 1.),
         );
     }
-    fn title(self, p: &mut Pen, mode: Mode, act: &mut Act) {
+    fn title(self, p: &mut Pen, mode: Mode, guest: bool, act: &mut Act) {
         let (x, y, w, u) = (self.x, self.head, self.w, self.u);
         if p.orb(id("orbit-back"), x + 18. * u, y, 17.5 * u, Icon::Back, 0.)
             .clicked
         {
             *act = Act::Back
         }
+        let narrow = w < 358. * u;
         p.spaced(
-            x + 49. * u,
+            x + 46. * u,
             y + 6. * u,
             18. * u,
             0.07,
-            "万象星盘",
+            if guest {
+                "断星来信"
+            } else if narrow {
+                "星盘"
+            } else {
+                "万象星盘"
+            },
             Left,
             of(IVORY, 1.),
         );
-        if let Some(i) = p.choice(
-            id("orbit-mode"),
-            x + w - 191. * u,
-            y - 18. * u,
-            145. * u,
-            36. * u,
-            &["星图", "回环", "干涉"],
-            mode as usize,
-        ) {
+        if !guest
+            && let Some(i) = p.choice(
+                id("orbit-mode"),
+                x + w - 222. * u,
+                y - 18. * u,
+                177. * u,
+                36. * u,
+                &["星图", "回环", "干涉", "断星"],
+                mode as usize,
+            )
+        {
             *act = Act::Select(Mode::ALL[i]);
         }
         if p.sign(id("orbit-help"), x + w - 18. * u, y, 17.5 * u, "?", 0.)
@@ -144,17 +153,19 @@ impl Chart {
             [0.022, 0.042, 0.086, 1.],
             [0.026, 0.03, 0.062, 1.],
         );
-        self.preview = if self.playing() && !self.help {
+        self.preview = if self.playing() && !self.help && !self.outbox {
             l.d.probe(p).and_then(|i| self.preview_to(i))
         } else {
             None
         };
         let guide = self.guidance();
         let mut act = self.dial(p, l.d, calm, guide);
-        l.title(p, self.mode, &mut act);
+        l.title(p, self.mode, self.desk.received().is_some(), &mut act);
         let side_gap = (l.y - l.head) / u;
         if l.extra > 58. || (l.d.x < l.x && side_gap > 63.) {
-            let name = if self.light() {
+            let name = if self.mail() {
+                self.letter_heading().into()
+            } else if self.light() {
                 format!("再转一圈   ·   已收录  {} / 4", self.plate.book.count())
             } else if self.playing() {
                 format!("回环   ·   已收录  {} / 4", self.log.count())
@@ -175,7 +186,9 @@ impl Chart {
                 of(BLUE, 0.89),
             );
             if l.extra > 97. {
-                let words = if self.light() {
+                let words = if self.mail() {
+                    "一颗星暗下去，找回同一束光。"
+                } else if self.light() {
                     "回到同一站，比较两束光。"
                 } else if self.playing() {
                     "白针跟随你，金环留在终点。"
@@ -185,14 +198,22 @@ impl Chart {
                 l.line(p, -14., 13.5, words, mix(IVORY, BLUE, 0.54));
             }
         }
-        if self.light() {
+        if self.mail() {
+            self.letter_controls(p, l, guide, &mut act)
+        } else if self.light() {
             self.interference(p, l, guide, &mut act)
         } else if self.playing() {
             self.puzzle(p, l, guide, &mut act)
         } else {
             self.index(p, l, &mut act)
         }
-        if self.help { self.guide(p) } else { act }
+        if self.outbox {
+            self.envelope(p)
+        } else if self.help {
+            self.guide(p)
+        } else {
+            act
+        }
     }
 
     fn index(&self, p: &mut Pen, l: Layout, act: &mut Act) {
@@ -450,7 +471,9 @@ impl Chart {
             cy - 113. * u,
             20. * u,
             0.08,
-            if self.light() {
+            if self.mail() {
+                "断星来信"
+            } else if self.light() {
                 "再转一圈"
             } else if self.playing() {
                 "绕一圈，北方去了哪里？"
@@ -460,7 +483,16 @@ impl Chart {
             Center,
             of(SUN, 1.),
         );
-        let notes = if self.light() {
+        let notes = if self.mail() {
+            [
+                "从 01 出发，六步回家，中途别重访。",
+                "写信时选一站熄灭。只亮可解的站。",
+                "收信时沿亮星绕路，避开红叉。",
+                "空心环是原方向。实心点是你的指针。",
+                "六步后针尖重合，还要让金灯全亮。",
+                "长按试航。回信会附上成功的绕路。",
+            ]
+        } else if self.light() {
             [
                 "一束粒子分两路。两灯显示各自占比。",
                 "沿金线回到 01，与蓝色参照路合束。",

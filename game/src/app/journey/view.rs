@@ -72,7 +72,7 @@ impl Screen for Passage {
         let empty = Summary::default();
         let s = self.pack.as_ref().map_or(&empty, |p| &p.info);
         format!(
-            r#"{{"preview":{},"confirm":{},"exportable":{},"tick":{},"bodies":{},"hash":"{:016x}","rooms":{},"marks":{},"drafts":{},"scripts":{},"charts":{},"coast":{},"plate":{},"casts":{},"claims":{},"pins":{},"shores":{},"reefs":{},"bows":{},"rays":{},"ears":{},"tapes":{},"duets":{},"rings":{},"spins":{},"dark":{},"depth":{},"second":{},"courier":{},"cities":{},"visit":{},"omitted":{}}}"#,
+            r#"{{"preview":{},"confirm":{},"exportable":{},"tick":{},"bodies":{},"hash":"{:016x}","rooms":{},"marks":{},"drafts":{},"scripts":{},"charts":{},"coast":{},"plate":{},"casts":{},"claims":{},"pins":{},"shores":{},"reefs":{},"bows":{},"rays":{},"ears":{},"tapes":{},"duets":{},"rings":{},"spins":{},"letter":{},"dark":{},"depth":{},"second":{},"courier":{},"cities":{},"visit":{},"omitted":{}}}"#,
             self.incoming,
             self.confirm,
             self.pack.is_some(),
@@ -98,6 +98,7 @@ impl Screen for Passage {
             s.duets,
             s.rings.map_or(-1, |n| n as i32),
             s.spins.map_or(-1, |n| n as i32),
+            s.letter.map_or(-1, i32::from),
             s.dark.map_or(-1, |n| n as i32),
             s.depth.map(i32::from).unwrap_or(-1),
             s.second.map(i32::from).unwrap_or(-1),
@@ -258,6 +259,17 @@ impl Screen for Passage {
                     vec![]
                 };
                 let mut detail = detail;
+                if let Some(n) = s.letter {
+                    detail.push((
+                        "断星来信",
+                        match n {
+                            0 => "起草",
+                            1 => "已封题",
+                            _ => "已复通",
+                        }
+                        .into(),
+                    ));
+                }
                 if let Some(n) = s.spins {
                     detail.push(("再转一圈", format!("干涉 {n} / 4")));
                 }
@@ -328,7 +340,9 @@ impl Screen for Passage {
                     p.text(
                         cx + 128. * u,
                         yy,
-                        (14. * u).min(stride * 0.87).min(196. * u / value.chars().count().max(1) as f32),
+                        (14. * u)
+                            .min(stride * 0.87)
+                            .min(196. * u / value.chars().count().max(1) as f32),
                         value,
                         Align::Right,
                         of(IVORY, 0.94),

@@ -279,7 +279,10 @@ impl Chart {
         let t = if calm { 0. } else { (p.time % 2048.) as f32 };
         let point = self.point();
         let r = self.route();
-        let legal = if self.playing() {
+        let picking = self.mail() && self.desk.selecting();
+        let legal = if picking {
+            self.cut_mask()
+        } else if self.playing() {
             ports(chart().neighbours(point))
                 .filter(|&i| self.preview_to(i).is_some())
                 .fold(0, |m, i| m | (1 << i))
@@ -303,15 +306,15 @@ impl Chart {
             bearing = q.here().bearing();
             traveller = None;
         }
-        if self.light() {
+        if self.light() || (self.mail() && self.desk.testing()) {
             // Leave a cool outline either side of a coincident gold route.
             let mut last = 0;
-            for &i in self.plate.arm().hops() {
+            for &i in self.reference_arm().hops() {
                 d.edge(p, last, usize::from(i), 5.6 * u, of([0.46, 0.60, 1.], 0.31));
                 last = usize::from(i);
             }
         }
-        for i in ports(legal) {
+        for i in ports(if picking { 0 } else { legal }) {
             let (c, z, k) = if trial == Some(i) {
                 (MINT, 1., 2.6)
             } else if on_path & 1 << i != 0 {
@@ -332,7 +335,7 @@ impl Chart {
         }
         p.ui.disc(x, y, 0.509 * radius, of(NIGHT, 0.87));
         p.ui.ring(x, y, 0.508 * radius, 1.27 * u, of(BRASS, 0.38));
-        if self.light() {
+        if self.mail() || self.light() {
             self.lamps(p, d);
         } else if self.playing() {
             d.needle(p, bearing, self.log.test().target())
@@ -414,6 +417,18 @@ impl Chart {
                 Center,
                 of(color, if access || active || home { 1. } else { 0.41 }),
             );
+        }
+        if self.mail()
+            && let Some(stamp) = self.desk.seal()
+        {
+            let [a, b] = d.place(stamp.lost());
+            let size = radius * 1.05;
+            p.ui.disc(a, b, size, of([0.13, 0.027, 0.04], 0.96));
+            p.ui.ring(a, b, size, 1.8 * u, of(RED, 1.));
+            for s in [-1., 1.] {
+                let k = size * 0.42;
+                p.ui.line(a - k, b - k * s, a + k, b + k * s, 2.2 * u, of(RED, 0.97));
+            }
         }
         if let Some([a, b]) = traveller {
             p.ui.glow(a, b, 14. * u, of(IVORY, 0.95));

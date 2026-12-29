@@ -63,6 +63,7 @@ impl Survey {
             "home" if self.documents => "inbox",
             "axiom" if self.documents => "proof-back",
             "home" if self.armillary => "armillary",
+            "armillary" if self.armillary && app.spot("post-close").is_some() => "post-close",
             "armillary" if self.armillary => "orbit-back",
             "home" if self.balance => "braid",
             "braid" if self.balance => "dark-star",
@@ -217,6 +218,8 @@ impl Survey {
                         "orbit-mode:2", "beam-stage:4", "port:4", "port:16", "port:21",
                         "port:15", "port:6", "port:8", "port:10",
                         "beam-keep", "phase-light", "beam-clear",
+                        "orbit-mode:3", "post-example", "post-test", "post-send", "post-file",
+                        "orbit-retry", "orbit-hint", "port:3", "port:22", "port:9",
                     ],
                     _ => &[],
                 };
