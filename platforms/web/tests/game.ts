@@ -100,14 +100,17 @@ export class Game {
   }
   /** Keep the browser capture and WebGPU texture readback separate. On a
    * software adapter Chromium can omit the GPU surface from the former. */
-  async capture(name: string) {
+  async capture(name: string, verify?: (image: Buffer) => Promise<void>) {
     // A newly interactive screen can still be covered by the outgoing
     // frame. Wait only while the engine reports a transition.
     if ((await this.stats()).transitioning) {
       await this.page.waitForFunction(() => JSON.parse((window as Hooks).infinity!.game.stats()).transitioning === false)
     }
     const surface = await this.page.screenshot({path:this.info.outputPath(name + '.png')})
-    if (!this.webgpu) return
+    if (!this.webgpu) {
+      if (verify) await verify(surface)
+      return
+    }
     expect((await this.stats()).backend).toBe('BrowserWebGpu')
     const image=await this.page.evaluate(async () => {
       const view=document.querySelector<HTMLCanvasElement>('canvas#view')!
@@ -126,7 +129,9 @@ export class Game {
       copy.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(rgba),width,height),0,0)
       return {mid,lit,data:copy.toDataURL().split(',')[1]!}
     })
-    await writeFile(this.info.outputPath(name+'.webgpu.png'),Buffer.from(image.data,'base64'))
+    const readback = Buffer.from(image.data, 'base64')
+    await writeFile(this.info.outputPath(name+'.webgpu.png'), readback)
+    if (verify) await verify(readback)
     expect(image.mid).toBeGreaterThan(100)
     expect(image.lit).toBeGreaterThan(30)
     const [, mid, lit] = await this.shades(surface)

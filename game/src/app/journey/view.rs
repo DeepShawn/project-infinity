@@ -1,10 +1,12 @@
 //! Review a file before changing the active journey.
-use super::{Pack, Summary, switch};
+use super::{Pack, Summary, stamp::Mark, switch};
+use crate::app::panel::Area;
 use crate::app::{Cx, Go, Reply, Screen, pen::*, touch::*};
 use inf_renderer::{Align, Look};
 
 pub(in crate::app) struct Passage {
     pack: Option<Pack>,
+    stamp: Option<Mark>,
     incoming: bool,
     confirm: bool,
     finished: bool,
@@ -36,6 +38,7 @@ impl Passage {
         Self {
             pack,
             incoming: false,
+            stamp: None,
             confirm: false,
             finished: false,
             page: 0,
@@ -48,6 +51,7 @@ impl Passage {
         Some(Self {
             pack: Some(pack),
             incoming: true,
+            stamp: None,
             confirm: false,
             finished: false,
             page: 0,
@@ -61,6 +65,7 @@ impl Passage {
 enum Action {
     None,
     Back,
+    Stamp,
     Export,
     Switch,
     Confirm,
@@ -78,7 +83,7 @@ impl Screen for Passage {
         let empty = Summary::default();
         let s = self.pack.as_ref().map_or(&empty, |p| &p.info);
         format!(
-            r#"{{"preview":{},"confirm":{},"exportable":{},"tick":{},"bodies":{},"hash":"{:016x}","rooms":{},"marks":{},"drafts":{},"scripts":{},"charts":{},"coast":{},"plate":{},"casts":{},"claims":{},"pins":{},"shores":{},"reefs":{},"bows":{},"rays":{},"ears":{},"tapes":{},"duets":{},"rings":{},"spins":{},"letter":{},"flights":{},"rifts":{},"page":{},"pages":{},"dark":{},"depth":{},"second":{},"courier":{},"cities":{},"visit":{},"omitted":{}}}"#,
+            r#"{{"preview":{},"confirm":{},"exportable":{},"tick":{},"bodies":{},"hash":"{:016x}","rooms":{},"marks":{},"drafts":{},"scripts":{},"charts":{},"coast":{},"plate":{},"casts":{},"claims":{},"pins":{},"shores":{},"reefs":{},"bows":{},"rays":{},"ears":{},"tapes":{},"duets":{},"rings":{},"spins":{},"letter":{},"flights":{},"rifts":{},"page":{},"pages":{},"dark":{},"depth":{},"second":{},"courier":{},"cities":{},"visit":{},"omitted":{},"stamp":{}}}"#,
             self.incoming,
             self.confirm,
             self.pack.is_some(),
@@ -115,7 +120,8 @@ impl Screen for Passage {
             s.courier,
             s.cities,
             s.visit.as_ref().map_or(0, |v| v.1),
-            s.omitted
+            s.omitted,
+            Mark::summary(self.stamp.as_ref())
         )
     }
     fn frame(&mut self, cx: &mut Cx) -> Go {
@@ -133,7 +139,11 @@ impl Screen for Passage {
             let a = p.time as f32 * 0.11;
             p.sphere(x, y, w.max(h) * 0.45, 0.14, a);
             let pressed = p.touch.back || p.touch.struck(Key::Escape);
-            if self.confirm {
+            if let Some(mark) = &mut self.stamp {
+                if mark.draw(&mut p, Area::new(sl, st, w, h)) {
+                    self.stamp = None;
+                }
+            } else if self.confirm {
                 p.dim(id("protect"), 0.58);
                 p.panel(x - 158. * u, y - 116. * u, 316. * u, 232. * u);
                 p.spaced(
@@ -208,6 +218,23 @@ impl Screen for Passage {
                 } else {
                     x
                 };
+                if self.pack.is_some()
+                    && (p.pill(
+                        id("postmark"),
+                        if wide {
+                            left - 36. * u
+                        } else {
+                            sl + w - 82. * u
+                        },
+                        if wide { y - 148. * u } else { st + 8. * u },
+                        72. * u,
+                        40. * u,
+                        "星印",
+                        false,
+                    ) || p.touch.struck(Key::G))
+                {
+                    action = Action::Stamp;
+                }
                 if wide || extra > 50. * u {
                     let r = if wide { 56. * u } else { extra * 0.56 };
                     let yy = if wide {
@@ -521,6 +548,16 @@ impl Screen for Passage {
         if !self.finished {
             match action {
                 Action::Back => go = Go::Pop(Reply::Left),
+                Action::Stamp => {
+                    if let Some(file) = self.pack.as_ref() {
+                        let current = if self.incoming {
+                            Pack::collect(cx.host, cx.profile)
+                        } else {
+                            None
+                        };
+                        self.stamp = Some(Mark::open(file, current.as_ref(), self.incoming, away));
+                    }
+                }
                 Action::Confirm => self.confirm = true,
                 Action::Abort => self.confirm = false,
                 Action::Switch => {

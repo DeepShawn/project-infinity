@@ -8,6 +8,7 @@
 - 玩法和触控在 `game`。平台接口是 `game/src/app/mod.rs` 的 `Host`。浏览器壳在 `platforms/web`，原生通用壳在 `platforms/native`，Android、Windows 和 iOS 的打包、资源与桥接分别在对应目录。
 - 模拟以固定步骤和种子为准。超越函数使用 `inf_core::m`。不把 GPU 的像素、容器遍历顺序、可见帧数或墙钟的随机差异写进玩法状态。任何改变旧存档结果的改动都应说明迁移或版本处理。
 - 宇宙坐标先以双精度减去观察者位置，再把相对坐标传给 GPU。保留 WebGL 2 的可用路径。用同一份 WGSL 跑浏览器与原生验证。
+- 改动玩法、入口、按钮或存档流程时，同步维护[玩家 Wiki](platforms/web/wiki.html)和[实际操作测试](platforms/web/tests/wiki.spec.ts)。从游戏首页走通写下的路线，谜底默认折叠。发布方式和单文件导出见[手册文档](docs/architecture/handbook.md)。
 - 输入文件、世界地址和律文来自其他人。解析前限制长度，验证结构、数值和引用有效性。律文只使用资源受限的游戏指令。存档留在玩家设备，不把代码、世界或传感器数据发回服务器。
 - 新的中文界面文字应运行 `python3 tools/font.py` 并检查实际显示。若提示缺少点阵，运行 `python3 tools/font.py --unifont /path/to/unifont.hex` 同时生成轮廓与备用点阵。编译产物、测试截图、签名证书和密码均不进版本库。
 

@@ -112,8 +112,8 @@ class TravelReportTests(unittest.TestCase):
             path = root / "travel" / "round-trip.json"
             with self.assertRaisesRegex(ValueError, "缺少双向迁移记录"):
                 round_trip(root, root)
-            names = ["preview", "imported", "course", "range", "third", "rain", "landed", "exit", "sky",
-                     "world", "home", "draft", "echo", "post", "inbox", "export"]
+            names = ["incoming-stars", "incoming-stars-back", "preview", "imported", "course", "range", "third", "rain", "landed", "exit", "sky",
+                     "world", "home", "draft", "echo", "post", "inbox", "outgoing-stars", "outgoing-stars-back", "export"]
             world = dict(hash="affeaffe01234567", bodies=3, tick=70, lever=0)
             record = dict(room=2, done=1, aim=[21, 35], neighbours=[True] * 4, mask=3, marked=True, solved=True,
                           ends=[11, 1], moments=[103.1, 121.5], distances=[0.8, 1.2])
@@ -147,7 +147,13 @@ class TravelReportTests(unittest.TestCase):
                         steps=[12, 14, 0, 1, 2, 0], raw=[-521, 521, -600, -400], error=15.76872569)
             dark = dict(stage=2, x=-2, z=4, mass=2, side=-1, aim=2, day=60, instrument=7, stars=1,
                         pixels=0, passive=0, mirrorPixels=43, signal=[5,2,1,990,990,947], state="Resolved")
-            report = dict(web=world, drawing=dict(echo=True, slot=1), steps=[dict(name=n) for n in names],
+            def mark(digit, n, other=None):
+                return dict(code=digit*16, visible=digit*16, level=22, items=n,
+                            pages=4, page=0, flip=False, tag="", omitted=False,
+                            changes=n-1 if other else 0, peer=other*16 if other else None)
+            report = dict(sentMark=mark("1",13), nativeIn=mark("1",13,"d"), nativeOut=mark("2",15),
+                          previewMark=mark("2",15,"a"), returnedMark=mark("2",15),
+                          web=world, drawing=dict(echo=True, slot=1), steps=[dict(name=n) for n in names],
                           sentArray=folded.copy(), returnedArray=folded.copy(),
                           sentRift=rift.copy(), returnedRift=rift.copy(),
                           sentBurn=burn.copy(), returnedBurn=burn.copy(),
@@ -169,6 +175,11 @@ class TravelReportTests(unittest.TestCase):
             path.write_text(json.dumps(report))
             self.assertIn(world["hash"], round_trip(root, root)[-1])
             for key, field, bad, reason in [
+                ("sentMark", "level", 21, "星印显示"),
+                ("nativeIn", "peer", None, "星印比较"),
+                ("nativeOut", "items", 13, "星印显示"),
+                ("previewMark", "tag", "DRF1", "星印显示"),
+                ("returnedMark", "visible", "e"*16, "星印显示"),
                 ("imported", "hash", "0000000000000000", "迁移后状态改变"),
                 ("exported", "tick", 71, "迁移后状态改变"),
                 ("preview", "drafts", 0, "未带回桌面创作的图纸"),
@@ -247,6 +258,9 @@ class TravelReportTests(unittest.TestCase):
                 path.write_text(json.dumps(broken))
                 with self.subTest(key=key), self.assertRaisesRegex(ValueError, reason):
                     round_trip(root, root)
+            path.write_text(json.dumps(dict(report, previewMark=mark("8",15,"d"))))
+            with self.assertRaisesRegex(ValueError, "星印交接"):
+                round_trip(root, root)
             # Agreement alone cannot certify two identical corrupt transfers.
             moved = dict(rift, points=[[5.2, 5.26], rift["points"][1]])
             path.write_text(json.dumps(dict(report, sentRift=moved, returnedRift=moved)))
@@ -477,7 +491,7 @@ class EvidenceTests(unittest.TestCase):
             root = Path(d)
             out = root / "reports"
             out.mkdir()
-            for name in ("index.html", "lab.html", "sw.js", "manifest.webmanifest", "wasm/audio.wasm", "assets/infinity_bg-test.zst"):
+            for name in ("index.html", "lab.html", "wiki.html", "sw.js", "manifest.webmanifest", "wasm/audio.wasm", "assets/infinity_bg-test.zst"):
                 f = root / "web" / name
                 f.parent.mkdir(parents=True, exist_ok=True)
                 f.touch()

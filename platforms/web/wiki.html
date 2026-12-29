@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>玩家 Wiki · 掌中无限</title>
+  <meta name="description" content="在掌中无限解开第一道回环题。查找星盘上每一站、触摸手势、分层提示和存档方法。">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#09111f">
+  <meta name="color-scheme" content="dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <link rel="icon" href="./icons/icon-192.png" type="image/png">
+  <link rel="stylesheet" href="/src/wiki.css">
+  <script type="module" src="/src/wiki.ts"></script>
+</head>
+<body id="top">
+  <a class="skip" href="#chapters">跳到目录</a>
+  <header><div class="wrap strip">
+    <a class="brand" href="#top"><span>∞</span> 掌中无限 <b>玩家 Wiki</b></a>
+    <a class="play" href="./">进入游戏 <span aria-hidden="true">↗</span></a>
+  </div></header>
+  <main class="wrap">
+    <div class="cover">
+      <div>
+        <p class="kicker">PROJECT ∞　/　玩家手册</p>
+        <h1>从第一颗星出发</h1>
+        <p>想先解一道谜，还是落进一座城？<br>随时可以换方向。每个答案都先折起来了。</p>
+        <a href="#triangle" class="first">第一次玩　·　三步回家　↓</a>
+      </div>
+      <svg viewBox="0 0 300 230" aria-hidden="true">
+        <defs>
+          <radialGradient id="sun" cx="32%" cy="25%" r="75%">
+            <stop stop-color="#fff9d3"/><stop offset=".52" stop-color="#e5ad70"/><stop offset="1" stop-color="#814725"/>
+          </radialGradient>
+          <radialGradient id="halo"><stop stop-color="#f4b269" stop-opacity=".45"/><stop offset="1" stop-color="#f4b269" stop-opacity="0"/></radialGradient>
+        </defs>
+        <g stroke="#89accc" fill="none">
+          <circle cx="144" cy="119" r="84" opacity=".35"/>
+          <circle cx="144" cy="119" r="94" stroke-width="4" stroke-dasharray="1 5" opacity=".43"/>
+          <ellipse cx="144" cy="119" rx="143" ry="44" transform="rotate(-28 144 119)" opacity=".55"/>
+          <ellipse cx="144" cy="119" rx="60" ry="106" transform="rotate(56 144 119)" opacity=".52" stroke-dasharray="3 6"/>
+          <path d="M39 72h10m-5-5v10m213 90h13m-6-7v14M206 18h10m-5-5v10M91 204h10m-5-5v10"/>
+        </g>
+        <circle cx="144" cy="119" r="88" fill="url(#halo)"/>
+        <circle cx="144" cy="119" r="26" fill="url(#sun)"/>
+        <path d="M105 129Q105 143 149 124T183 99" fill="none" stroke="#fbdbab" stroke-width="2"/>
+        <path d="M127 37L77 169L227 105Z" fill="none" stroke="#ace3e9" stroke-width="1.5"/>
+        <g fill="#cff5f4"><circle cx="77" cy="169" r="5"/><circle cx="227" cy="105" r="5"/></g>
+        <circle cx="127" cy="37" r="9" stroke="#ffc376" fill="#151c29"/>
+        <circle cx="127" cy="37" r="4" fill="#ffc376"/>
+      </svg>
+    </div>
+    <div class="search" role="search" hidden>
+      <label for="q">查找</label>
+      <input id="q" type="search" placeholder="例如　回声、黑洞、换手机" enterkeyhint="search" autocomplete="off" maxlength="64">
+      <button type="button" id="clear" hidden>清空</button>
+    </div>
+    <p id="matches" role="status" aria-live="polite"></p>
+    <div class="reader">
+      <nav id="chapters" aria-label="目录">
+        <h2>目录</h2>
+        <a href="#start">初次启程</a>
+        <a href="#atlas">星盘 24 站</a>
+        <a href="#time">时间与引力</a>
+        <a href="#walk">探索与文明</a>
+        <a href="#doors">房间与第四维</a>
+        <a href="#light">星光与潮汐</a>
+        <a href="#make">创造与分享</a>
+        <a href="#bag">存档与设备</a>
+      </nav>
+      <div id="pages">
+        <section id="start">
+          <h2>初次启程</h2>
+          <article id="triangle" data-alias="新手 第一关 第一次玩 从哪开始 星盘三角 引导">
+            <h3>三步回家</h3>
+            <p class="path">首页 → 万象星盘 → 回环 → 三角</p>
+            <p>先试试一件怪事。你带着一枚指北针回到出发地，针尖却偏向了别处。</p>
+            <ol>
+              <li>点游戏首页上沿的「万象星盘」。小屏上叫「星盘」。切到「回环」，你已经在 01。</li>
+              <li>按住一颗蓝星试航。指尖滑到另一颗，看看白针怎么转。松手只会取消试航。决定好以后，<strong>轻点</strong>蓝星才走一步。</li>
+              <li>第三步回到 01。让白针的尖端和右侧白点都落进各自的金环。看到「已收录」，第一题就过了。</li>
+            </ol>
+            <details><summary>还有一步，可我回不去</summary>
+              <p>点「引航」。青色星指向还有解的方向。没有青色星时，逐步撤回，直到它再次出现。回到 01 后只差一点，也要换路线。</p>
+            </details>
+            <details class="answer"><summary>看一条完整路线</summary>
+              <p>选「三角」，从 01 依次轻点 <strong>02 → 12 → 01</strong>。留意每次转向。再试一次，把第二步换到别处，比较针尖。</p>
+            </details>
+          </article>
+          <article id="home" data-alias="模式 主页 入口 摇杆 手势 视角 如何操作 怎么玩">
+            <h3>首页的四个入口怎么选</h3>
+            <ul>
+              <li><a href="#land">探索</a>　从星系一直缩放到街道，走近生命。</li>
+              <li><a href="#sandbox">沙盒</a>　拨动时间，造一颗星，让它改变另一个未来。</li>
+              <li><a href="#echo">谜题</a>　先走第一间房，再试着让过去的自己帮忙。</li>
+              <li><a href="#paper">创作</a>　画一间只有跨到第四维才能走通的房间。</li>
+            </ul>
+            <p>点游戏首页上沿的「Wiki」能回到这里。点标题下的「星路」找观测和飞行挑战。喜欢按名字选游戏，用 <a href="#atlas">星盘目录</a>。想玩故事，去找希安的信。</p>
+          </article>
+          <article id="letter" data-alias="希安 星火 旧址 投递 取火 撞出月亮 回信">
+            <h3>落星信差</h3>
+            <p class="path">首页 → 落星信差 → 进入「撞出月亮」</p>
+            <p>等两颗行星撞在一起，收下星火。降落希安，在广场按住投递。希安想留下旧址，又要保住八成房屋。投递后比较两条街，看看哪一栋房子不见了。</p>
+            <details><summary>落下去太猛了，或者根本没有旧址</summary>
+              <p>破坏太大就加一层滤膜。没有留下旧址就减一层。每层只透过十分之一的能量，一次调一层就够了。若走远了，先点右上方回广场。</p>
+            </details>
+            <details class="answer"><summary>城印里找不到回信的出口</summary>
+              <p>进入城印，点下方圆盘把第四维转到手边。向右走到 W+，再向前找金光。抵达出口后回到信件，打开回信图纸就能看到三层街道。</p>
+            </details>
+          </article>
+        </section>
+        <section id="atlas">
+          <h2>星盘 24 站</h2>
+          <article id="map" data-alias="星图 快捷入口 导航 编号 万象星盘">
+            <h3>按编号找一站</h3>
+            <p>在游戏首页打开「万象星盘」，选「星图」。横滑换区，点站名或星点，再点中央晶体出发。下表的站名会带你去看玩法。</p>
+            <ol class="stations">
+              <li><a href="#dark"><span>01</span>暗星天平</a></li>
+              <li><a href="#seventh"><span>02</span>第七星</a></li>
+              <li><a href="#harbor"><span>03</span>渡星</a></li>
+              <li><a href="#sling"><span>04</span>一箭双界</a></li>
+              <li><a href="#coast"><span>05</span>相位海</a></li>
+              <li><a href="#undertow"><span>06</span>逆潮</a></li>
+              <li><a href="#cast"><span>07</span>四维拓印</a></li>
+              <li><a href="#maze"><span>08</span>无尽迷宫</a></li>
+              <li><a href="#letter"><span>09</span>落星信差</a></li>
+              <li><a href="#braid"><span>10</span>同一刻</a></li>
+              <li><a href="#reef"><span>11</span>绘海</a></li>
+              <li><a href="#loom"><span>12</span>折光工坊</a></li>
+              <li><a href="#eclipse"><span>13</span>三城同刻</a></li>
+              <li><a href="#ring"><span>14</span>归光钟</a></li>
+              <li><a href="#axiom"><span>15</span>世界校样</a></li>
+              <li><a href="#sandbox"><span>16</span>星体沙盒</a></li>
+              <li><a href="#tide"><span>17</span>潮汐信标</a></li>
+              <li><a href="#sonar"><span>18</span>听见第四维</a></li>
+              <li><a href="#echo"><span>19</span>折叠房间</a></li>
+              <li><a href="#bell"><span>20</span>合唱时钟</a></li>
+              <li><a href="#land"><span>21</span>无尽探索</a></li>
+              <li><a href="#post"><span>22</span>光行时邮局</a></li>
+              <li><a href="#paper"><span>23</span>房间工坊</a></li>
+              <li><a href="#carry"><span>24</span>旅程行囊</a></li>
+            </ol>
+            <p>还有几处在星盘之外。看<a href="#rift">先到的我</a>，从「谜题」出发。玩<a href="#burn">引力渡口</a>，从「星路」出发。</p>
+          </article>
+          <article id="spin" data-alias="旋量 灯光 干涉 关灯">
+            <h3>再转一圈</h3>
+            <p class="path">万象星盘 → 干涉</p>
+            <p>三根针都指回起点，还差一件事。沿路每一次转动都改变了光的状态。第一题要绕回 01，让金灯熄灭。用「引航」找还能走通的星。</p>
+            <details><summary>针都对齐了，金灯怎么还亮着</summary>
+              <p>到试验台把已经走过的闭环留作参照，再走另一条路。把两条路放在一起，点两盏灯之间切换相位。你会发现，轴朝向相同的两个结果也能彼此抵消。</p>
+            </details>
+            <details class="answer"><summary>看第一题的六步路线</summary>
+              <p>从 01 轻点 <strong>02 → 16 → 07 → 08 → 22 → 01</strong>。白针归位时，光落在另一盏灯里。</p>
+            </details>
+          </article>
+          <article id="mail" data-alias="断星来信 复通 回执 04">
+            <h3>断星来信</h3>
+            <p class="path">万象星盘 → 断星</p>
+            <p>出题时走一个六步闭环，让一站暗下去。接信时绕开暗星，既要回到 01，还要让光与原信相合。金灯熄灭时，试试倒过来走。</p>
+            <p><a href="./#w=4oieVwHsseg_EhIBTUlTUwwBAwEDBBAV______8">在游戏中打开 04 号站中断的原题 ↗</a></p>
+            <details class="answer"><summary>看这封原题的复通路线</summary>
+              <p>从 01 走 <strong>22 → 10 → 09 → 23 → 02 → 01</strong>。反方向也能对准三根针，金灯却会熄灭。复通后可以寄回解答。</p>
+            </details>
+          </article>
+        </section>
+        <section id="time">
+          <h2>时间与引力</h2>
+          <article id="rift" data-alias="时间门 自碰 台球 直门 双像 先果 空门 北斗 同刻 时钟">
+            <h3>先到的我</h3>
+            <p class="path">谜题 → 先到的我</p>
+            <p>金球进门，年长的自己化成蓝球回到过去。看「台时」判断桌上事情的先后，看「球龄」判断球自己经历了多久。</p>
+            <ol>
+              <li>选「自由」，保留初值。等三个落点出现，点第二条历史。</li>
+              <li>慢慢点三次「下一幕」。先看蓝球出来，再看两球相撞，第三次蓝球已到桌沿。看看金球的位置。</li>
+              <li>保持台时不变，换第三条历史。再切回第二条，点第四次「下一幕」。金球这时才进门。</li>
+            </ol>
+            <details><summary>落在了红弧里，为什么收录不了</summary>
+              <p>有些历史要等球先抵达、再入门。播放到终场，两件事都发生后才收录。多弧题要保持同一组门高和倒送时间，逐条点角度切换，再分别收录。改门位会清掉本轮亮灯。</p>
+            </details>
+            <details class="answer"><summary>看「直门」的第一组解</summary>
+              <p>从初值点两下门高的加号，到 <strong>+1.500，倒送 10.00 秒</strong>。点三次「下一幕」，再点「收录」。后面每关也能单独看「提示」。</p>
+            </details>
+            <details class="answer"><summary>看「同刻」的收录顺序</summary>
+              <p>门高 <strong>+2.375，倒送 12.00 秒</strong>。点第三条历史，走四幕再收录，切到第二条、第一条各收录一次。比的是两条自碰路，抵达只差约 0.0401 秒。</p>
+            </details>
+          </article>
+          <article id="burn" data-alias="双星 三体 L1 禁区 返航 探针 方向 初速">
+            <h3>引力渡口</h3>
+            <p class="path">星路 → 引力渡口</p>
+            <p>红纹是这份初速下探针进不去的地方。第一站把初速从 0.66 加到 0.70，看两颗星之间的窄口。能进去以后再拖星图瞄准。点时间轴左侧箭头，逐次看它经过哪里。</p>
+            <details><summary>两颗星为什么不转</summary>
+              <p>你正跟着它们转。切换到惯性系就能看到双星公转。点「留对照」再改方向，红纹只对应现在的青线。两条轨道可以一起带去「双线沙盒」。</p>
+            </details>
+            <details class="answer"><summary>看「返航」的两次试飞</summary>
+              <p>保留初速 0.86、方向 10° 作对照。这一发会撞上伴星。把方向减一格到 <strong>5°</strong>。沿时间尺看它进门、掠过伴星、再返回。比较两条线第一次明显分开的位置。</p>
+            </details>
+          </article>
+          <article id="sandbox" data-alias="星体沙盒 时间倒流 三体 重力罗盘 传感器 平行 分支 星系相撞">
+            <h3>星体沙盒</h3>
+            <p class="path">首页 → 沙盒 → 开端</p>
+            <p>先选「三体之舞」，等轨迹画出一个弧，再把时间杆往回拖。在过去加一颗天体，放开时间比较两次未来。想看更多星，就选「星系相撞」。</p>
+            <p>打开「法则 → 重力罗盘」，拖白点改变下落方向，点圆心归零。想用手腕控制，再开启运动感应。不给传感器权限也能用屏幕完成这个实验。</p>
+          </article>
+          <article id="harbor" data-alias="航图 冰星 第四轴 双星潮 速度">
+            <h3>渡星</h3>
+            <p>点首页的「渡星」。冰星从蓝线出发，经过双环到另一段历史。先往右调刻度，让位置差和速度差都落进容限，再点「发射冰星」。卡住时点「助航」。</p>
+            <details><summary>明明看起来相遇了</summary>
+              <p>打开左上角列表查看实际偏差。在「第四轴」还要对上 W。双指旋转改变投影。点 W 只隐藏这一分量，实际上冰星还在第四维中运动。</p>
+            </details>
+          </article>
+          <article id="sling" data-alias="双界星谱 同时命中 试射 星雨">
+            <h3>一箭双界</h3>
+            <p>选同一组初速，让两段历史里的探针各自飞进目标门。按住速度图看附近五行五列，轻点圆盘换航线，横拖看恒星的距离。第三关要给上下左右都留出调整余量。</p>
+            <p>支持星谱的设备可长按发射再松开，试射一格内的星雨，看有多少白点同时命中。想计分要轻点发射。</p>
+          </article>
+          <article id="axiom" data-alias="八字轨道 反例 引力常数 寄出条件">
+            <h3>世界校样</h3>
+            <p>在沙盒「开端」打开。改一点引力，看三颗星会不会离开那道圆。让它们跑到越界再寄出初值。也可以点「我来出题」写下断言，等朋友送回反例。</p>
+          </article>
+        </section>
+        <section id="walk">
+          <h2>探索与文明</h2>
+          <article id="land" data-alias="无尽探索 指星入海 地点 降落 微观 星球 怎么走">
+            <h3>从星海落到地面</h3>
+            <p>想随便逛逛，单指拖动首页中央的星图，双指缩放或旋转。轻点带光圈的星点，等落点出现再按「出发」。途中轻触画面就能接管镜头。喜欢这里，去「地点」收藏。这样的短途旅行保留原有的探索进度。</p>
+            <p>想从头出发，点「探索」。双指张开，沿右侧的尺度尺下潜。落地后左手走、右手看。点金色菱形让镜头转向目标，触碰圆环。靠近晶体还能继续进入微观。</p>
+            <p><a href="./#w=4oieVwHcHPEtiQExAUFERFKCAQYAAAGAgAgBBlkBagEBAgAB94Iz8TUR6T-TdRxwokuWPwlk7y3b4OM_AAYBAdAICQAXAQnwP5N44XqnEUUJKAhYMS4UEOLjvwgQECscZ3m7Euk_AAAAQOF6lD8">在游戏中直达玄舟丙的岔路口 ↗</a></p>
+          </article>
+          <article id="city" data-alias="城镇 两生街 历史 编年 石碑 房屋 拓成谜题 改写 文明">
+            <h3>走进同一座城的两段历史</h3>
+            <p>在有人居住的行星打开「年」，选聚落，再点「去那里」。也可以从上面的岔路口点「往弥朗」。双脚落地后，点街上的石碑或行人，沿「城史」找一个转折。</p>
+            <p>按住征兆，等它落下。重算结束后点「换历史」。在同一年对照两条街。点一栋建筑，选「拓成谜题」，就能把三段城史铺在三层图纸上。</p>
+          </article>
+          <article id="kin" data-alias="家谱 祖先 进化 生态 追溯 动物">
+            <h3>一身两祖</h3>
+            <p>在有动物的地面等兽群出现，点一只动物，选「追溯家谱」。从右边的今天往左拖，先让两条线分开，找它们第一次回到同一编号的那一代。点「标记重逢」，再「走进祖形」。</p>
+          </article>
+          <article id="eclipse" data-alias="日食 苏玛 遮光率 留书 镜子">
+            <h3>三城同刻</h3>
+            <p>去苏玛看看广场上少了什么，回到镜前，给九千多年前的城留一本书。三面镜子都可以独立选择原史或留书后的历史。</p>
+            <details><summary>镜子修好了，还是拍不下来</summary>
+              <p>拖曲线，先让中间的太阳全部被月影吞没。两侧要一个正进入，一个正离开。用 ±1 秒微调，让两侧遮光率相差不超过 2.5 个百分点，再「拍下同刻」。</p>
+            </details>
+          </article>
+          <article id="tide" data-alias="潮汐信标 镜滩 搁浅 撞桥 灯芯 日落">
+            <h3>潮汐信标</h3>
+            <p>拖潮线挑出发时刻，点「图例」看各段条件。潮退步行去镜滩取镜，潮涨乘船穿桥，带着灯芯绕外海返航。等落日照进镜片，点亮信标。再选「登陆原址 · 探索」，就能走到那座塔下。</p>
+            <details><summary>水深了还撞桥</summary>
+              <p>船底要离开海床，船顶还要低于桥底。遇险后倒行 5 分钟，检查经过桥下的那一刻。调出发时间时记得把前一段的路程也算上。</p>
+            </details>
+          </article>
+        </section>
+        <section id="doors">
+          <h2>房间与第四维</h2>
+          <article id="echo" data-alias="折叠房间 时间倒流 平行线 回声 分身 门 踏板 沙漏">
+            <h3>让过去的自己帮忙</h3>
+            <p class="path">谜题 → 第 10 间「平行线」</p>
+            <p>先用左拇指走到希望过去的自己停留的地方，右拇指转头。多等一会儿，点右下角沙漏，点亮「留下这条线」。把时间拨回到动身之前，选「从此刻重活」。这次，自己换条路走。</p>
+            <details><summary>过去的我走得太早</summary>
+              <p>先在要守住的位置多站一会儿，再开沙漏。回到更早的一拍，给第二趟多留几步路程。想把这段操作交给朋友，暂停后选<a href="#relay">房间接力</a>。</p>
+            </details>
+          </article>
+          <article id="maze" data-alias="无尽迷宫 W轴 切片 穿墙 移动 视角">
+            <h3>无尽迷宫里的墙怎么绕</h3>
+            <p>把 W 想成一本书的页码。眼前这一页上，墙可能封死了整排。点底部圆盘，把第四维转到手边，移到相邻的一页。等墙不再堵路，换回原来的方向往前走，再从墙后回到原来那一页。</p>
+            <p>想试一堵已知能绕过的墙，去「创作 → 图册 → 纸背」。在编辑器里比较 W−、W0 和 W+，看看哪一层有缺口。</p>
+          </article>
+          <article id="cast" data-alias="超立方体 四维拓印 截面 晶体 正十六胞体">
+            <h3>四维拓印</h3>
+            <p>拖晶体换观察方向，拨 XW 让晶体沿第四维转动。先看中间一刀，再核对两边的切面。单独一刀很像，换个深度却可能完全不同。也能自己刻三刀寄给朋友。</p>
+            <p><a href="./#w=4oieQwH-5UL5VlYBQ0FTVFABAdWbgKGlfrCKj5GQkLCMf4Vya4OBoWppioR7uLjHx8XFrq6ioqGhra2yspWVkZGUlIuLkZGX2YV2dYh_sY-FjoaAsHNvUm15f12iilt0fg">在游戏中接收一组三道截面 ↗</a></p>
+          </article>
+          <article id="ruler" data-alias="量到无穷 换尺 量尺 第十七 第十八 门宽 光心">
+            <h3>一条回廊能有多长</h3>
+            <p>第 17 间「量到无穷」里，打开量尺，先看甲站，再换到反方向的乙站。拨动圈数，比较每多一圈增加的长度。两站各留一印，再走进光心。</p>
+            <p>第 18 间「换尺」里，点两扇门缝合，连点同一扇拆开。把两间房接成一圈，测到 16 米时留印。量尺打开时房间暂停，亮色段是实测，淡色段按当前比例推算。</p>
+          </article>
+          <article id="sonar" data-alias="听见第四维 听筒 敲击点 盲听寻址 声音">
+            <h3>叩门与听见第四维</h3>
+            <p class="path">第 18 间「换尺」→ 量尺 → 叩门</p>
+            <p>先在脚下敲一下，点第二行单听。把圆图向右拖半个直径，留意左右耳的变化。再选几只听筒，试着分清所有可能的敲击点。青橙两处读数相同时，换一只听筒的方向。最后一阵还能转门。</p>
+            <p>分清后点「盲听寻址」。喜欢直接布阵，可从星盘第 18 站进入。</p>
+          </article>
+          <article id="bell" data-alias="合唱时钟 钟声 节拍 合奏 第二十 回声">
+            <h3>合唱时钟</h3>
+            <p>第 19 间点右上角「时钟」，每拍敲一个键。回声会以各自的周期绕回来，想办法让两个刻度同时落在金色星标。第 20 间还要守住两块踏板。</p>
+            <details class="answer"><summary>一个人怎么踩两块踏板</summary>
+              <p>先在原地合奏，等回声重合。点「倒回首拍」，由过去的你重演敲钟，现在的你去右边的踏板。</p>
+            </details>
+          </article>
+        </section>
+        <section id="light">
+          <h2>星光与潮汐</h2>
+          <article id="braid" data-alias="同一刻 星路 底片 粒子 探索">
+            <h3>同一刻</h3>
+            <p>点首页标题下的「星路」。让三颗星飞出边界，认出一枚四维晶体，再留两道回声打开一扇门。转动三次发现组成的底片，试着让三颗星发出的光落在同一个截面上。</p>
+          </article>
+          <article id="dark" data-alias="暗星天平 光谱 轨迹 镜像 第四颗">
+            <h3>暗星天平</h3>
+            <p>金点是三颗亮星的照片。拖动网格，或用 X、Z 下面的加减号，让青线同时穿过这些金点。想看这一关的提示，点「？」。</p>
+            <details><summary>翻个面也能对上金点</summary>
+              <p>两条轨迹在照片里可以重合。打开光谱试试，或回到第 16 天给一颗星施力。锁定后点「进沙盒」比较两段历史。</p>
+            </details>
+          </article>
+          <article id="seventh" data-alias="第七星 六站 补拍 望远镜 测距">
+            <h3>第七星</h3>
+            <p>从船上看，七个距离都能解释眼前的星光。选两站借望远镜，拖动刻度找能同时解释三处观测的距离。转动星图从侧面核对。定星后点「四次补拍」，合看四张模糊的照片。</p>
+          </article>
+          <article id="ring" data-alias="归光钟 光子环 引力透镜 黑洞之宴 视界 光速 悬钟">
+            <h3>归光钟与光子环</h3>
+            <p>在沙盒选「黑洞之宴」，点「归光钟」。拨蓝色刻度，试着让光从身后追上自己。第二站让两束光同时抵达。拖时间尺回看，或在轨道图上按住拖动，放下一圈悬钟。</p>
+            <details><summary>想摸一摸黑洞边缘</summary>
+              <p>回到沙盒，暂停，收起工具和重力罗盘，取消天体选中。在黑洞中心按住约半秒，缓缓拖到亮边。看看光线是逃走还是被吞没。越贴近暗环边缘，越有机会看它绕过一整圈。松开结束测光。</p>
+            </details>
+          </article>
+          <article id="post" data-alias="光行时邮局 三影 慢光 回执 收信站">
+            <h3>光行时邮局</h3>
+            <p class="path">渡星 → 光邮</p>
+            <p>调慢信号，让后发的乙比甲早到至少 10 拍。点「发信」，听钟声先后。点收件回执跳到接收时刻。试「三影」时，上下拖收发图的水平线，每个交点都对应一封能在此刻收到的信。</p>
+            <p>点星图上的像，进入那一拍的临时沙盒。想留住改动，请在沙盒里另存文件。</p>
+          </article>
+          <article id="coast" data-alias="相位海 海浪 潮印 干涉 波峰 亮塔 暗塔">
+            <h3>相位海</h3>
+            <p>眼前的水波来自两处。拖金色刻度改变一处起浪的时机，让一座塔安静、另一座塔起浪。点水面放探针，拖蓝轴回看波峰何时相遇。第三岸要先接通两道门。达标后点「刻下潮印」。</p>
+          </article>
+          <article id="undertow" data-alias="逆潮 双灯求救 救援船 灯塔 倒放 录音">
+            <h3>逆潮</h3>
+            <p>从「星路 → 相位海 → 逆潮」进入，倒放两段录音，观察水波回到哪里。第三岸留意救援船要去的绿环。保存方位后点「双灯求救」，滑动柱图选塔，消去一座塔的回声，再听一次。</p>
+          </article>
+        </section>
+        <section id="make">
+          <h2>创造与分享</h2>
+          <article id="paper" data-alias="房间工坊 图册 纸背 创作 四维画室 图纸 编辑 门配对">
+            <h3>画一间自己的房间</h3>
+            <p>从「创作 → 图册」选「纸背」改一笔，或从「空白」开始。选画笔，点格子放置，拖动可以连画。撤销时按整笔撤。同色门放两扇，再点转向。</p>
+            <p>点眼睛检查起点视角。自己按「试玩」走到出口，才知道路能不能走通。点标题改名。本机有三册。收到的图纸和城镇拓印先放在临时图纸里，需要保留的请另存。</p>
+          </article>
+          <article id="relay" data-alias="房间接力 续行 回放 重演 发送 操作">
+            <h3>让朋友从某一拍接手</h3>
+            <p>房间里暂停，点「房间接力」。拖尺或逐拍微调，竖线是倒流，蓝色是四维转向。选「导出」保存 <code>infinity-relay.infinity</code>。接力能携带最多十分钟的模拟输入，频繁转向或改律可能更早到上限。</p>
+            <p>收件人在首页左上角打开文件，点「到终点」核对重演，或挑一拍「从这里接手」。点「继续」走自己的路。这次尝试独立于本机谜题进度。</p>
+          </article>
+          <article id="reef" data-alias="绘海 海图 手绘 礁石 相位 分享">
+            <h3>绘海</h3>
+            <p>从「相位海」点「绘海」。在海面起笔造岛，从礁石起笔擦除。松手等它选出一对塔。若没有合适塔位，给海水多留几条路。点「寄出海图」送出岸线和塔位。</p>
+            <p><a href="./#w=4oieVwENnO1eIBYBUkVFRhoBAAAAADAGSAmEEEgJMAYABQEFJwXAAP8">在游戏中打开 ∞ 海图 ↗</a>　拖金色刻度，让暗塔低于 30%，明塔高于 170%。解开后可寄回相位。</p>
+          </article>
+          <article id="loom" data-alias="折光工坊 长廊 门宽 换一路 量尺">
+            <h3>折光工坊</h3>
+            <p>在「谜题」打开。三条横尺调三座长廊的长度。选两扇门接起来，余下两端会自动接好。点「换一路」找另一个尽头。</p>
+            <p>「试走」会把接线还原成三间各自循环的房间。用量尺重新配对六扇门，测到目标后留印，再走进光心。回工坊「寄出」，可以只把目标交给朋友。</p>
+            <p><a href="./#w=4oieQwExXjHEDQ0BV0VGVAcBBQcKzvh6">在游戏中打开三重廊题笺 ↗</a></p>
+          </article>
+          <article id="share" data-alias="下载 存档 链接 分享码 坐标名 分享文件 来信">
+            <h3>只想分享一道题</h3>
+            <p>用关卡里的「寄出」、题码或导出文件。收件人点首页左上角的来信，粘贴分享码或打开 <code>.infinity</code> 文件。长链接容易被截断，传完整时间线优先用文件。收来的沙盒单独保留最近一份。</p>
+            <p>整份行囊还会带上你写的律文、坐标名和图纸。只发给信任的人。若要接着玩，请看<a href="#carry">换设备</a>。</p>
+          </article>
+        </section>
+        <section id="bag">
+          <h2>存档与设备</h2>
+          <article id="carry" data-alias="旅程行囊 换手机 换设备 存档 恢复 备份 导入 导出 迁移 Android APK">
+            <h3>换手机，带走这段旅程</h3>
+            <p class="path">首页左上角来信 → 旅程行囊</p>
+            <ol>
+              <li>在旧设备看一眼天体数、时刻和图纸。记下<a href="#stamp">星印</a>，点「导出行囊文件」。在系统保存界面确认，检查文件确实已保存。</li>
+              <li>把文件传给新设备。打开游戏，点左上角来信 →「打开 .infinity 文件」。预览中先核对，退出预览不会导入。</li>
+              <li>点「进入这份旅程」。首页出现「旅程副本」即已切换。回到行囊可「切回本机旅程」。</li>
+            </ol>
+            <p><strong>每台设备只留一份副本。</strong>替换前，把上一次副本里的进展单独导出。本机原旅程会保留。设备设置、临时试玩图纸、收到的沙盒与来信不会随行。</p>
+            <details><summary>更新后看不见旧存档</summary>
+              <p>先确认是否正在玩「旅程副本」。不同浏览器、网站数据目录和 Android 测试包各有自己的进度。回原来的入口导出，再在新版导入。先别清除数据或卸载旧包。旧游戏读不了新记录时，用同版或更新版打开文件。</p>
+            </details>
+          </article>
+          <article id="stamp" data-alias="行囊星印 保存核对 四组字符 星图 差异 副本">
+            <h3>星印怎么看</h3>
+            <p>在行囊或预览中点「星印」。核对星图下的四组字符。蓝色代表导入文件，金色代表本机，绿色代表旅程副本。想核对整份，先确保没有点选单项。</p>
+            <p>点「看当前」翻到正在玩的那份，点「看文件」翻回来。变化的记录排在前面。点一项查看单项星印，再点一次回到整份。缺项会显示「没有这项」。</p>
+            <details><summary>时间不同，为什么星印相同</summary>
+              <p>游玩时长和设备设置不参与星印。预览里的差异清单会逐项比较实际随行内容。星印方便对照，不能证明文件来自谁。若有记录提示「未随行」，请先在原设备单独保留它。</p>
+            </details>
+          </article>
+          <article id="offline" data-alias="离线 无网络 卡住 黑屏 首次启动 修复 更新 缓存 下载">
+            <h3>断网前做什么</h3>
+            <p>首次连网打开<strong>游戏</strong>，去右上角「设置 → 离线与更新」。看到「离线副本已备好」后再试断网重开。同一浏览器可离线查阅这份手册。只看手册不会自动下载游戏。</p>
+            <p>下载中断时，网页会从头重试一次。若还缺文件，连网点「修复副本」。新版备好后先关闭其他游戏、手册和实验室标签页，再「保存并重开」。浏览器可能清掉网站数据，重要进度请定期导出。</p>
+          </article>
+          <article id="phone" data-alias="慢 掉帧 发热 音量 灵敏度 画质 陀螺仪 感应 权限 自动 省电">
+            <h3>手机发热或操作不顺</h3>
+            <p>首页右上角「设置」可调画质、音量、灵敏度和运动感应。初次建议用自动，发热时改省电。标准、精致、极限会逐步增加绘制负担。横过手机可以换布局。传感器用不了时，重力罗盘仍能直接拖动。</p>
+          </article>
+        </section>
+      </div>
+    </div>
+    <footer>
+      <a href="#top">回到开头 ↑</a>
+      <a href="./lab.html">技术实验室 ↗</a>
+      <span>掌中无限 <span id="edition"></span></span>
+    </footer>
+  </main>
+</body>
+</html>

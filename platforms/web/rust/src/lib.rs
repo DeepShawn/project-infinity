@@ -29,6 +29,7 @@ extern "C" {
     #[wasm_bindgen(method, js_name = endMotion)] fn end_motion(this: &Page);
     #[wasm_bindgen(method)] fn fullscreen(this: &Page);
     #[wasm_bindgen(method)] fn lab(this: &Page);
+    #[wasm_bindgen(method)] fn wiki(this: &Page);
     #[wasm_bindgen(method)] fn edition(this: &Page) -> Edition;
     #[wasm_bindgen(method, js_name = updatePending)] fn update_pending(this: &Page) -> bool;
     #[wasm_bindgen(method)] fn install(this: &Page, action: &str);
@@ -70,6 +71,7 @@ impl Host for Browser {
     fn end_motion(&mut self) { self.page.end_motion() }
     fn fullscreen(&mut self) { self.page.fullscreen() }
     fn lab(&mut self) { self.page.lab() }
+    fn wiki(&mut self) { self.page.wiki() }
     fn update_pending(&self) -> bool { self.page.update_pending() }
     fn edition(&self) -> Option<inf_game::app::offline::Edition> {
         let e = self.page.edition();
@@ -110,7 +112,7 @@ impl Game {
         let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas)).map_err(|x| e(format!("{x}")))?;
         let gpu = Gpu::new(&instance, Some(surface), w, h).await.map_err(e)?;
         let on = |i: usize| caps.get(i).copied().unwrap_or(0.0);
-        let caps = Caps { mouse: on(0) > 0.0, phone: on(1) > 0.0, motion: on(2) > 0.0, threads: on(3) as usize, memory: on(4), lab: true, platform };
+        let caps = Caps { mouse: on(0) > 0.0, phone: on(1) > 0.0, motion: on(2) > 0.0, threads: on(3) as usize, memory: on(4), lab: true, wiki: true, platform };
         let done = Results::default();
         let progress = Progress::default();
         let host = Browser { progress: progress.clone(), cabin: Default::default(), page, caps, done: done.clone(), here: Default::default() };

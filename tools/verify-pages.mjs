@@ -14,7 +14,7 @@ const files = readdirSync(folder, { recursive: true, withFileTypes: true })
   .filter((f) => f.isFile())
   .map((f) => relative(folder, join(f.parentPath, f.name)).replaceAll('\\', '/'))
   .sort()
-for (const item of ['index.html', 'lab.html', 'sw.js', 'manifest.webmanifest', 'wasm/audio.wasm']) {
+for (const item of ['index.html', 'lab.html', 'wiki.html', 'sw.js', 'manifest.webmanifest', 'wasm/audio.wasm']) {
   if (!files.includes(item)) throw new Error('缺少 ' + item)
 }
 const packed = files.filter(f => f.endsWith('.zst'))

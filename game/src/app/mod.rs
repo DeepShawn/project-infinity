@@ -60,7 +60,7 @@ use work::{Done, Task};
 
 /// What a device can do besides drawing.
 #[derive(Clone, Debug, Default)]
-pub struct Caps { /** Whether there is a precise pointer. */ pub mouse: bool, pub phone: bool, pub motion: bool, pub threads: usize, /** Gigabytes, 0 if unknown. */ pub memory: f32, /** Whether there is a laboratory page to go to. */ pub lab: bool, pub platform: String }
+pub struct Caps { /** Whether there is a precise pointer. */ pub mouse: bool, pub phone: bool, pub motion: bool, pub threads: usize, /** Gigabytes, 0 if unknown. */ pub memory: f32, /** Whether there is a laboratory page to go to. */ pub lab: bool, /** A local player handbook can be opened. */ pub wiki: bool, pub platform: String }
 
 /// Everything the game asks of the world outside.
 pub trait Host {
@@ -104,6 +104,7 @@ pub trait Host {
     fn fullscreen(&mut self) {}
     /// Leaves for the laboratory (see [`Caps::lab`]).
     fn lab(&mut self) {}
+    fn wiki(&mut self) {}
     /// Platforms that can manage an offline copy may expose it here.
     fn edition(&self) -> Option<offline::Edition> { None }
     fn update_pending(&self) -> bool { false }

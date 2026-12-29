@@ -1,6 +1,6 @@
 # PROJECT ∞ · 掌中无限
 
-[直接游玩](https://deepshawn.github.io/project-infinity/) · [技术实验室](https://deepshawn.github.io/project-infinity/lab.html) · [如何复测](docs/architecture/performance.md)
+[直接游玩](https://deepshawn.github.io/project-infinity/) · [中文玩家 Wiki](https://deepshawn.github.io/project-infinity/wiki.html) · [技术实验室](https://deepshawn.github.io/project-infinity/lab.html) · [如何复测](docs/architecture/performance.md)
 
 在一座城里找到一块石碑，回到它尚未立起的年代。改写那段历史，再回到同一个路口。把两种历史印在不同的空间切片上，画一扇门，走进去试试。
 
@@ -9,6 +9,8 @@
 [开发计划](docs/plan/roadmap.md) · [变更记录](CHANGELOG.md) · [核验记录](docs/review/status.md) · [设备与限制](docs/review/devices.md) · [性能基准](docs/benchmark/README.md) · [构建记录](https://github.com/DeepShawn/project-infinity/actions)
 
 ## 开始玩
+
+第一次玩，点网页游戏首页的 **Wiki**，选[三步回家](https://deepshawn.github.io/project-infinity/wiki.html#triangle)。想逛一逛就查[星盘 24 站](https://deepshawn.github.io/project-infinity/wiki.html#atlas)。查找框可以输入「回声」「换手机」或站号。金色解答要自己点开才会看到。网页游戏完成离线准备后，断网也能查。原生版本可用浏览器对照阅读。[获取单文件与维护说明](docs/architecture/handbook.md)
 
 **[先到的我](docs/research/returning.md)**　从「谜题」进入，选「自由」再点第二条历史。点三次「下一幕」，蓝球已经抵达桌沿。第四次才轮到金球进入那扇把它送回来的门。试着停在碰撞时刻，切到另一条历史看看。
 
@@ -144,6 +146,10 @@
 1. 在首页点左上角的来信图标，选「旅程行囊」，核对天体、时刻、图纸和信差进度。点「导出行囊文件」，在系统保存界面确认。行囊会包含你写的律文、坐标名和图纸，只交给你信任的人。
 2. 在另一台设备打开来信，选「打开 .infinity 文件」。预览后可以退出，点「进入这份旅程」才会启用独立副本。沙盒会暂停在保存的时刻。
 3. 主页副标题「旅程副本」表示正在玩导入的世界。回到「旅程行囊」可再次导出或切回本机。同一设备只保留一份副本，再换入前先导出上次的修改。
+
+在「旅程行囊」或预览页点「星印」。寄出和收到时的星图应该一样，图下的四组字符也可以用来核对。点一项可以看它自己的星图。点「看当前」对照本机正在玩的旅程，再点「看文件」翻回去。差异清单逐项比较实际内容，游玩时长与设备偏好不参与。星印无法证明文件的来源。[核对范围与格式](docs/research/postmark.md)。
+
+GitHub 的 Android 调试包按构建使用不同应用标识，原来的调试包可保留。各自的存档目录彼此独立。想继续刚才的进度，先导出行囊，进入新包后导入，确认世界和星印无误再移除旧包。正式发行与本地调试的应用标识保持不变。
 
 [打开来信](docs/research/intake.md)时，游戏只读取你选择的文件。云盘可能需要先下载。导入上限为 64 MiB，个别格式更小。读取时显示已读量，知道总量时还有进度条。关闭或返回会取消接收。系统仍在等待云盘时，可能需要稍等才能再选。中途失败时请保留原文件，待同步完成后重新选择。
 

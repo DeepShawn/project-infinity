@@ -152,6 +152,8 @@ export class Page {
   }
   endMotion(): void { this.motion.stop() }
   lab(): void { location.assign('./lab.html') }
+  read?: () => void
+  wiki(): void { this.read?.() }
   fullscreen(): void {
     const e = document.documentElement
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined)

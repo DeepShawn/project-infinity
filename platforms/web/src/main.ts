@@ -1,4 +1,5 @@
 /** Starts the engine and passes on what happens to the page. The game itself is in Rust. */
+import { handbook } from './handbook'
 import init, { Game } from './wasm/infinity.js'
 import { engineModule } from './engine-module'
 import fontUrl from '../../../assets/fonts/opening.otf?url'
@@ -157,15 +158,31 @@ function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, grap
   const guard = () => history.pushState({ infinity: true }, '')
   let guarded = false
   view.addEventListener('pointerup', () => { if (!guarded) { guarded = true; guard() } })
-  addEventListener('popstate', () => { if (!guarded) return; safely(() => { if (!game.handles_back()) { guarded = false } else { game.back(); guard() } }) })
+  let reader: HTMLDialogElement | undefined
+  addEventListener('popstate', () => {
+    if (!guarded) return
+    if (reader) { reader.close(); guard(); return }
+    safely(() => { if (!game.handles_back()) { guarded = false } else { game.back(); guard() } })
+  })
   const visit = () => { const c = Page.code(); if (c) { history.replaceState(history.state, '', location.pathname + location.search); safely(() => game.open(c)) } }
   addEventListener('hashchange', visit)
 
   let shown = true
   const see = (on: boolean) => { if (on === shown) return; shown = on; safely(() => { if (on) game.show(); else game.hide() }); if (on) { voice.wake(); last = 0 } else voice.rest() }
-  document.addEventListener('visibilitychange', () => see(document.visibilityState === 'visible'))
+  // A Rust host callback runs while the game is mutably borrowed. Defer
+  // hide/show until that frame has returned. Keep the existing graphics device.
+  page.read = () => queueMicrotask(() => safely(() => {
+    if (reader || document.querySelector('dialog')) return
+    reader = handbook(code => {
+      reader = undefined
+      see(!document.hidden)
+      if (code) safely(() => game.open(code))
+    })
+    see(false)
+  }))
+  document.addEventListener('visibilitychange', () => see(!document.hidden && !reader))
   addEventListener('pagehide', () => see(false))
-  addEventListener('pageshow', () => see(true))
+  addEventListener('pageshow', () => see(!reader))
   // Phones take the graphics device away from pages they do not show.
   const lost = () => {
     if (!alive) return

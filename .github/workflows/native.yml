@@ -169,7 +169,24 @@ jobs:
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21, cache: gradle }
       - run: yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" >/dev/null
-      - run: tools/build-android.sh debug
+      - name: 为模拟器构建一份独立签名的本地调试包
+        run: |
+          mkdir -p "$RUNNER_TEMP/standby-home" "$RUNNER_TEMP/standby"
+          ANDROID_USER_HOME="$RUNNER_TEMP/standby-home" tools/build-android.sh debug
+          cp platforms/android/app/build/outputs/apk/debug/app-x86_64-debug.apk "$RUNNER_TEMP/standby/original.apk"
+      - name: 分配本次测试安装位并核对两个签名
+        env:
+          INFINITY_DEBUG_SLOT: "r${{ github.run_id }}a${{ github.run_attempt }}"
+        run: |
+          tools/build-android.sh debug
+          python3 tools/android_pair.py describe "$RUNNER_TEMP/standby/original.apk" \
+            platforms/android/app/build/outputs/apk/debug/app-x86_64-debug.apk "$RUNNER_TEMP/standby/pair.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-standby
+          path: ${{ runner.temp }}/standby
+          if-no-files-found: error
+          retention-days: 7
       - name: 构建并验证发行包
         env:
           INFINITY_KEYSTORE_BASE64: "${{ github.event_name != 'pull_request' && (github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch' || github.ref_protected && startsWith(github.ref, 'refs/tags/v')) && secrets.INFINITY_KEYSTORE_BASE64 || '' }}"
@@ -195,12 +212,15 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with: { name: infinity-android, path: apk }
+      - uses: actions/download-artifact@v4
+        with: { name: android-standby, path: standby }
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - run: tools/test-android.sh "$(find apk -name '*x86_64-debug.apk')" proof
         env:
           API: ${{ matrix.api }}
+          INFINITY_PAIR_DIR: standby
       - uses: actions/upload-artifact@v4
         with: { name: "${{ matrix.artifact }}", path: proof, if-no-files-found: error }
       - if: failure() || cancelled()

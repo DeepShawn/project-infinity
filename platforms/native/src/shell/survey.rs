@@ -130,6 +130,7 @@ impl Survey {
             "sling" if self.travel => "shot-back",
             "home" if self.travel && app.spot("journey").is_some() => "journey",
             "home" if self.travel => "table",
+            "journey" if self.travel && app.spot("stamp-back").is_some() => "stamp-back",
             "journey" if self.travel && app.spot("carry").is_some() => "carry",
             "journey" if self.travel => "pack",
             "relay" if self.travel && app.spot("export-reel").is_some() => "export-reel",
@@ -365,6 +366,9 @@ impl Survey {
             if self.travel {
                 if view == "journey" {
                     log::info!("PROBE journey {}", app.peek());
+                    if let Some(pt) = app.spot("postmark").and_then(|r| center(r, size, scale)) {
+                        log::info!("PROBE hit journey postmark {} {} {} {}", pt[0], pt[1], size.0, size.1);
+                    }
                 } else {
                     if let Some(measure) = app.handoff_measure() {
                         log::info!("PROBE measure {measure}");

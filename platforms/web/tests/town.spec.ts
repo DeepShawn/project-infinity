@@ -28,7 +28,15 @@ test.describe('城镇', () => {
     test.slow()
     const g = new Game(page, info)
     await start(g)
+    // The terrain can be solid before the first settled view of the town.
+    // Keep this frame so a failed hit can be checked against the actual stele.
+    await g.settle(0.5)
+    await expect.poll(async () => {
+      const v = await g.peek()
+      return [v.solid, v.feet, v.landing, (await g.stats()).transitioning]
+    }).toEqual([true, true, false, false])
     const t = (await tale(g))!
+    await page.screenshot({ path: info.outputPath('before-imprint.png') })
     await page.touchscreen.tap(119, 236)
     await expect.poll(async () => (await tale(g))?.local?.subject).toBe('building')
     await g.tap('imprint')

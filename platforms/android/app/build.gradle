@@ -6,6 +6,14 @@ def version = (new File(rootDir, '../../Cargo.toml').text =~ /(?m)^version = "(\
 def number = version[1].toInteger() * 100_000_000 + version[2].toInteger() * 1_000_000 + (System.getenv('INFINITY_NUMBER') ?: '1').toInteger()
 // The key for releases never comes near this repository: CI takes it from its secrets.
 def key = System.getenv('INFINITY_KEYSTORE')
+// Hosted Debug builds have no shared signer. Give each run and rebuild
+// its own sandbox. Local builds retain the usual Gradle debug identity.
+def slot = System.getenv('INFINITY_DEBUG_SLOT') ?: ''
+if (slot && !(slot ==~ /r[1-9][0-9]{0,18}a[1-9][0-9]{0,5}/)) {
+    throw new GradleException('Invalid INFINITY_DEBUG_SLOT')
+}
+def semver = "${version[1]}.${version[2]}.${version[3]}"
+def debugLabel = slot ? "掌中无限 · ${semver} · ${number % 1_000_000}.${slot.split('a')[1]}" : '掌中无限'
 
 android {
     namespace 'io.github.deepshawn.infinity'
@@ -16,13 +24,21 @@ android {
         minSdk 26
         targetSdk 36
         versionCode number
-        versionName "${version[1]}.${version[2]}.${version[3]}"
+        versionName semver
+        manifestPlaceholders = [launcherLabel: '@string/name']
     }
     signingConfigs {
         if (key) release { storeFile file(key); storePassword System.getenv('INFINITY_KEYSTORE_PASSWORD'); keyAlias System.getenv('INFINITY_KEY_ALIAS'); keyPassword System.getenv('INFINITY_KEY_PASSWORD') }
     }
     buildTypes {
-        debug { applicationIdSuffix '.debug'; versionNameSuffix '-debug' }
+        debug {
+            applicationIdSuffix slot ? ".debug.${slot}" : '.debug'
+            versionNameSuffix '-debug'
+            if (slot) {
+                resValue 'string', 'debug_label', debugLabel
+                manifestPlaceholders = [launcherLabel: '@string/debug_label']
+            }
+        }
         release { minifyEnabled false; if (key) signingConfig signingConfigs.release }
     }
     // Every processor for which tools/build-android.sh has compiled the engine gets its own small

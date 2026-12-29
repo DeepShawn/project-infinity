@@ -173,6 +173,34 @@ try {
   result.install = { installed, missing, repaired, restored }
   result.font.offline = await lettering()
   assert.equal(result.font.offline.characters, result.font.initial.characters)
+  // The handbook is part of this installed edition. Open it in place,
+  // not in a fresh browser that could accidentally read another version.
+  {
+    await tap('wiki')
+    const book=page.frameLocator('dialog.handbook iframe')
+    const q=book.locator('#q')
+    await q.waitFor({state:'visible'})
+    const stamp=()=>page.evaluate(()=>[window.infinity.frames,JSON.parse(window.infinity.game.stats()).time])
+    const opened=await stamp()
+    await q.fill('换手机')
+    const match=await book.locator('article:visible').evaluateAll(items=>items.map(e=>e.id))
+    assert.deepEqual(match,['carry'])
+    await book.locator('#clear').tap()
+    await book.locator('#map a[href="#rift"]').tap()
+    const articles=await book.locator('article:visible').count()
+    const stations=await book.locator('.stations a').count()
+    const answers=await book.locator('details.answer[open]').count()
+    assert.ok(articles>=39)
+    assert.equal(stations,24)
+    assert.equal(answers,0)
+    assert.equal(await book.locator('#edition').textContent(),result.build)
+    await picture('offline-wiki')
+    const read=await stamp()
+    assert.deepEqual(read,opened)
+    await page.getByRole('button',{name:'返回游戏'}).tap()
+    await page.waitForFunction(n=>window.infinity.frames>n,opened[0])
+    result.wiki={match,articles,stations,answers,opened,read,resumed:await stamp()}
+  }
   await tap('letter')
   await enter('letter')
   await page.waitForFunction(() => JSON.parse(window.infinity.game.peek()).stage === 1)
@@ -1594,6 +1622,9 @@ try {
     assert.deepEqual([base.task,base.setting,base.seals],[0,[10,40],0])
     await tap('rift-task:6')
     await watch('task',6)
+    // A tap updates the desk after drawing. Its two old paths still have
+    // hit boxes until the first layout containing all three free paths.
+    await page.waitForFunction(()=>!!window.infinity.game.spot('rift-path:2'))
     await tap('rift-path:1')
     await watch('rank',1)
     const offset=await read()

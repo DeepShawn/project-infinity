@@ -15,9 +15,11 @@ import tomllib
 from zipfile import ZipFile
 
 if __package__:
+    from .postmark_check import verify as postmarks
     from .trials import device, golden
     from .ios_check import confirm_ios, screen as capture_size
     from .window_check import confirm
+    from .android_pair import confirm as pair_check, sha as apk_sha
     from .tide_check import complete as confirm_tide
     from .sky_check import complete as confirm_sky
     from .ray_check import complete as confirm_ray
@@ -32,9 +34,11 @@ if __package__:
     from .armillary_check import complete as confirm_ring
     from .document_check import complete as confirm_inbox, validate_bridges
 else:
+    from postmark_check import verify as postmarks
     from trials import device, golden
     from ios_check import confirm_ios, screen as capture_size
     from window_check import confirm
+    from android_pair import confirm as pair_check, sha as apk_sha
     from tide_check import complete as confirm_tide
     from sky_check import complete as confirm_sky
     from ray_check import complete as confirm_ray
@@ -120,7 +124,7 @@ def check_web_engine(site):
 
 
 def web(folder, out):
-    for name in ["index.html", "lab.html", "sw.js", "manifest.webmanifest", "wasm/audio.wasm"]:
+    for name in ["index.html", "lab.html", "wiki.html", "sw.js", "manifest.webmanifest", "wasm/audio.wasm"]:
         require((folder / "web" / name).is_file(), "缺少 " + name)
     check_web_engine(folder / "web")
     # Keep an independent release contract. The packaging test exercises it
@@ -196,6 +200,36 @@ def listening(folder, out, version, sha):
             "峰值与转门前后的对照。逆潮七次试听由两耳记录复算。"
             f"逐项比较 {proof['coast']['words']:,} 个采样，最大偏差 {max(proof['coast']['errors'].values())} 个量化单位。"
             "记录和文件见 listening.json 与 web-endurance 的 sonar 目录。"]
+
+
+def star_report(d):
+    for key, count, compared in (("sentMark", 13, False), ("nativeIn", 13, True),
+                                 ("nativeOut", 15, False), ("previewMark", 15, True),
+                                 ("returnedMark", 15, False)):
+        s = d.get(key)
+        require(isinstance(s, dict) and s.get("level") == 22 and s.get("items") == count
+                and s.get("pages") == 4 and s.get("page") == 0 and s.get("tag") == ""
+                and s.get("flip") is False and s.get("code") == s.get("visible")
+                and re.fullmatch("[0-9a-f]{16}", str(s.get("code", ""))), "星印显示异常 " + key)
+        if compared:
+            require(re.fullmatch("[0-9a-f]{16}", str(s.get("peer", "")))
+                    and s["code"] != s["peer"] and 1 <= s["changes"] <= count, "星印比较异常 " + key)
+        else:
+            require(s["peer"] is None and s["changes"] == 0, "星印误用本地进度 " + key)
+    require(d["sentMark"]["code"] == d["nativeIn"]["code"]
+            and d["returnedMark"] == d["nativeOut"]
+            and d["previewMark"]["code"] == d["nativeOut"]["code"] != d["sentMark"]["code"],
+            "星印交接不一致")
+
+
+def star_files(folder, out):
+    report = json.loads((out / "round-trip.json").read_bytes())
+    played = json.loads((out / "reexport.json").read_bytes())["played"]
+    src, = (folder / "travel").rglob("round-trip.json")
+    a, b = postmarks(src.parent, report, played)
+    return ["", f"独立解压三个行囊文件，五处读数都对应文件内容。"
+            f"从网页寄出时星印为 `{a}`。原生窗口增加一张图纸和页号后为 `{b}`，"
+            "在空白设备预览并重寄后保持一致。"]
 
 
 def round_trip(folder, out):
@@ -332,9 +366,10 @@ def round_trip(folder, out):
                     and all(math.isfinite(x) and math.isfinite(y) and abs(x - y) <= 1e-7
                             for x, y in zip(a[k], b[k])) for k in ("moments", "distances")),
             "网页与原生发射终点不同")
+    star_report(d)
     require([s["name"] for s in d["steps"]] == [
-        "preview", "imported", "course", "range", "third", "rain", "landed", "exit", "sky",
-        "world", "home", "draft", "echo", "post", "inbox", "export"
+        "incoming-stars", "incoming-stars-back", "preview", "imported", "course", "range", "third", "rain", "landed", "exit", "sky",
+        "world", "home", "draft", "echo", "post", "inbox", "outgoing-stars", "outgoing-stars-back", "export"
     ], "原生窗口操作不完整")
     shutil.copyfile(reports[0], out / "round-trip.json")
     return ["", "## 网页与原生文件往返", "",
@@ -681,6 +716,25 @@ def loom_trip(folder, out):
             "网页重开时仍从三条独立闭路开始。详见[测量记录](loom-trip.json)。"]
 
 
+def installations(folder, apks, out):
+    debug, = [apk for apk in apks if apk.name.endswith("-x86_64-debug.apk")]
+    product = None
+    for proof in ("proof-android", "proof-android-26"):
+        pair = json.loads((folder / proof / "pair.json").read_bytes())
+        current = pair_check(pair)
+        require(pair["product"]["sha256"] == apk_sha(debug), "模拟器装入了其他 APK")
+        with ZipFile(debug) as apk:
+            library = hashlib.sha256(apk.read("lib/x86_64/libinfinity.so")).hexdigest()
+        require(pair["product"]["library"] == library, "模拟器引擎库不符")
+        require(json.loads((folder / proof / "window.json").read_bytes())["package"] == current,
+                "模拟器窗口与本次安装的应用不一致")
+        same = (pair["local"], pair["product"])
+        require(product is None or product == same, "两台模拟器没有使用同一对安装包")
+        product = same
+        shutil.copyfile(folder / proof / "pair.json", out / (proof.removeprefix("proof-") + "-pair.json"))
+    return current
+
+
 def android_packages(paths):
     """Check packaged machine code, including the AAB delivered to stores."""
     expected = {(mode, abi) for mode in ("debug", "release") for abi in (*ANDROID_TARGETS, "universal")}
@@ -807,6 +861,7 @@ def native(folder, out):
     apks = [p for p in paths if p.suffix == ".apk"]
     aabs = [p for p in paths if p.suffix == ".aab"]
     android_packages(apks + aabs)
+    instance = installations(folder, apks, out)
     unsigned = ["unsigned" in p.name for p in apks + aabs if "debug" not in p.name]
     require(len(set(unsigned)) == 1, "Android 签名状态不一致")
     rows += ["", "- Android 模拟器和 Linux 虚拟显示器均用系统输入完成取火、收集与转屏。Android 另验前后台恢复。",
@@ -816,6 +871,7 @@ def native(folder, out):
              f"- Linux 桌面 JVM 用 {heap_limit:,} 字节堆验证 JNI 读取及取消，128 MiB 输入只取前 67,108,865 字节。"
              "另由 C 调用 iOS 所用的 Rust 入口。未测试系统文件提供方、授权、弹窗或真实手机内存。",
              "- Android 8.0 最低版本的独立窗口测试还检查了系统版本、触控取火、后台切换和同进程返回。转屏和离屏自检在 API 34 测量。",
+             f"- Android 8 和 14 模拟器先安装本地测试包，再安装 `{instance}`。签名不同，两个应用的 UID 分离，旧目录的标记文件仍在，新目录没有该标记。切换版本需手动导入行囊。",
              "- 已核对 8 个 APK 与 1 个 AAB 内的引擎库及 ELF 目标架构。涵盖 ARM64、ARMv7 和 x86_64。",
              "- Android Release " + ("待签名" if unsigned[0] else "已验签")]
     ios = [p for p in paths if p.suffix == ".ipa" or p.name.endswith(".xcarchive.zip")]
@@ -842,6 +898,7 @@ def collect(kind, folder, out):
         summary += listening(folder, out, v, sha)
         summary += round_trip(folder, out)
         summary += reexport(folder, out)
+        summary += star_files(folder, out)
         summary += relay_trip(folder, out)
         summary += ferry_trip(folder, out)
         summary += loom_trip(folder, out)

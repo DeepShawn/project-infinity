@@ -28,3 +28,19 @@ dialog h2 { margin: 0 0 12px; font-size: 16px; font-weight: 500; letter-spacing:
 dialog textarea, dialog input { width: 100%; font-size: 16px; line-height: 1.6; color: var(--ivory); background: rgb(236 228 210 / .06); border: 0; border-bottom: 1px solid rgb(207 168 102 / .5); padding: 10px; resize: none; border-radius: 0; outline: none; user-select: text; -webkit-user-select: text; font-family: inherit }
 dialog textarea { height: 40dvh; font-family: ui-monospace, Menlo, Consolas, "Noto Sans Mono CJK SC", monospace; font-size: 14px; white-space: pre }
 dialog div { display: flex; justify-content: center }
+/* Only the child document scrolls. Keep an exit above failed/offline loads. */
+dialog.handbook {
+  max-width: none; max-height: none; width: 100%; height: 100%;
+  margin: 0; inset: 0; border: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: #09111f; color: #e9f0f7; font: 16px/1.6 system-ui, sans-serif;
+  box-sizing: border-box; overflow: hidden;
+}
+dialog.handbook[open] { display: flex; flex-direction: column; }
+.handbook header {
+  display: flex; flex: none; align-items: center; justify-content: space-between;
+  gap: .55rem; width: min(100%, 66rem); box-sizing: border-box; margin: auto;
+  border-bottom: 1px solid #a2bcdb32; padding: 0 clamp(14px, 5vw, 3.5rem);
+}
+.handbook p { margin: 1rem; color: #c2d2e4; }
+.handbook button { min-height: 52px; margin: 0; padding: .25rem; color: #f5c887; letter-spacing: .05em; border: none; }
+.handbook iframe { flex: auto; width: 100%; min-height: 0; border: 0; touch-action: auto; }

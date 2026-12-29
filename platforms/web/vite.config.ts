@@ -43,7 +43,7 @@ export default defineConfig({
     assetsInlineLimit: 0,
     chunkSizeWarningLimit: 4000,
     modulePreload: { polyfill: false },
-    rollupOptions: { input: { index: join(import.meta.dirname, 'index.html'), lab: join(import.meta.dirname, 'lab.html') } },
+    rollupOptions: { input: { index: join(import.meta.dirname, 'index.html'), lab: join(import.meta.dirname, 'lab.html'), wiki: join(import.meta.dirname, 'wiki.html') } },
   },
   plugins: [offline()],
 })

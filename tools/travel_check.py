@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 
+from postmark_check import window_grid
 from window_check import Window, command
 
 
@@ -31,6 +32,16 @@ def travel(executable, incoming, out):
                 return w.wait("journey", lambda s: json.loads(s.split("PROBE journey ")[1])
                               if "PROBE journey " in s else None, 60)
 
+            def stars(name, before):
+                w.tap(w.hit(name, "journey", "postmark"))
+                mark = inspect()["stamp"]
+                if not mark or mark["tag"] or mark["visible"] != mark["code"]:
+                    raise RuntimeError("The full journey mark was not visible")
+                w.tap(w.hit(name + "-back", "journey", "stamp-back"))
+                if inspect() != before:
+                    raise RuntimeError("Inspecting the mark changed the journey")
+                return mark
+
             def shot(delivered, rain=False):
                 def read(line):
                     if "PROBE shot " in line:
@@ -49,6 +60,7 @@ def travel(executable, incoming, out):
                     or start.get("depth") != 48 or start.get("second") != 54
                     or any(start[k] != 1 for k in ("bows", "rays", "ears", "tapes", "duets"))):
                 raise RuntimeError("Expected a Web three-body snapshot without drawings")
+            input_mark = stars("incoming-stars", start)
             w.tap(w.hit("preview", "journey", "carry"))
             w.tap(w.hit("imported", "home", "braid"))
             w.tap(w.hit("course", "braid", "sling"))
@@ -86,14 +98,26 @@ def travel(executable, incoming, out):
                 raise RuntimeError("No locally created drawing to return")
             if any(finish[k] != start[k] for k in ("hash", "tick", "bodies", "bows", "rays", "ears", "tapes", "duets", "depth", "second")):
                 raise RuntimeError("The paused world changed on the desktop")
+            output_mark = stars("outgoing-stars", finish)
+            if output_mark["code"] == input_mark["code"]:
+                raise RuntimeError("The new drawing did not change the mark")
             w.tap(w.hit("export", "journey", "pack"))
             if app.wait(timeout=110) != 0 or not (out / "window.png").is_file():
                 raise RuntimeError("The timed native window did not close cleanly")
+            # The snapshot named for the Back tap shows the entire grid.
+            # Do this after exit to keep PNG decoding off the gameplay path.
+            for side, mark in (("incoming", input_mark), ("outgoing", output_mark)):
+                name = side + "-stars-back"
+                step, = (s for s in w.steps if s["name"] == name)
+                rgb = command("convert", out / (name + ".png"), "-depth", "8", "rgb:-")
+                if window_grid(rgb, step) != mark["code"]:
+                    raise RuntimeError(f"The {side} star map differs from the preview")
             if not returned.is_file() or returned.read_bytes() == Path(incoming).read_bytes():
                 raise RuntimeError("Expected a new desktop export")
             if (Path(data) / "sandbox.save").exists() or (Path(data) / "draft1.save").exists():
                 raise RuntimeError("Imported data leaked into the primary journey")
-            report = dict(imported=start, exported=finish, nativeAim=before, nativeRain=trial, nativeShot=after, steps=w.steps)
+            report = dict(imported=start, exported=finish, nativeIn=input_mark, nativeOut=output_mark,
+                          nativeAim=before, nativeRain=trial, nativeShot=after, steps=w.steps)
             (out / "travel.json").write_text(json.dumps(report, indent=2) + "\n")
         finally:
             if app.poll() is None:

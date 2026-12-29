@@ -131,6 +131,8 @@ impl Screen for Home {
         let mut go = Go::Stay;
         let mut read = false;
         let mut chart = false;
+        let has_wiki = cx.host.caps().wiki;
+        let mut wiki = false;
         let (mut enter, mut table, mut studio) = (false, false, false);
         let t = self.t;
         let visit = self.visit.is_some();
@@ -350,10 +352,12 @@ impl Screen for Home {
                         0.0,
                     )
                     .clicked;
-                // Keep all three destinations beside the two corner orbs
-                // when a side inset shortens the title bar.
+                // Compact the labels before sacrificing a touch target.
+                // A narrow split window can tuck the handbook below Settings.
                 let space = w - sl - sr;
-                let short = space < 331. * u;
+                let beside = has_wiki && space >= 350. * u;
+                let short = space < (if beside { 454. } else { 331. }) * u;
+                let wiki_w = if short { 58. } else { 66. } * u;
                 let lw = if short { 67. } else { 89. } * u;
                 let hw = if short { 44. } else { 68. } * u;
                 if p.pill(
@@ -380,7 +384,8 @@ impl Screen for Home {
                     go = Go::Push(Box::new(h))
                 }
                 let cx = 72. * u + lw + hw;
-                let cw = (space - cx - 55. * u).min(92. * u);
+                let reserve = if beside { wiki_w + 8. * u } else { 0. };
+                let cw = (space - cx - 55. * u - reserve).min(92. * u);
                 if cw >= 40. * u {
                     chart = p.pill(
                         id("armillary"),
@@ -391,6 +396,14 @@ impl Screen for Home {
                         if cw >= 74. * u { "万象星盘" } else { "星盘" },
                         true,
                     );
+                }
+                if has_wiki {
+                    let (left, y) = if beside {
+                        (sl + cx + cw + 8. * u, st + 16. * u)
+                    } else {
+                        (w - sr - wiki_w - 6. * u, st + 62. * u)
+                    };
+                    wiki = p.pill(id("wiki"), left, y, wiki_w, 32. * u, "Wiki", false);
                 }
                 if p.orb(
                     id("set"),
@@ -439,6 +452,9 @@ impl Screen for Home {
         }
         if let Some(next) = self.sky.go(cx, self.seed, &aim) {
             go = next
+        }
+        if wiki {
+            cx.host.wiki()
         }
         if chart {
             go = Go::Push(Box::new(super::armillary::Chart::open(cx.host, crate::armillary::SLOT)));

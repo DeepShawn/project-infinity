@@ -1077,3 +1077,80 @@ fn the_passage_replays_each_gate_before_swapping_a_travelers_book() {
     assert!(switch(&mut h, &mut p, None));
     assert!(h.load(SLOT).is_none());
 }
+
+#[test]
+fn the_first_portable_journey_reproduces_the_published_star_map() {
+    let p = Pack::collect(&Quiet::default(), &Profile::default()).unwrap();
+    let mut mark = stamp::Mark::open(&p, None, false, false);
+    assert_eq!(mark.code, 0x9734_af06_5527_79c5);
+    assert_eq!(mark.pages(), 1);
+    mark.inspect = Some(0);
+    assert_eq!(mark.visible(), Some(0x310d_81c1_8ede_4a83));
+}
+
+#[test]
+fn stars_follow_content_across_travel_and_version_negotiation() {
+    use stamp::Mark as Stamp;
+    let (h, mut p) = sample();
+    let file = source();
+    let original = file.encode().unwrap();
+    let first = Stamp::open(&file, None, false, false);
+    assert!(first.pages() >= 3);
+    assert_eq!(first.visible(), Some(first.code));
+    assert!(Stamp::summary(Some(&first)).contains(r#""omitted":false"#));
+    p.played += 3927.5;
+    p.quality = 0;
+    p.sound = 0.97;
+    p.gyro = false;
+    let mut local = Pack::collect(&h, &p).unwrap();
+    local.base.chunks.reverse();
+    assert_ne!(local.encode().unwrap(), original);
+    let same = Stamp::open(&file, Some(&local), true, true);
+    assert_eq!(same.changes, 0);
+    assert_eq!(first.code, same.code);
+    assert_eq!(first.code, same.peer.unwrap());
+    // An unexportable visiting room is reported, never silently included.
+    assert!(Stamp::summary(Some(&same)).contains(r#""omitted":true"#));
+    assert_eq!(file.encode().unwrap(), original);
+    p.loops += 1;
+    let changed = Pack::collect(&h, &p).unwrap();
+    let mut mark = Stamp::open(&file, Some(&changed), true, true);
+    assert_ne!(Some(mark.code), mark.peer);
+    assert_eq!(mark.changes, 1);
+    mark.inspect = Some(0);
+    assert!(Stamp::summary(Some(&mark)).contains(r#""tag":"PROF""#));
+    let old = mark.visible().unwrap();
+    mark.flip = true;
+    assert_ne!(mark.visible(), Some(old));
+    assert_eq!(Stamp::summary(None), "null");
+}
+
+#[test]
+fn changed_documents_come_first_and_only_one_side_can_have_a_letter() {
+    use stamp::Mark as Stamp;
+    let (mut h, p) = sample();
+    let complete = Pack::collect(&h, &p).unwrap();
+    h.save("notebook", Some(&[2]));
+    h.save(courier::KEY, None);
+    let partial = Pack::collect(&h, &p).unwrap();
+    let mut turn = Stamp::open(&complete, Some(&partial), true, false);
+    assert_eq!(turn.changes, 2);
+    turn.inspect = Some(0);
+    assert!(Stamp::summary(Some(&turn)).contains(r#""tag":"NOTE""#));
+    let page = turn.visible().unwrap();
+    turn.flip = true;
+    assert_ne!(page, turn.visible().unwrap());
+    turn.inspect = Some(1);
+    assert!(Stamp::summary(Some(&turn)).contains(r#""tag":"POST""#));
+    assert_eq!(turn.visible(), None);
+    turn.flip = false;
+    let letter = turn.visible().unwrap();
+    let mut reversed = Stamp::open(&partial, Some(&complete), true, false);
+    assert_eq!(reversed.changes, 2);
+    assert_eq!(Some(reversed.code), turn.peer);
+    assert_eq!(reversed.peer, Some(turn.code));
+    reversed.inspect = Some(1);
+    assert_eq!(reversed.visible(), None);
+    reversed.flip = true;
+    assert_eq!(reversed.visible(), Some(letter));
+}

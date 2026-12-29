@@ -11,8 +11,28 @@ import sys
 import tempfile
 import time
 
-ANDROID = "io.github.deepshawn.infinity.debug"
-GAME = ANDROID + "/io.github.deepshawn.infinity.Game"
+if __package__:
+    from .android_pair import LOCAL as ANDROID, confirm as pair_package, debug_package
+else:
+    from android_pair import LOCAL as ANDROID, confirm as pair_package, debug_package
+
+
+def application(out):
+    record = out / "pair.json"
+    package = out / "package.txt"
+    chosen = debug_package(package.read_text().rstrip("\n")) if package.exists() else None
+    if record.exists():
+        verified = pair_package(json.loads(record.read_bytes()))
+        if chosen is not None and chosen != verified:
+            raise ValueError("Android package disagrees with installation record")
+        return verified
+    return chosen or ANDROID
+
+
+def activity(name):
+    return debug_package(name) + "/io.github.deepshawn.infinity.Game"
+
+
 ERROR = re.compile(r"ANR in " + re.escape(ANDROID) + r"\b|FATAL EXCEPTION|Fatal signal|程序中断|图形错误")
 HIT = re.compile(r"PROBE hit ([\w-]+) ([\w:-]+) (\d+) (\d+) (\d+) (\d+)")
 PROBE_PID = re.compile(r"RustStdoutStderr\(\s*(\d+)\):[^\n]*?\bPROBE (?:hit|shown|hidden)\b")
@@ -66,18 +86,18 @@ def healthy(log, before, now, *, android=False):
         raise RuntimeError(f"Android interaction came from a different process: {other}")
 
 
-def android_pid(shell):
+def android_pid(shell, package=ANDROID):
     """Require the exact main process. On older images pidof can exit 255
     while the original activity is still in the foreground. Take an
     independent process-table reading then, never reuse a cached PID."""
     try:
-        value = shell("pidof", ANDROID).decode().strip()
+        value = shell("pidof", debug_package(package)).decode().strip()
     except subprocess.CalledProcessError as exc:
         if exc.returncode != 255:
             raise
         listing = shell("ps", "-A", "-o", "PID,ARGS").decode(errors="replace")
         matches = [row[0] for line in listing.splitlines()
-                   if len(row := line.split()) >= 2 and row[1] == ANDROID]
+                   if len(row := line.split()) >= 2 and row[1] == package]
         value = " ".join(matches)
         method = "ps"
     else:
@@ -90,6 +110,8 @@ def android_pid(shell):
 def confirm(folder, android, *, api26=False):
     """Re-check the retained screenshots and process log at packaging time."""
     data = json.loads((folder / "window.json").read_text())
+    if android and data.get("package", ANDROID) != application(folder):
+        raise RuntimeError("Android window and installation disagree")
     steps = data["steps"]
     log = (folder / ("logcat.txt" if android else "log.txt")).read_text(errors="replace")
     healthy(log, data["pid"], data["pid"], android=android)
@@ -142,6 +164,7 @@ class Window:
         self.out, self.adb, self.app = out, adb, app
         self.log = out / ("logcat.txt" if adb else "log.txt")
         self.probes = []
+        self.package = application(out) if adb else None
         self.pid = self.process()
         self.index = 0
         self.xid = None
@@ -150,7 +173,7 @@ class Window:
 
     def process(self):
         if self.adb:
-            pid, method = android_pid(self.shell)
+            pid, method = android_pid(self.shell, self.package)
             if not self.probes or self.probes[-1]["method"] != method or self.probes[-1]["pid"] != pid:
                 print(f"Process via {method}: {pid}", flush=True)
                 self.probes.append(dict(method=method, pid=pid))
@@ -246,7 +269,7 @@ class Window:
                 self.hit("sideways", "letter", "add-layer", True)
             self.shell("input", "keyevent", "KEYCODE_HOME")
             self.wait("suspended", lambda s: "PROBE hidden" in s, 45)
-            self.shell("am", "start", "-W", "-n", GAME)
+            self.shell("am", "start", "-W", "-n", activity(self.package))
             self.wait("resumed", lambda s: "PROBE shown" in s, 45)
             self.hit("back", "letter", "add-layer", None if api26 else True)
         else:
@@ -255,6 +278,7 @@ class Window:
         self.check()
         report = dict(pid=self.pid, driver="adb" if self.adb else "X11", steps=self.steps)
         if self.adb:
+            report["package"] = self.package
             report["probes"] = self.probes
         (self.out / "window.json").write_text(json.dumps(report, indent=2) + "\n")
 
@@ -264,7 +288,7 @@ def main(platform, folder, executable):
     out.mkdir(parents=True, exist_ok=True)
     (out / "window.json").unlink(missing_ok=True)
     if platform in ("android", "android-26"):
-        command(executable, "shell", "am", "start", "-W", "-n", GAME, "--ez", "survey", "true")
+        command(executable, "shell", "am", "start", "-W", "-n", activity(application(out)), "--ez", "survey", "true")
         Window(out, adb=executable).play(api26=platform == "android-26")
         confirm(out, True, api26=platform == "android-26")
     elif platform == "linux":

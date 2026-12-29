@@ -34,6 +34,16 @@ API=26 tools/test-android.sh platforms/android/app/build/outputs/apk/debug/app-x
 
 任何核心代码变动后都要重新执行 engine 步骤。检查各 ABI 的 ELF 段和 APK 文件对齐。产物在 `platforms/android/app/build/outputs`。Debug 用调试签名，Release 在缺少凭据时显式标记 unsigned。AAB 用于分发流程，无法当作 APK 直接安装。
 
+### Android 测试版并存
+
+自 0.32.1 起，Actions 的 Debug APK 与原有测试版可以分别安装。两份应用各有完整的存储空间。旧应用里先导出行囊，保存到应用外的文件夹。在新图标下打开文件，看星印和记录，再进入副本。确认新的副本能重开、旧版独有的内容也另存好了，再决定是否清理旧应用。删除应用会同时删除其私有目录。正式 Release 仍需稳定的签名才能更新。
+
+- 本地默认使用 `io.github.deepshawn.infinity.debug`。CI 通过环境变量 `INFINITY_DEBUG_SLOT` 为 Debug 追加 `.r<run_id>a<run_attempt>`，启动器名称显示版本、构建序号及尝试次数。两次托管构建可以使用不同的调试证书。Release 包名和签名流程保持不变。
+- 原生工作流从同一份引擎生成两份 x86_64 Debug APK。一份用独立的 `ANDROID_USER_HOME` 和本地包名，另一份从公开的 Android 产物取得。检查器通过 aapt2、apksigner 及 APK 内的库逐一核对身份、签名和二进制内容。仅供实验的 `android-standby` 保留七天，里面包含 `original.apk` 与 `pair.json`。
+- 在专用的空白模拟器上解压该目录，再给上方的测试命令传 `INFINITY_PAIR_DIR=/path/to/standby`。测试对两包分别执行一次安装，在旧包的私有目录留下标记，复查旧 UID、标记仍在、新 UID 不同且新应用没有该标记。随后在新包上运行实际窗口测试。重建模拟器会清空其数据，只在测试环境使用。两包同装不代表跨包自动迁移。
+
+### 发行凭据
+
 如需发行签名，在可控的 GitHub Secrets 中设置二进制密钥库的 Base64 文本 `INFINITY_KEYSTORE_BASE64`、`INFINITY_KEYSTORE_PASSWORD`、`INFINITY_KEY_ALIAS`、`INFINITY_KEY_PASSWORD`。脚本只在临时目录解码，退出时清理。签名成功路径对 APK 运行 apksigner，对 AAB 运行 jarsigner 验证。
 
 ## iOS 与 iPadOS

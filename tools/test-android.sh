@@ -31,7 +31,13 @@ if [[ $api == 26 ]]; then
 else
     "$adb" shell wm user-rotation lock 0
 fi
-"$adb" install -r "$apk"
+if [[ -n ${INFINITY_PAIR_DIR:-} ]]; then
+    app=$(python3 tools/android_pair.py install "$adb" "$INFINITY_PAIR_DIR" "$apk" "$out/pair.json")
+else
+    "$adb" install -r "$apk"
+    app=$("$adb" shell pm list packages "$app" | python3 tools/android_pair.py installed)
+fi
+printf '%s\n' "$app" > "$out/package.txt"
 # API 26 Google images can refuse clearing the system log. Read from
 # the current tail and follow new events without deleting any log buffers.
 "$adb" logcat -T 1 -v brief RustStdoutStderr:V AndroidRuntime:E DEBUG:F ActivityManager:W '*:S' >"$out/logcat.txt" &

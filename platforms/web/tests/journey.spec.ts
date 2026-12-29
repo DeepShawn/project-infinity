@@ -9,6 +9,78 @@ import { tune } from './clock'
 import { calibratedCoast } from './returns'
 import { starPrint } from './plates'
 
+// Read the actual capture. Use two touch targets to locate the grid after
+// a resize, without taking coordinates or bit values from the game state.
+async function readGrid(g: Game, surface: Buffer) {
+  const head = await g.spot('stamp-back')
+  const row = await g.spot('stamp-part:0')
+  const u = head.w / 72
+  const square = (row.y - head.y) / u < 220 && row.x - head.x < 100 * u
+  const wide = row.x - head.x > 100 * u
+  const x = head.x + u * (wide ? 127 : square ? 48 : 155)
+  const y = head.y + u * (wide ? 164 : square ? 98 : 152)
+  const step = u * (wide ? 82 : square ? 47 : 71) * 0.215
+  return g.page.evaluate(async ({ x, y, step, png }) => {
+    const pic = await createImageBitmap(new Blob([Uint8Array.from(atob(png), c => c.charCodeAt(0))]))
+    const canvas = document.createElement('canvas')
+    const width = canvas.width = pic.width
+    const height = canvas.height = pic.height
+    const ctx = canvas.getContext('2d')!
+    ctx.drawImage(pic, 0, 0)
+    pic.close()
+    const pixels = ctx.getImageData(0, 0, width, height).data
+    const dx = width / innerWidth, dy = height / innerHeight
+    let binary = ''
+    for (let i = 0; i < 64; i++) {
+      const cx = Math.floor((x + (i % 8 - 3.5) * step) * dx)
+      const cy = Math.floor((y + ((i >> 3) - 3.5) * step) * dy)
+      const r = Math.max(1, Math.floor(0.20 * step * Math.min(dx, dy)))
+      let peak = 0
+      for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) {
+        const j = ((cy + a) * width + cx + b) * 4
+        peak = Math.max(peak, pixels[j]! + pixels[j+1]! + pixels[j+2]!)
+      }
+      if (!Number.isFinite(peak) || (peak > 350 && peak < 490)) throw new Error('星印明暗不清 ' + i)
+      binary += peak >= 490 ? '1' : '0'
+    }
+    return binary.match(/.{4}/g)!.map(v => parseInt(v, 2).toString(16)).join('')
+  }, { x, y, step, png: surface.toString('base64') })
+}
+
+type Stamp = {
+  code: string; peer: string | null; changes: number; items: number; level: number;
+  page: number; pages: number; flip: boolean; tag: string; visible: string | null; omitted: boolean;
+}
+
+async function markState(g: Game): Promise<Stamp> {
+  const state = (await g.peek() as unknown as { stamp: Stamp | null }).stamp
+  if (!state) throw new Error('星印未展开')
+  return state
+}
+
+async function seeMark(g: Game, name: string, compare: boolean): Promise<Stamp> {
+  const before = await g.peek()
+  expect(before).toMatchObject({ preview: compare, stamp: null })
+  await g.tap('postmark')
+  const fields = ['stamp-back', 'stamp-part:0']
+  if (compare) fields.push('stamp-flip')
+  await g.fits(fields)
+  const mark = await markState(g)
+  expect(mark).toMatchObject({
+    code: expect.stringMatching(/^[0-9a-f]{16}$/),
+    tag: '', page: 0, flip: false, visible: mark.code,
+    peer: compare ? expect.stringMatching(/^[0-9a-f]{16}$/) : null,
+  })
+  expect(mark.items).toBeGreaterThan(0)
+  await g.capture(name, async image => { expect(await readGrid(g, image)).toBe(mark.code) })
+  return mark
+}
+
+async function closeMark(g: Game) {
+  await g.tap('stamp-back')
+  await expect.poll(() => g.peek()).toMatchObject({ stamp: null, confirm: false })
+}
+
 async function review(g: Game) {
   await g.tap('inbox')
   await g.tap('journey')
@@ -31,7 +103,7 @@ test('行囊小屏触控、旋转与退出 @layout', async ({ page }, info) => {
   if (info.project.name === 'phone-webgl') sizes.push({ width: 568, height: 320 }, { width: 390, height: 390 }, { width: 300, height: 540 })
   for (const v of sizes) {
     await page.setViewportSize(v)
-    for (const key of ['pack', 'back']) {
+    for (const key of ['pack', 'back', 'postmark']) {
       const r = await g.spot(key)
       expect(r.x).toBeGreaterThanOrEqual(-1)
       expect(r.y).toBeGreaterThanOrEqual(-1)
@@ -39,6 +111,13 @@ test('行囊小屏触控、旋转与退出 @layout', async ({ page }, info) => {
       expect(r.y+r.h).toBeLessThanOrEqual(v.height + 1)
     }
     await page.screenshot({ path: info.outputPath(`journey-${v.width}.png`) })
+    const full = await seeMark(g, `postmark-${v.width}-${v.height}`, false)
+    await g.tap('stamp-part:0')
+    await expect.poll(async () => (await markState(g)).tag).toMatch(/^[A-Z0-9]{4}$/)
+    expect((await markState(g)).visible).not.toBe(full.code)
+    await g.tap('stamp-part:0')
+    await expect.poll(() => markState(g)).toEqual(full)
+    await closeMark(g)
   }
   await g.tap('back')
   await g.reaches('home')
@@ -62,6 +141,8 @@ async function portable(g: Game, info: TestInfo, fromClock=false) {
   await g.reaches('home')
   await review(g)
   await expect.poll(() => g.peek()).toMatchObject({ preview: false, tick: frozen.tick, bodies: 3, hash: frozen.hash })
+  const sentMark = await seeMark(g, 'postmark-sent', false)
+  await closeMark(g)
   const download = page.waitForEvent('download')
   await g.tap('pack')
   const file = await download
@@ -70,14 +151,14 @@ async function portable(g: Game, info: TestInfo, fromClock=false) {
   await file.saveAs(path)
   await g.tap('back')
   await g.reaches('home')
-  return { path, frozen }
+  return { path, frozen, sentMark }
 }
 
 test('完整旅程下载、选择文件、预览、重开与切回本机', async ({ page }, info) => {
   test.slow()
   await page.setViewportSize({ width: 320, height: 568 })
   const g = await new Game(page, info).open()
-  const { path, frozen } = await portable(g, info)
+  const { path, frozen, sentMark } = await portable(g, info)
   await g.tap('table')
   await g.tap('menu')
   await g.tap('tab:0')
@@ -88,6 +169,20 @@ test('完整旅程下载、选择文件、预览、重开与切回本机', async
   await openFile(g, path)
   await expect.poll(() => g.peek()).toMatchObject({ preview: true, tick: frozen.tick, bodies: 3, hash: frozen.hash })
   await page.screenshot({ path: info.outputPath('preview.png') })
+  const mark = await seeMark(g, 'postmark-compare', true)
+  expect(mark.code).toBe(sentMark.code)
+  expect(mark.changes).toBeGreaterThan(0)
+  expect(mark.peer).not.toBe(mark.code)
+  await g.tap('stamp-flip')
+  await expect.poll(() => markState(g)).toMatchObject({ ...mark, flip: true, visible: mark.peer })
+  await g.capture('postmark-current', async image => { expect(await readGrid(g, image)).toBe(mark.peer) })
+  await g.tap('stamp-part:0')
+  await expect.poll(async () => (await markState(g)).tag).not.toBe('')
+  const local = await markState(g)
+  await g.tap('stamp-flip')
+  await expect.poll(async () => (await markState(g)).visible).not.toBe(local.visible)
+  expect((await markState(g)).tag).toBe(local.tag)
+  await closeMark(g)
   await g.tap('back')
   await g.reaches('home')
   await g.tap('table')
@@ -492,7 +587,7 @@ if (binary) {
     const shot = await origin.peek()
     await leaveRoom(origin)
     const sentClock=await calibrate(origin,true)
-    const { path, frozen } = await portable(origin, info, true)
+    const { path, frozen, sentMark } = await portable(origin, info, true)
     // After the download survives the sender's exit, the native window
     // and the clean receiver can use the full software renderer budget.
     await page.close()
@@ -507,6 +602,9 @@ if (binary) {
     expect(record.nativeRain.duration).toBeCloseTo(Number(webRain.duration), 7)
     expect(record.imported).toMatchObject({ ...transfer, drafts: 0, preview: true })
     expect(record.exported).toMatchObject({ ...transfer, drafts: 1, preview: false })
+    expect(sentMark).toMatchObject({ items: 13, level: 22 })
+    expect(record.nativeIn).toMatchObject({ code: sentMark.code, items: 13, level: 22 })
+    expect(record.nativeOut.code).not.toBe(sentMark.code)
     // An empty profile cannot fall back to the local firing record.
     const destination = await browser.newContext({
       ...devices['Pixel 7'], deviceScaleFactor: 1, baseURL: info.project.use.baseURL,
@@ -520,7 +618,19 @@ if (binary) {
     await openFile(g, join(output, 'infinity-journey.infinity'))
     const preview = await g.peek()
     expect(preview).toMatchObject({ ...transfer, drafts: 1, preview: true })
-    await g.fits(['list-prev','list-next','carry'])
+    const previewMark = await seeMark(g, 'postmark-preview', true)
+    expect(previewMark).toMatchObject({code: record.nativeOut.code, items: 15, pages: 4, level: 22})
+    await g.fits(['stamp-back', 'stamp-flip', 'stamp-prev', 'stamp-next',
+      'stamp-part:0', 'stamp-part:1', 'stamp-part:2', 'stamp-part:3'])
+    await g.tap('stamp-part:0')
+    await expect.poll(async () => (await markState(g)).tag).not.toBe('')
+    await g.tap('stamp-prev')
+    await expect.poll(() => markState(g)).toMatchObject({ page: 3, tag: '', visible: previewMark.code })
+    await g.capture('postmark-last-page')
+    await g.tap('stamp-next')
+    await expect.poll(() => markState(g)).toEqual(previewMark)
+    await closeMark(g)
+    await g.fits(['list-prev','list-next','carry','postmark'])
     await expect.poll(async()=>Number((await g.peek()).pages)).toBeGreaterThan(1)
     await g.tap('list-next')
     await expect.poll(()=>g.peek()).toMatchObject({page:1,preview:true,flights:1,rifts:1})
@@ -532,6 +642,9 @@ if (binary) {
     // Nothing has been edited on the destination. Re-export and compare
     // every chunk, allowing only elapsed time and its derived checksums.
     await review(g)
+    const returnedMark = await seeMark(g, 'postmark-returned', false)
+    expect(returnedMark).toEqual(record.nativeOut)
+    await closeMark(g)
     const download = g.page.waitForEvent('download')
     await g.tap('pack')
     const again = info.outputPath('reexport.infinity')
@@ -595,7 +708,7 @@ if (binary) {
       expect(returnedClock[k]).toEqual(sentClock[k])
     g.clean()
     await destination.close()
-    const evidence = { web: frozen, sentRift, returnedRift, sentBurn, returnedBurn, sentMail, returnedMail, sentSpin, returnedSpin, sentLoop, returnedLoop, sentBalance, returnedBalance, ...record, empty, preview, drawing, reopened, webRain, shot, returned, sentClock, returnedClock, sentArray, returnedArray, sentTape, returnedTape, sentStar, returnedStar }
+    const evidence = { web: frozen, sentMark, previewMark, returnedMark, sentRift, returnedRift, sentBurn, returnedBurn, sentMail, returnedMail, sentSpin, returnedSpin, sentLoop, returnedLoop, sentBalance, returnedBalance, ...record, empty, preview, drawing, reopened, webRain, shot, returned, sentClock, returnedClock, sentArray, returnedArray, sentTape, returnedTape, sentStar, returnedStar }
     await writeFile(info.outputPath('round-trip.json'), JSON.stringify(evidence, null, 2) + '\n')
   })
 }

@@ -15,6 +15,7 @@ use inf_core::{
     save::{Kind, Save, tag},
 };
 
+mod stamp;
 mod view;
 pub(super) use view::Passage;
 
