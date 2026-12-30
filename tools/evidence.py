@@ -33,6 +33,7 @@ if __package__:
     from .returning_check import complete as confirm_returning, inspect_rift
     from .guide_check import complete as confirm_guide
     from .parallax_check import complete as confirm_parallax
+    from .library_check import complete as confirm_library
     from .lesson_check import complete as confirm_lesson
     from .room_guide_check import complete as confirm_room_guide
     from .twins_check import complete as confirm_twins
@@ -61,6 +62,7 @@ else:
     from returning_check import complete as confirm_returning, inspect_rift
     from guide_check import complete as confirm_guide
     from parallax_check import complete as confirm_parallax
+    from library_check import complete as confirm_library
     from lesson_check import complete as confirm_lesson
     from room_guide_check import complete as confirm_room_guide
     from twins_check import complete as confirm_twins
@@ -856,6 +858,8 @@ def native(folder, out):
             shutil.copyfile(proof / "righting/righting.json", out / "native-righting.json")
             confirm_twins(proof / "twins")
             shutil.copyfile(proof / "twins/twins.json", out / "native-twins.json")
+            confirm_library(proof / "library")
+            shutil.copyfile(proof / "library/library.json", out / "native-library.json")
             confirm_parallax(proof / "parallax")
             shutil.copyfile(proof / "parallax/parallax.json", out / "native-parallax.json")
             confirm_lesson(proof / "lesson")

@@ -10,7 +10,10 @@ use inf_core::m;
 use inf_life::folk::{History, STEP};
 use inf_life::town::House;
 
+mod archive;
 mod hud;
+use crate::parallax::{dispatch::Dispatch, library::Shelf};
+use archive::Library;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Trip {
@@ -25,6 +28,7 @@ enum Act {
     Idle,
     Back,
     Toggle,
+    Library,
     Advance,
     Lower,
     Higher,
@@ -39,6 +43,8 @@ enum Act {
 
 pub(super) struct Scope {
     request: Card,
+    delivery: Option<[u8; 2]>,
+    library: Option<Library>,
     south: bool,
     loaded: Option<Plates>,
     heights: [f64; 2],
@@ -60,6 +66,12 @@ impl Explore {
         Self::station(card, card.site == 2 && card.record.is_none())
     }
 
+    pub(in crate::app) fn library(letter: Dispatch) -> Option<Self> {
+        let mut e = Self::glass(letter.plates)?;
+        e.glass.as_mut()?.delivery = Some(letter.turns);
+        Some(e)
+    }
+
     fn station(card: Card, south: bool) -> Option<Self> {
         let visit = if south {
             SOUTH
@@ -75,6 +87,8 @@ impl Explore {
         e.c.folk.eras.push(era);
         e.glass = Some(Box::new(Scope {
             request: card,
+            library: None,
+            delivery: None,
             south,
             loaded: None,
             heights: [0.; 2],
@@ -133,7 +147,22 @@ impl Scope {
         self.message = Some((msg, 3.0));
     }
 
+    fn start_library(&mut self, e: &mut Explore, turns: [u8; 2]) -> Option<()> {
+        let site = self.request.site;
+        let card = self.roll.card(site)?;
+        let history = e.c.folk.tale.as_deref()?;
+        let shelf = Shelf::focus(site, &e.x, history, self.loaded.as_ref()?, self.roll)?;
+        self.library = Some(Library::open(shelf, card, turns, history, &mut e.x));
+        self.view = false;
+        self.message = None;
+        self.stopped = false;
+        Some(())
+    }
+
     fn time(&self) -> (f64, f64) {
+        if let Some(q) = &self.library {
+            return q.time();
+        }
         if let Some(p) = &self.loaded
             && self.roll.phase != Phase::Gap
         {
@@ -171,6 +200,11 @@ impl Scope {
         {
             self.failed = self.develop(&e.x, h).is_none();
         }
+        if self.clear()
+            && let Some(turns) = self.delivery.take()
+        {
+            self.failed = self.start_library(e, turns).is_none();
+        }
         let (years, era) = self.time();
         e.x.years = years;
         if e.c.folk.tale.is_some() {
@@ -179,6 +213,9 @@ impl Scope {
     }
 
     pub(super) fn peek(&self) -> String {
+        if let Some(q) = &self.library {
+            return q.peek(self.landmark);
+        }
         let phase = match self.trip {
             Trip::Arrived => "arrived",
             Trip::Moving => "flight",
@@ -239,6 +276,17 @@ impl Scope {
                 Some(_) => "广场",
                 None => "",
             };
+            if let Some(book) = self.library.as_mut() {
+                let here = square.is_some() && e.c.solid;
+                book.update(e, first.map(|v| v.house), here, cx.dt, cx.profile.calm);
+                let act = book.panel(
+                    cx,
+                    &self.place,
+                    self.loaded.as_ref().map_or("", |q| &q.name),
+                    self.landmark,
+                );
+                return book.control(act, e, cx);
+            }
             self.stopped = e.c.solid
                 && square.is_some()
                 && History::step(e.c.folk.year()) == year
@@ -265,6 +313,13 @@ impl Scope {
             }
             Act::Toggle => {
                 self.view = !self.view;
+            }
+            Act::Library
+                if self.stopped && self.roll.phase == Phase::Fixed && self.trip == Trip::Town =>
+            {
+                if self.start_library(e, [0, 0]).is_none() {
+                    self.message("暂时无法寄出");
+                }
             }
             Act::Copy => {
                 let Some(card) = self.roll.card(self.request.site).and_then(|c| c.save()) else {

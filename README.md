@@ -16,6 +16,8 @@
 
 **[网页黑屏时](https://deepshawn.github.io/project-infinity/wiki.html#softdraw)**　[用纸上星海开始](https://deepshawn.github.io/project-infinity/?gpu=paper)。不用清空网站数据。仍在原来的浏览器里打开，沙盒恢复后轻点右侧时间杆的圆钮继续。软件绘制采用省电画质，性能测试请看[实验室](https://deepshawn.github.io/project-infinity/lab.html?gpu=paper#film)。
 
+**[星光藏书](https://deepshawn.github.io/project-infinity/wiki.html#library)**　[借两张底片去奇恒](https://deepshawn.github.io/project-infinity/#w=4oieVwG20DqeDQ0BRk9MSQcBAAAGIwAA)。让制镜图跟着光在两颗星之间来回跑。试着把回信的圆环停到金线里，寄出去，看看石碑会变成什么。点「看原来的城」，和同一年的广场对照。
+
 **[失传的星仪](https://deepshawn.github.io/project-infinity/wiki.html#parallax)**　[从奇恒的石碑出发](https://deepshawn.github.io/project-infinity/#w=4oieVwF-P63YCAgBR0xBUwIBAA)，看同一座城两次造出星仪。选两个相隔数十年的夜晚，把蓝圈调到金点上。找到霁舟后，飞过去看看它的行星。
 
 **[我来试](https://deepshawn.github.io/project-infinity/wiki.html#practice)**　在「谜题」进「醒来」，左上暂停，点「分步练习」。先看一步，再按左箭头退回去。「我来试」后点「继续」，自己拿起金圈里的方块。随时可以暂停，回到原局。

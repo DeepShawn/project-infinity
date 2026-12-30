@@ -10,6 +10,7 @@ pub mod galaxy;
 pub mod names;
 pub mod parallax;
 pub mod planet;
+pub mod repeater;
 pub mod rules;
 pub mod stars;
 pub mod system;

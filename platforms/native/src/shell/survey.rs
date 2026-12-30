@@ -78,7 +78,7 @@ impl Survey {
             "home" if self.parallax => "rooms",
             "atlas" if self.parallax => "parallax",
             "explore" if self.parallax => {
-                let Some(control) = ["glass-explore", "glass-sail", "glass-minus", "glass-shoot", "glass-begin"]
+                let Some(control) = ["glass-explore", "glass-sail", "glass-minus", "glass-shoot", "glass-begin", "shelf-send", "shelf-original"]
                     .into_iter().find(|k| app.spot(k).is_some()) else { return };
                 control
             }
@@ -189,7 +189,14 @@ impl Survey {
         // The ferry observation contains only the numeric dial, time,
         // navigation and validation fields. It runs in timed checks only.
         let flight = match view {
-            "explore" if self.parallax => Some(app.peek()),
+            "explore" if self.parallax => {
+                let status=app.peek();
+                if let Some((_,book))=status.split_once("\"library\":")
+                    && !book.contains("\"ready\":true") {
+                    return;
+                }
+                Some(status)
+            },
             "relay" if self.lesson => Some(app.peek()),
             "chamber" if self.room_guide && control == "m0" => Some(app.peek()),
             "guide" | "armillary" | "twins" | "righting" if self.guide => Some(app.peek()),
@@ -269,13 +276,16 @@ impl Survey {
                 for (tag, ruler, fraction, inset) in [
                     ("seventh-night", "glass-nights", 6.5 / 12., 0.),
                     ("mark-36", "glass-dial", 31. / 115., 6.),
+                    ("five-turns", "shelf-line", 4. / 7., 6.),
+                    ("sixth-decade", "shelf-log", 5.5 / 6., 0.),
+                    ("fifth-decade", "shelf-log", 4.5 / 6., 0.),
                 ] {
                     if let Some([x,y,w,h]) = app.spot(ruler)
                         && let Some([i,j]) = center([x+inset+(w-2.*inset)*fraction-0.5,y,1.,h], size, scale) {
                         log::info!("PROBE hit {view} {tag} {i} {j} {} {}",size.0,size.1);
                     }
                 }
-                for tag in ["glass-shoot", "glass-view", "glass-rewind", "back"] {
+                for tag in ["glass-shoot", "glass-view", "glass-rewind", "glass-library", "shelf-again", "shelf-more", "shelf-chart", "back"] {
                     if tag != control && let Some([i,j]) = app.spot(tag).and_then(|r|center(r,size,scale)) {
                         log::info!("PROBE hit {view} {tag} {i} {j} {} {}",size.0,size.1);
                     }

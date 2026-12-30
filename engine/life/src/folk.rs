@@ -53,10 +53,14 @@ impl Sign {
 }
 /// What signs there are, and what they are called.
 pub const COMMON_SIGNS: usize = 5;
-pub const SIGNS: [(&str, &str); 8] = [
+/// The encoded optical craft can be learned only by people able to
+/// interpret the diagrams. This is separate from the common book sign.
+pub const MIRROR: u8 = 8;
+pub const SIGNS: [(&str, &str); 9] = [
     ("光", "夜里，天空为他们亮了一次"), ("雨", "干裂的土地上，落下了雨"),
     ("书", "他们在石头里发现了一页看不懂的字"), ("静", "刀举起来，又放下了"), ("劫", "一颗星从天上落了下来"),
     ("尘", "一束星尘划过了屋顶"), ("星", "星雨落在城边，留下了烧红的石头"), ("陨", "陨石击穿了大地，寒冬接踵而来"),
+    ("镜", "从星空传回了一张制镜图"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -222,6 +226,14 @@ impl History {
                     1 => { q.soil = 1.0; q.folk = (q.folk * 1.5).max(3.0); q.awe = q.awe.max(0.4); let v: Vec<u16> = h.places[i].ways.iter().map(|w| w.to).collect(); for j in v { now[j as usize].soil = now[j as usize].soil.max(0.9) } }
                     2 => { q.awe = q.awe.max(0.5); if let Some(c) = (0..CRAFTS as u8 - 1).find(|c| !has(q.know, *c) && KNOWN[*c as usize].needs & !q.know == 0) && q.folk > 0.5 { q.know |= 1 << c; h.invent(t, i, c) } }
                     3 => { let r = q.rule; for (j, q) in now.iter_mut().enumerate() { if r != 0 && q.rule == r || j == i { q.calm = t as u16 + 30; q.awe = q.awe.max(0.25) } } }
+                    MIRROR => {
+                        // Received before the normal decade of work, diffusion
+                        // and loss. The drawing itself guarantees no building.
+                        if q.folk > 0.5 && !has(q.know, LENS) && KNOWN[LENS as usize].needs & !q.know == 0 {
+                            q.know |= 1 << LENS;
+                            h.invent(t, i, LENS);
+                        }
+                    }
                     // The courier adjusts a real collision's energy. These three
                     // response bands are rules of the game, not crater physics.
                     5 => { q.awe = q.awe.max(0.6); q.bond = q.bond.max(0.65) }

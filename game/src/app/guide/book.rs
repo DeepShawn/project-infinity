@@ -226,7 +226,7 @@ mod tests {
         let source: Vec<_> = SOURCE.lines()
             .filter_map(|row| row.strip_prefix("A\t")?.split('\t').next())
             .collect();
-        assert_eq!(source.len(), 66);
+        assert_eq!(source.len(), 67);
         assert_eq!(
             articles.iter().map(|&i| b.pages[i].key).collect::<Vec<_>>(),
             source
@@ -247,9 +247,9 @@ mod tests {
                 .filter(|it| matches(it.ink))
                 .count()
         };
-        assert_eq!(count(|i| matches!(i, Ink::Answer(_))), 32);
-        assert_eq!(count(|i| matches!(i, Ink::Hint(_))), 43);
-        assert_eq!(count(|i| matches!(i, Ink::Card(_))), 8);
+        assert_eq!(count(|i| matches!(i, Ink::Answer(_))), 33);
+        assert_eq!(count(|i| matches!(i, Ink::Hint(_))), 45);
+        assert_eq!(count(|i| matches!(i, Ink::Card(_))), 9);
         assert_eq!(count(|i| matches!(i, Ink::Link(0))), 0);
     }
 
@@ -320,6 +320,7 @@ mod tests {
             ("金圈 我来试", "practice"),
             ("纸上星海", "softdraw"),
             ("双片码", "parallax"),
+            ("藏书码", "library"),
         ] {
             assert_ne!(b.search(term), 0, "{term}");
             assert_eq!(b.pages[b.results].items[0].ink, Ink::Link(b.find(first)));

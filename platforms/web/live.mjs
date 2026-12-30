@@ -1949,8 +1949,56 @@ try {
     assert.deepEqual(fixed.glass.nights,[0,6])
     await picture('offline-star-fix')
     result.parallax={gap,first,hidden,second,focus,fixed}
+    await unreachable('star-plates')
+    await tap('glass-library')
+    const receipt=async(phase,turns,sent,cursor=1148)=>{
+      const handle=await page.waitForFunction(([mode,turn,k,year])=>{
+        const s=JSON.parse(window.infinity.game.peek())
+        const l=s.library
+        return l?.ready && l.phase===mode && l.turns[0]===turn && l.sent===k &&
+          l.cursor===year && !JSON.parse(window.infinity.game.stats()).transitioning ? s : null
+      },[phase,turns,sent,cursor])
+      const s=await handle.jsonValue()
+      await handle.dispose()
+      const b=s.library
+      assert.ok(s.feet && s.solid && s.years>=cursor*10 && s.years<(cursor+1)*10)
+      assert.deepEqual([b.site,b.max,b.turns[1],b.replay,b.goal,b.plain],[0,8,0,false,16,33])
+      assert.equal(b.landmark,sent && turns===6 ? '星仪':'石碑')
+      assert.equal(b.actual,sent && turns===6?49:33)
+      return s
+    }
+    const plan=await receipt('plan',1,false)
+    await choose('shelf-line',4/7,6)
+    const early=await receipt('plan',5,false)
+    await tap('shelf-send')
+    const miss=await receipt('inspect',5,true)
+    assert.ok(!miss.library.won && miss.library.score===33)
+    await picture('offline-library-early')
+    await tap('shelf-again')
+    const revised=await receipt('plan',5,false)
+    assert.deepEqual(revised.library,early.library)
+    await tap('shelf-more')
+    const six=await receipt('plan',6,false)
+    assert.ok(Math.abs(six.library.arrivals[0]-11482.732442715)<1e-6)
+    await tap('shelf-send')
+    const restored=await receipt('inspect',6,true)
+    assert.ok(restored.library.won && restored.library.score===49)
+    await picture('offline-library-built')
+    await tap('shelf-original')
+    const stone=await receipt('inspect',6,false)
+    assert.equal(stone.years,restored.years)
+    await picture('offline-library-stone')
+    await tap('shelf-original')
+    const sent=await receipt('inspect',6,true)
+    assert.deepEqual(sent.library,restored.library)
+    await choose('shelf-log',5.5/6)
+    const later=await receipt('inspect',6,true,1149)
+    await choose('shelf-log',4.5/6)
+    const there=await receipt('inspect',6,true)
+    assert.deepEqual(there.library,sent.library)
+    result.library={plan,early,miss,revised,six,restored,stone,sent,later,there}
   }
-  await unreachable('star-plates')
+  await unreachable('library')
   // The cached build must still be playable after the graphics hardware stops responding.
   {
     const local = new URL(url)
@@ -2032,7 +2080,8 @@ try {
   assert.equal(result.trials.find(t=>t.id==='righting')?.hash,'674d92a107f3cccc')
   assert.equal(result.trials.find(t=>t.id==='lesson')?.hash,'9c040f42dc8fd07a')
   assert.equal(result.trials.find(t=>t.id==='parallax')?.hash,'4b424907009e4ffe')
-  assert.ok(result.trials.length >= 63 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t=>t.id==='library')?.hash,'c90c8b19acdb3a23')
+  assert.ok(result.trials.length >= 64 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])

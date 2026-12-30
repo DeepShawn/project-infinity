@@ -77,7 +77,7 @@ test('失传星仪 · 从谜题进城，拍到消失前后的霁舟 @layout @gpu
   await dial(g,35)
   await g.tap('glass-shoot')
   await phase(g,'fixed',{stopped:true})
-  await g.fits(fields('view','again','copy','sail'))
+  await g.fits(fields('view','again','copy','library','sail'))
   await g.capture('fix')
   await g.tap('back')
   await g.reaches('atlas')

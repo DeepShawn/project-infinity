@@ -54,6 +54,7 @@ pub const TRIALS: &[Trial] = &[
     Trial { id: "sonar", group: SPACE, name: "听见第四维", about: "在普通空间安放两只听筒。给一扇门的出口转向，能听出八十一个四维位置的差别吗？", run: sonar::trial },
     Trial { id: "aural", group: SPACE, name: "叩门", about: "在换尺的测站拍手，聆听从背后回来的声音。拆开回廊再缝合，对照两种尺度下的到达时间。", run: aural::trial },
     Trial { id: "ruler", group: SPACE, name: "量到无穷", about: "向同一回廊的两端各量一次。改接两间房，检验为什么一间长八米、一间长十四米，却能组成只有十六米的无限回廊。", run: ruler::trial },
+    Trial { id: "library", group: TIME, name: "星光藏书", about: "两封信都读懂了，星仪还是消失了。把第二封留到下一次失传后再送到。", run: library::trial },
     Trial { id: "returning", group: TIME, name: "先到的我", about: "同一颗球从同一起点出发。让年长的自己撞开眼前的路，比进门更早抵达终点。", run: returning::trial },
     Trial { id: "rewind", group: TIME, name: "倒流", about: "让三体世界走三千步，途中不断有人插手。然后随便回到其中两百个时刻，每一位都要和当时一样。", run: rewind },
     Trial { id: "fork", group: TIME, name: "分岔", about: "在过去改动一件事。新的历史要不一样，旧的历史一位也不能动。", run: fork },
@@ -602,6 +603,7 @@ mod narrows;
 mod returning;
 mod caustic;
 mod parallax;
+mod library;
 mod righting;
 mod lesson;
 mod dark_star;

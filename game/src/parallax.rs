@@ -1,6 +1,8 @@
 //! A star measured by two generations of observers in an evolving city.
 //! Dates, observer frames and a reachable neighbour are derived at play time.
+pub mod dispatch;
 pub mod dome;
+pub mod library;
 pub mod roll;
 use crate::{
     courier::meadow,

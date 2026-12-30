@@ -9,6 +9,7 @@ use inf_core::m;
 use inf_life::folk::STEP;
 use inf_renderer::Align;
 
+mod archive;
 const FAINT: [f32; 3] = [0.62, 0.72, 0.76];
 const AQUA: [f32; 3] = [0.46, 0.84, 0.82];
 
@@ -557,7 +558,23 @@ impl Scope {
             ) {
                 *a = Act::Copy;
             }
-            if button(p, &btn, "glass-sail", &format!("飞往{}", q.name), true) || enter {
+            if button(
+                p,
+                &inset(&btn, 2, 0, 7. * u),
+                "glass-library",
+                "星光藏书",
+                false,
+            ) {
+                *a = Act::Library;
+            }
+            if button(
+                p,
+                &inset(&btn, 2, 1, 7. * u),
+                "glass-sail",
+                &format!("飞往{}", q.name),
+                true,
+            ) || enter
+            {
                 *a = Act::Advance;
             }
             return;

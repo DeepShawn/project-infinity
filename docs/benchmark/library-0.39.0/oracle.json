@@ -1,0 +1,30 @@
+{
+  "cities": [
+    {
+      "city": "奇恒",
+      "maxLoops": 8,
+      "minLoops": 6,
+      "pairs": 36,
+      "trips": 246
+    },
+    {
+      "city": "索娅",
+      "maxLoops": 12,
+      "minLoops": 10,
+      "pairs": 17,
+      "trips": 190
+    },
+    {
+      "city": "凯娅兰",
+      "maxLoops": 24,
+      "minLoops": 22,
+      "pairs": 108,
+      "trips": 2443
+    }
+  ],
+  "deliveries": 269,
+  "largestErrorMicroseconds": 341,
+  "pairs": 161,
+  "speeds": 99,
+  "trips": 2879
+}
