@@ -14,6 +14,9 @@ use inf_renderer::Align;
 
 fn open(save: &Save, tier: usize, file: bool) -> Option<Box<dyn Screen>> {
     match save.kind {
+        Kind2::World if save.raw(crate::seal::KEY).is_some() => {
+            Some(Box::new(super::seal::Workshop::open(crate::seal::Seal::read(save)?,true)))
+        }
         Kind2::World if save.raw(crate::fix::KEY).is_some() => {
             Some(Box::new(super::fix::Receiver::letter(crate::fix::Call::read(save)?)))
         }

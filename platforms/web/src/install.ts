@@ -2,7 +2,7 @@
  * reloads in response to an install event. Only a deliberate action can do it. */
 type Report = { build: string; version: string; ready: number; total: number; failed?: boolean; busy?: boolean }
 type Phase = 'inspect' | 'ready' | 'download' | 'applying' | 'damaged' | 'offline' | 'nosave' |
-  'busy' | 'disabled' | 'failed' | 'current' | 'repairing' | 'stale'
+  'busy' | 'disabled' | 'failed' | 'current' | 'repairing' | 'stale' | 'checking'
 export type Edition = { build: string; candidate: string; ready: number; total: number; phase: Phase }
 
 function enabled(): boolean {
@@ -81,6 +81,7 @@ export class Installer {
   private watching = new WeakSet<ServiceWorker>()
   private target?: ServiceWorker
   private operation = false
+  private checking = false
   private generation = 0
   private supported = enabled()
 
@@ -134,7 +135,8 @@ export class Installer {
     const valid = here?.build === this.view.build
     this.target = there?.ready && there.ready === there.total ? waiting ?? undefined : undefined
     const phase = note && note !== 'current' ? note : installing ? 'download' : !active || !here ? 'failed' :
-      !valid ? 'stale' : here.ready < here.total || (waiting && !this.target) ? 'damaged' : note ?? 'ready'
+      !valid ? 'stale' : here.ready < here.total || (waiting && !this.target) ? 'damaged' :
+      this.checking && !waiting ? 'checking' : note ?? 'ready'
     Object.assign(this.view, {
       ready: valid ? here.ready : 0, total: valid ? here.total : 0, phase,
       candidate: this.target ? there?.build ?? '' : '',
@@ -145,11 +147,36 @@ export class Installer {
   act(action: string): void {
     if (!this.supported || this.operation) return
     if (action === 'inspect') { void this.scan(); return }
+    if (action === 'check' && this.reg) {
+      if (!this.checking) {
+        this.checking = true
+        const reg = this.reg
+        queueMicrotask(() => { void this.check(reg) })
+      }
+      void this.scan()
+      return
+    }
     if (action === 'apply' && !this.target) return
     this.operation = true
     ++this.generation
     this.view.phase = action === 'apply' ? 'applying' : action === 'repair' ? 'repairing' : 'inspect'
     queueMicrotask(() => { void this.run(action) })
+  }
+
+  // A registration may queue update() behind a closing handbook tab for
+  // minutes. Keep a single request in flight without locking local inspection
+  // or repair. A late result must not interrupt saves or activation.
+  private async check(reg: ServiceWorkerRegistration): Promise<void> {
+    let note: Phase | undefined
+    try {
+      await reg.update()
+      this.watch(reg.installing)
+      if (!reg.installing && !reg.waiting) note = 'current'
+    } catch { note = navigator.onLine ? 'failed' : 'offline' }
+    finally {
+      this.checking = false
+      if (reg === this.reg && !this.operation) await this.scan(note)
+    }
   }
 
   private async run(action: string): Promise<void> {
@@ -166,10 +193,6 @@ export class Installer {
         for (const worker of [reg.active, reg.waiting]) {
           if (worker && (await request(worker, 'repair')).failed) note = 'failed'
         }
-      } else if (action === 'check') {
-        await reg.update()
-        this.watch(reg.installing)
-        if (!reg.installing && !reg.waiting) note = 'current'
       }
     } catch { note = navigator.onLine ? 'failed' : 'offline' }
     finally {

@@ -16,6 +16,8 @@
 
 **[网页黑屏时](https://deepshawn.github.io/project-infinity/wiki.html#softdraw)**　[用纸上星海开始](https://deepshawn.github.io/project-infinity/?gpu=paper)。不用清空网站数据。仍在原来的浏览器里打开，沙盒恢复后轻点右侧时间杆的圆钮继续。软件绘制采用省电画质，性能测试请看[实验室](https://deepshawn.github.io/project-infinity/lab.html?gpu=paper#film)。
 
+**[四维翻印](https://deepshawn.github.io/project-infinity/wiki.html#seal)**　方印送到了，模子却像另一只手。点「四维翻印」或[直接打开空台](https://deepshawn.github.io/project-infinity/#w=4oieVwE8RA62DAwBSEFORAYBAP8CA_w)。把三颗实珠转进同色空环。先试试只动 XY、YZ，再把珠子转进 W。留心起点和终点之间的白楔。点「出题」，可以把 72 种题目中的任意一种寄给朋友。
+
 **[折返增重](https://deepshawn.github.io/project-infinity/wiki.html#foldway)**　从「谜题 → 一信两城」找到来信的主人，选「折返增重」。两座城市之间有两对门。带着一枚 12 千克的方印走一圈，回来时，手中的印有多重？点「取印」，按住直行，停在秤上方可以决定要不要放下。试试倒退穿过同一扇门。
 
 **[一信两城](https://deepshawn.github.io/project-infinity/wiki.html#fix)**　[打开一封没有落款的信](https://deepshawn.github.io/project-infinity/#w=4oieVwEsxK1fCgoBQ0FMTAQBAAAB)。四座钟都收到了「请来广场」。在曲线上找两次四线过零，换一座听站对照预报，去那座城走一走。在「换信」里还能给朋友出题。

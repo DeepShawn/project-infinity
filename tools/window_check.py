@@ -236,7 +236,11 @@ class Window:
         else:
             if not self.xid:
                 self.xid = command("xdotool", "search", "--onlyvisible", "--pid", self.pid).decode().splitlines()[-1]
-            png = command("import", "-window", self.xid, "png:-")
+            # The game clock runs during capture. Use a bounded compression
+            # level instead of spending seconds trying to shrink each PNG.
+            png = command("import", "-window", self.xid,
+                          "-define", "png:compression-level=3",
+                          "-define", "png:compression-filter=5", "png:-")
         if len(png) < 1024 or not png.startswith(b"\x89PNG\r\n\x1a\n"):
             raise RuntimeError("Missing window screenshot")
         if struct.unpack(">II", png[16:24]) != (t.width, t.height):

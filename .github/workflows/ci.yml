@@ -47,6 +47,7 @@ jobs:
           cargo run --locked --quiet -p inf-physics --example caustic | python3 benchmarks/caustic.py
           cargo run --locked --quiet -p inf-game --example twins | python3 benchmarks/twins.py
           cargo run --locked --quiet -p inf-game --example parallax | python3 benchmarks/parallax.py
+          cargo run --locked --quiet -p inf-game --example seal | python3 benchmarks/seal.py
           cargo run --locked --quiet -p inf-game --example fix | python3 benchmarks/fix.py | diff -u docs/benchmark/fix-0.41.0/oracle.json -
           cargo run --locked --quiet -p inf-game --example foldway | python3 benchmarks/foldway.py | diff -u docs/benchmark/foldway-0.42.0/measure.json -
           cargo run --locked --quiet -p inf-game --example library | python3 benchmarks/library.py | diff -u docs/benchmark/library-0.39.0/oracle.json -

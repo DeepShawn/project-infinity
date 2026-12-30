@@ -194,7 +194,7 @@ try {
     const articles=await book.locator('article:visible').count()
     const stations=await book.locator('.stations a').count()
     const answers=await book.locator('details.answer[open]').count()
-    assert.ok(articles>=70)
+    assert.ok(articles>=71)
     assert.equal(stations,24)
     assert.equal(answers,0)
     assert.equal(await book.locator('#edition').textContent(),result.build)
@@ -2163,8 +2163,53 @@ try {
     const home=await read()
     assert.deepEqual([home.land,home.post,home.marked,home.delivered],[1,0,3,true])
     result.foldway={street,lift,scale,receipt,finish,home}
+    await unreachable('foldway')
+    await tap('call-seal')
+    await enter('seal')
+    const still=async(site,steps,impact=false)=>{
+      await page.waitForFunction(({site,steps,impact})=>{
+        const s=JSON.parse(window.infinity.game.peek())
+        return s.site===site && s.steps===steps && !s.moving && Boolean(s.impact)===impact
+      },{site,steps,impact})
+      return read()
+    }
+    const blank=await still(0,0)
+    assert.deepEqual([blank.guest,blank.rest,blank.hand,blank.now],[true,2,1,[1,2,3,4]])
+    await tap('hand-turn:4')
+    const side=await still(0,1)
+    assert.deepEqual([side.hand,side.w,side.now],[0,[5,-1,1],[-4,2,3,1]])
+    await picture('offline-seal-side')
+    await tap('hand-turn:4')
+    const mirror=await still(0,2)
+    assert.ok(mirror.done && mirror.hand===-1 && mirror.matched===3)
+    await picture('offline-seal-mirror')
+    await tap('hand-next')
+    const bridge=await still(1,0)
+    assert.equal(bridge.rest,4)
+    await tap('hand-turn:4')
+    const stopped=await still(1,0,true)
+    assert.deepEqual(stopped.now,bridge.now)
+    assert.deepEqual(stopped.impact.slice(0,2),[0,0])
+    assert.ok(Math.abs(stopped.impact[2]-35.876249237)<1e-6)
+    await picture('offline-seal-stop')
+    const turns=[]
+    for(const a of [0,4,4,0]){
+      await tap('hand-turn:'+a)
+      const pose=await still(1,turns.length+1)
+      assert.equal(pose.rest,3-turns.length)
+      turns.push(pose)
+    }
+    const last=turns.at(-1)
+    assert.ok(last.done && last.hand===-1 && last.matched===3)
+    assert.deepEqual(last.now,mirror.now)
+    await picture('offline-seal-prism')
+    await tap('hand-exit')
+    await enter('fix')
+    const again=await read()
+    assert.deepEqual([again.delivered,again.land,again.post],[true,1,0])
+    result.seal={blank,side,mirror,bridge,stopped,turns,again}
   }
-  await unreachable('foldway')
+  await unreachable('seal')
   // The cached build must still be playable after the graphics hardware stops responding.
   {
     const local = new URL(url)
@@ -2249,7 +2294,8 @@ try {
   assert.equal(result.trials.find(t=>t.id==='library')?.hash,'c90c8b19acdb3a23')
   assert.equal(result.trials.find(t=>t.id==='fix')?.hash,'06900c230a03bd9d')
   assert.equal(result.trials.find(t=>t.id==='foldway')?.hash,'1db05ee574d86298')
-  assert.ok(result.trials.length >= 66 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t=>t.id==='seal')?.hash,'8c5c2eb9b708a471')
+  assert.ok(result.trials.length >= 67 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])

@@ -19,6 +19,7 @@ pub mod draft;
 pub mod explore;
 pub mod fix;
 pub mod foldway;
+pub mod seal;
 pub mod harbor;
 pub mod postlight;
 pub mod lab;

@@ -325,16 +325,33 @@ mod tests {
     }
 
     #[test]
-    fn the_ten_cards_in_the_book_pass_the_actual_game_decoder() {
+    fn every_card_decodes_to_the_screen_for_its_article() {
         let b = Book::new();
-        let mut names = vec![];
-        for entry in b.pages.iter().flat_map(|p| &p.items) {
-            if let Ink::Card(s) = entry.ink {
-                let screen = inbox::letter(s, 0).unwrap();
-                names.push(screen.name());
+        let mut routes = vec![];
+        for page in &b.pages {
+            for entry in &page.items {
+                if let Ink::Card(s) = entry.ink {
+                    let screen = inbox::letter(s, 0).expect(page.key);
+                    routes.push((page.key, screen.name()));
+                }
             }
         }
-        assert_eq!(names, ["twins", "righting", "armillary", "explore", "explore", "explore", "fix", "imprint", "reef", "loom"]);
+        assert_eq!(
+            routes,
+            [
+                ("twins", "twins"),
+                ("righting", "righting"),
+                ("mail", "armillary"),
+                ("land", "explore"),
+                ("parallax", "explore"),
+                ("library", "explore"),
+                ("fix", "fix"),
+                ("seal", "seal"),
+                ("cast", "imprint"),
+                ("reef", "reef"),
+                ("loom", "loom"),
+            ]
+        );
     }
 
     #[test]

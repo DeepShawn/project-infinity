@@ -83,6 +83,9 @@ impl Survey {
             "home" if self.fix => "rooms",
             "atlas" if self.fix => "fix",
             "explore" if self.fix => "back",
+            "seal" if self.freight => {
+                if app.spot("hand-next").is_some() { "hand-next" } else { "hand-turn:4" }
+            }
             "chamber" if self.freight => {
                 if app.spot("next").is_some() { "next" } else { "seal-walk" }
             }
@@ -206,6 +209,11 @@ impl Survey {
         // The ferry observation contains only the numeric dial, time,
         // navigation and validation fields. It runs in timed checks only.
         let flight = match view {
+            "seal" if self.freight => {
+                let status = app.peek();
+                if status.contains("\"moving\":true") { return }
+                Some(status)
+            }
             "chamber" if self.freight => {
                 let Some(status) = app.freight_measure() else { return };
                 Some(status)
@@ -309,7 +317,8 @@ impl Survey {
                         }
                     }
                 }
-                for tag in ["call-pick:1","call-post:0","call-next","call-mail","call-hint","call-bridge","seal-pick","drop","back"] {
+                for tag in ["call-pick:1","call-post:0","call-next","call-mail","call-hint","call-bridge","seal-pick","drop","back",
+                    "call-seal","hand-turn:0","hand-turn:4","hand-hint","hand-undo","hand-exit"] {
                     if tag != control && let Some([i,j]) = app.spot(tag).and_then(|r|center(r,size,scale)) {
                         log::info!("PROBE hit {view} {tag} {i} {j} {} {}",size.0,size.1);
                     }

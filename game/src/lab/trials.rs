@@ -17,6 +17,7 @@ const WORDS: &str = "律文与存档";
 pub const TRIALS: &[Trial] = &[
     Trial { id: "bits", group: SHAPES, name: "逐位一致的数学", about: "六万次正弦、对数、乘方。每台设备都必须得到同样的每一位，否则倒流和分享都无从谈起。", run: bits },
     Trial { id: "turns", group: SHAPES, name: "四维旋转", about: "四维空间里有六个旋转平面，可以同时朝两个互不相干的方向转。连转四万次，空间不能走样。", run: turns },
+    Trial { id: "seal", group: SHAPES, name: "四维翻印", about: "转动九十度，起点和终点都安全。金珠会先在哪个角度擦到白楔？", run: seal::trial },
     Trial { id: "slice", group: SHAPES, name: "超立方体的切片", about: "用三维空间去切边长为 2 的超立方体。所有切片的体积加起来，必须正好是 16。", run: slice },
     Trial { id: "cells", group: SHAPES, name: "六种正多胞体", about: "四维里只有六种完美的形状。数它们的顶点和棱，再用切片量出超体积，与公式比较。", run: cells },
     Trial { id: "facets", group: SHAPES, name: "四维拓印", about: "同一块超立方体转向两侧，中层完全一样。用另外两刀分辨方向，再从四封印模来信逐格求解。", run: facets::trial },
@@ -608,6 +609,7 @@ mod parallax;
 mod library;
 mod fix;
 mod foldway;
+mod seal;
 mod righting;
 mod lesson;
 mod dark_star;

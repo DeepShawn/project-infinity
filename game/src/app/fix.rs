@@ -33,6 +33,7 @@ enum Act {
     Hint,
     Go,
     Bridge,
+    Seal,
     Retry,
     From(usize),
     Array(usize),
@@ -242,6 +243,14 @@ impl Receiver {
                 } else {
                     "已请求分享链接"
                 });
+            }
+            Act::Seal => {
+                if let Some(s) = self.stations[k].as_ref()
+                    && s.delivered
+                    && let Some(puzzle) = crate::seal::Seal::story(k)
+                {
+                    return Go::Push(Box::new(super::seal::Workshop::open(puzzle, self.guest)));
+                }
             }
             Act::Bridge => {
                 use super::play::{Origin, Play};

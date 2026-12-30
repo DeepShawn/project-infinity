@@ -37,6 +37,7 @@ if __package__:
     from .field_check import complete as confirm_field
     from .fix_check import complete as confirm_fix
     from .freight_check import complete as confirm_freight
+    from .hand_check import complete as confirm_stamp
     from .lesson_check import complete as confirm_lesson
     from .room_guide_check import complete as confirm_room_guide
     from .twins_check import complete as confirm_twins
@@ -69,6 +70,7 @@ else:
     from field_check import complete as confirm_field
     from fix_check import complete as confirm_fix
     from freight_check import complete as confirm_freight
+    from hand_check import complete as confirm_stamp
     from lesson_check import complete as confirm_lesson
     from room_guide_check import complete as confirm_room_guide
     from twins_check import complete as confirm_twins
@@ -864,6 +866,8 @@ def native(folder, out):
             shutil.copyfile(proof / "righting/righting.json", out / "native-righting.json")
             confirm_twins(proof / "twins")
             shutil.copyfile(proof / "twins/twins.json", out / "native-twins.json")
+            confirm_stamp(proof / "hand")
+            shutil.copyfile(proof / "hand/seal.json", out / "native-seal.json")
             confirm_freight(proof / "freight")
             shutil.copyfile(proof / "freight/foldway.json", out / "native-foldway.json")
             confirm_fix(proof / "fix")

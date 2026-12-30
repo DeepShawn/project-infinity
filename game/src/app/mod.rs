@@ -17,6 +17,7 @@ mod armillary;
 mod twins;
 mod righting;
 mod fix;
+mod seal;
 mod dark_star;
 mod narrows;
 mod panel;

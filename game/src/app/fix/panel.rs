@@ -585,11 +585,12 @@ impl Station {
             BRASS,
         );
         let end = y + h;
-        if r.control(p, end - 52. * u, 0, 2, id("call-land"), "前往广场", true) {
+        let n = if self.delivered { 3 } else { 2 };
+        if r.control(p, end - 52. * u, 0, n, id("call-land"), "前往广场", !self.delivered) {
             return Act::Go;
         }
         let label = if self.delivered {
-            "已送达 · 再走"
+            "再送一次"
         } else {
             "折返增重"
         };
@@ -597,12 +598,15 @@ impl Station {
             p,
             end - 52. * u,
             1,
-            2,
+            n,
             id("call-bridge"),
             label,
             !self.delivered,
         ) {
             return Act::Bridge;
+        }
+        if self.delivered && r.control(p, end - 52. * u, 2, n, id("call-seal"), "四维翻印", true) {
+            return Act::Seal;
         }
         if r.control(p, end, 0, 2, id("call-write"), "我要出题", false) {
             return Act::Compose;

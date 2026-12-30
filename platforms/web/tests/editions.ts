@@ -32,6 +32,8 @@ export async function editions() {
   let disconnected = false
   let brokenEngine = false
   let holdNext = false
+  let holdWorker = false
+  const paused: (() => void)[] = []
   let hangUp: undefined | (() => void)
   let finishTail: undefined | (() => void)
   let transfers = 0
@@ -50,6 +52,15 @@ export async function editions() {
     }
     const bytes = releases[which].get(file)
     if(!bytes){r.writeHead(404);r.end();return}
+    if (holdWorker && file === './sw.js') {
+      // Keep the actual worker request pending. Allow local cache reports,
+      // repairs and all other network requests to proceed independently.
+      paused.push(() => {
+        r.writeHead(200,{'content-type':'text/javascript','cache-control':'no-store'})
+        r.end(bytes)
+      })
+      return
+    }
     if (holdNext && file.endsWith('.zst')) {
       holdNext = false
       transfers++
@@ -103,6 +114,13 @@ export async function editions() {
   return {
     home:'http://localhost:' + at.port + prefix, build, next, total:files.length,
     swap:()=>{which=1},
+    holdUpdate:()=>{holdWorker=true},
+    pending:()=>paused.length,
+    releaseUpdate:()=>{
+      if(!paused.length) throw new Error('没有等待中的更新')
+      holdWorker=false
+      for(const send of paused.splice(0))send()
+    },
     corrupt:(on:boolean)=>{corrupt=on},
     cut:()=>{disconnected=true},
     damageEngine:(on:boolean)=>{brokenEngine=on},

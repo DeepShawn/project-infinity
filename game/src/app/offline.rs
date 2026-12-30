@@ -21,12 +21,13 @@ impl Edition {
     fn changing(&self) -> bool {
         matches!(
             self.phase.as_str(),
-            "inspect" | "download" | "applying" | "repairing"
+            "inspect" | "download" | "applying" | "repairing" | "checking"
         )
     }
     fn line(&self) -> &'static str {
         match self.phase.as_str() {
             "inspect" => "正在核对本机副本…",
+            "checking" => "正在检查更新，可继续游玩",
             "download" => "正在下载，仍可继续游玩",
             "repairing" => "正在重新下载缺少的文件…",
             "applying" => "正在保存进度，随后重开",
@@ -228,6 +229,8 @@ mod tests {
         e.ready = 18;
         assert!(!e.whole() && !e.changing() && !e.line().contains("已备好"));
         e.ready = 19;
+        e.phase = "checking".into();
+        assert!(e.whole() && e.changing() && e.line().contains("可继续游玩"));
         e.candidate = "next".into();
         e.phase = "nosave".into();
         assert!(e.whole() && e.next() && e.line().contains("已取消重开"));

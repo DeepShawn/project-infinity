@@ -40,6 +40,43 @@ test('设置中核对本机文件与更新区 @layout',async({page},info)=>{
   g.clean()
 })
 
+test('联网检查尚未返回时仍能修复本机副本，迟到的新版可用',async({page},info)=>{
+  test.slow()
+  const s=await editions()
+  const g=new Game(page,info)
+  try{
+    await open(g,s)
+    await settings(g)
+    s.swap()
+    s.holdUpdate()
+    await g.tap('check')
+    await expect.poll(s.pending,{timeout:75_000}).toBe(1)
+    await see(page).toMatchObject({phase:'checking',ready:s.total,candidate:''})
+    await g.tap('back')
+    await g.reaches('settings')
+    const removed=await page.evaluate(async()=>{
+      const keys=await caches.keys()
+      if(keys.length!==1)throw new Error(keys.join(','))
+      return (await caches.open(keys[0])).delete('./OFL.txt')
+    })
+    expect(removed).toBe(true)
+    await g.tap('offline')
+    await g.reaches('offline')
+    await expect.poll(()=>state(page),{timeout:12_000}).toMatchObject({phase:'damaged',ready:s.total-1})
+    await g.tap('repair')
+    await see(page).toMatchObject({phase:'checking',ready:s.total,candidate:''})
+    await g.fits(['back'])
+    await g.capture('still-checking')
+    expect(s.pending()).toBe(1)
+    s.releaseUpdate()
+    await see(page).toMatchObject({phase:'ready',ready:s.total,candidate:s.next})
+    await g.fits(['apply','check','back'])
+    expect(s.pending()).toBe(0)
+    expect(await g.screen()).toBe('offline')
+    g.clean()
+  }finally{s.close()}
+})
+
 test('修复离线缺件，拒收校验不符的内容，旧版继续可用',async({page},info)=>{
   test.slow()
   const s=await editions()
