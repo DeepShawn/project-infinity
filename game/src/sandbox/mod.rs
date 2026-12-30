@@ -9,6 +9,7 @@ pub mod book;
 mod clock;
 pub use clock::Clock;
 mod flow;
+pub mod flutter;
 pub mod realm;
 pub mod scenes;
 pub mod scope;

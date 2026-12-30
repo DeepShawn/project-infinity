@@ -1,8 +1,8 @@
-import { local, type Decoder } from './parcels'
+import { reader, type Chunk, type Decoder } from './parcels'
 
-/** One in-flight task, bounded by the packer's cut. Keep the compressed
- * frame until the result arrives so a lost worker never requires another
- * HTTP request. Transferring the output avoids a second copy of plain Wasm. */
+/** The worker keeps the rolling history. If it retires mid-frame, the
+ * compressed prefix can reconstruct it once without fetching more data
+ * or sending duplicate bytes to the streaming compiler. */
 export function decoder() {
   let worker: Worker | undefined
   let retire: (() => void) | undefined
@@ -17,7 +17,11 @@ export function decoder() {
     worker.onmessageerror = close
   } catch { close() }
 
-  const decode: Decoder = async (packed, raw) => {
+  const prefix: Chunk[] = []
+  const read = reader()
+  const decode: Decoder = async (packed, raw, first, last) => {
+    if (first) prefix.length = 0
+    const chunk = { packed, raw, first, last }
     if (worker) {
       const plain = await new Promise<Uint8Array<ArrayBuffer> | undefined>(resolve => {
         const current = worker!
@@ -35,13 +39,22 @@ export function decoder() {
               bytes.byteLength === raw && bytes.buffer.byteLength === raw) finish(new Uint8Array(bytes.buffer))
           else close()
         }
-        try { current.postMessage({ packed, raw }) } catch { close() }
+        try { current.postMessage(chunk) } catch { close() }
       })
-      if (plain) return plain
+      if (plain) {
+        if (last) prefix.length = 0
+        else prefix.push(chunk)
+        return plain
+      }
     }
-    // Give the loading UI a turn between synchronous decodes.
+    // Yield between replays to keep the loading UI responsive.
+    for (const part of prefix) {
+      await new Promise<void>(resolve => setTimeout(resolve, 0))
+      read(part)
+    }
+    prefix.length = 0
     await new Promise<void>(resolve => setTimeout(resolve, 0))
-    return local(packed, raw)
+    return read(chunk)
   }
   return { decode, close }
 }

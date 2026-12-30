@@ -1,21 +1,48 @@
 import { constants, crc32, zstdCompressSync } from 'node:zlib'
-import type { Part } from './src/parcels.ts'
+import { Decompress } from 'fzstd'
+import { frameHeader, type Part } from './src/parcels.ts'
 
-// Release the first 128 KiB of plain Wasm to the streaming compiler early.
-// Grow the window only after that. Each cut stays independently decodable.
+// The transport's retry unit is smaller than the compressor's history.
+// The first group is at most one Zstandard block's worth of plain code.
 export const first = 128 * 1024
-export const limit = 768 * 1024
+export const limit = 2 * first
 export function pack(input: Uint8Array, level = 19) {
-  const frames: Uint8Array[] = []
+  const body = zstdCompressSync(input, { params: {
+    [constants.ZSTD_c_compressionLevel]: level,
+    [constants.ZSTD_c_windowLog]: 20,
+  } })
+  const sizes: number[] = []
+  const plain = Buffer.from(input.buffer, input.byteOffset, input.byteLength)
+  let checked = 0
+  // Observe each decoded block instead of assuming the compressor fills
+  // every block. Its splitter may insert much shorter ones.
+  new Decompress((block, end) => {
+    if (!end) {
+      if (!plain.subarray(checked, checked + block.length).equals(block)) throw Error('Zstd 数据不一致')
+      sizes.push(block.length)
+      checked += block.length
+    }
+  }).push(body, true)
   const parts: Part[] = []
-  let size = first
-  for (let offset = 0; offset < input.byteLength;) {
-    const raw = input.subarray(offset, offset + size)
-    const frame = zstdCompressSync(raw, { params: { [constants.ZSTD_c_compressionLevel]: level } })
-    parts.push([frame.byteLength, raw.byteLength, crc32(frame)])
-    frames.push(frame)
-    offset += raw.byteLength
-    size = Math.min(limit, size * 2)
+  let offset = 0, plainOffset = 0, raw = 0, at = frameHeader(body), last = false
+  function commit() {
+    const slice = body.subarray(offset, at)
+    parts.push([slice.length, raw, crc32(slice), crc32(plain.subarray(plainOffset, plainOffset + raw))])
+    offset = at
+    plainOffset += raw
+    raw = 0
   }
-  return { parts, body: Buffer.concat(frames) }
+  for (const size of sizes) {
+    if (last || size > first) throw Error('Zstd 块异常')
+    if (raw + size > (parts.length ? limit : first)) commit()
+    const header = body.readUIntLE(at, 3)
+    const kind = (header >> 1) & 3
+    if (kind === 3) throw Error('Zstd 保留块')
+    last = !!(header & 1)
+    at += 3 + (kind === 1 ? 1 : header >>> 3)
+    raw += size
+  }
+  if (!last || at !== body.length || checked !== input.byteLength) throw Error('Zstd 分块异常')
+  commit()
+  return { parts, body }
 }

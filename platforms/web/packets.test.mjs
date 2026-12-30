@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { zstdDecompressSync } from 'node:zlib'
 import { pack, first as stride } from './pack.ts'
-import { unpack } from './src/parcels.ts'
+import { frameHeader, reader, unpack } from './src/parcels.ts'
 
 const data = Buffer.alloc(stride * 3 + 11)
 let seed = 56
@@ -106,12 +106,45 @@ test('the progress ring never lights a damaged frame, even with one HTTP chunk',
   assert.deepEqual(ready, [[1, parts.length]])
 })
 
-test('window grows after the first two frames and stays bounded', async () => {
+test('share one bounded history and retain short retry groups, including RLE', async () => {
   const large = Buffer.alloc(4 * 1024 * 1024 + 13, 31)
   const {body, parts} = pack(large)
+  assert.equal(body[5], 80)
   assert.deepEqual(parts.map(p => p[1]),
-    [128,256,512,768,768,768,768,128+13/1024].map(q => q*1024))
+    [128,...Array(15).fill(256),128+13/1024].map(q => q*1024))
   assert.deepEqual(zstdDecompressSync(body),large)
+  const result = await new Response(unpack(stream([body]),parts)).arrayBuffer()
+  assert.deepEqual(Buffer.from(result),large)
+})
+
+test('reject an oversized history or a foreign envelope before passing it to the inflater', () => {
+  const prefix = [40,181,47,253]
+  for (const fields of [[128,81],[128,255],[160,1,0,16,0],[224,1,0,0,0,0,0,0,0],[129,80],[132,80],[128]]) {
+    assert.throws(()=>frameHeader(Uint8Array.from([...prefix,...fields,0,0,0])),TypeError)
+  }
+})
+
+test('catch a damaged expanded group before the downstream reader sees it', async()=>{
+  const forged = parts.map(p=>p.slice())
+  forged[1][3] ^= 1
+  const seen=[]
+  const flow=unpack(stream([body]),forged,undefined,n=>seen.push(n))
+  await assert.rejects(new Response(flow).arrayBuffer(),TypeError)
+  assert.deepEqual(seen,[1])
+})
+
+test('start a clean dictionary after a restart and reject a missing prefix', async()=>{
+  const read = reader()
+  const chunks=[]
+  let offset=0
+  for (const [i, [length, raw]] of parts.entries()) {
+    chunks.push({packed:body.subarray(offset, offset+=length), raw, first:i===0, last:i===parts.length-1})
+  }
+  assert.throws(()=>read(chunks[1]),TypeError)
+  assert.deepEqual(Buffer.from(read(chunks[0])),data.subarray(0, stride))
+  assert.deepEqual(Buffer.concat(chunks.map(read)),data)
+  assert.throws(()=>read(chunks[1]),TypeError)
+  assert.deepEqual(Buffer.concat(chunks.map(read)),data)
 })
 
 test('replace a torn frame at the last verified byte, keeping the stream and its progress', async()=>{

@@ -1,0 +1,72 @@
+[
+  {
+    "basis_points": -295,
+    "first": 213,
+    "rk_first": 213,
+    "peak": 1.00304798,
+    "rk_peak": 1.00304808,
+    "max_delta_au": 1.408e-07,
+    "max_delta_diameters": 4.397e-07,
+    "refinement_au": 4.37e-09
+  },
+  {
+    "basis_points": -294,
+    "first": null,
+    "rk_first": null,
+    "peak": 0.99984491,
+    "rk_peak": 0.99984501,
+    "max_delta_au": 1.407e-07,
+    "max_delta_diameters": 4.384e-07,
+    "refinement_au": 4.37e-09
+  },
+  {
+    "basis_points": 0,
+    "first": null,
+    "rk_first": null,
+    "peak": 0.0,
+    "rk_peak": 0.0,
+    "max_delta_au": 1.206e-07,
+    "max_delta_diameters": 0.0,
+    "refinement_au": 3.92e-09
+  },
+  {
+    "basis_points": 100,
+    "first": null,
+    "rk_first": null,
+    "peak": 0.36752026,
+    "rk_peak": 0.36752028,
+    "max_delta_au": 1.206e-07,
+    "max_delta_diameters": 1.757e-07,
+    "refinement_au": 3.8e-09
+  },
+  {
+    "basis_points": 263,
+    "first": null,
+    "rk_first": null,
+    "peak": 0.99637947,
+    "rk_peak": 0.9963795,
+    "max_delta_au": 1.216e-07,
+    "max_delta_diameters": 5.115e-07,
+    "refinement_au": 3.67e-09
+  },
+  {
+    "basis_points": 264,
+    "first": 214,
+    "rk_first": 214,
+    "peak": 1.00035935,
+    "rk_peak": 1.00035938,
+    "max_delta_au": 1.218e-07,
+    "max_delta_diameters": 5.138e-07,
+    "refinement_au": 3.67e-09
+  },
+  {
+    "basis_points": 300,
+    "first": 209,
+    "rk_first": 209,
+    "peak": 1.14458914,
+    "rk_peak": 1.14458917,
+    "max_delta_au": 1.272e-07,
+    "max_delta_diameters": 5.986e-07,
+    "refinement_au": 3.65e-09
+  }
+]

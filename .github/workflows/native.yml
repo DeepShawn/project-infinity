@@ -153,9 +153,9 @@ jobs:
       - name: X11 断星试走、反号误解、复通与调回
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/detour_check.py target/release/infinity proof/detour
-      - name: X11 双生旋量、双路干涉与反相
+      - name: X11 双生旋量与引力蝴蝶，独立窗口复测
         if: runner.os == 'Linux'
-        run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/spin_check.py target/release/infinity proof/spin
+        run: bash tools/window-pair.sh target/release/infinity proof spin wings
       - name: X11 万象星盘起航、换序与复原
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/armillary_check.py target/release/infinity proof/armillary

@@ -48,6 +48,7 @@ jobs:
           cargo run --locked --quiet -p inf-game --example twins | python3 benchmarks/twins.py
           cargo run --locked --quiet -p inf-game --example parallax | python3 benchmarks/parallax.py
           cargo run --locked --quiet -p inf-core --example cadence | python3 benchmarks/cadence.py | diff -u docs/benchmark/rates-0.44.0/readings.json -
+          cargo run --locked --quiet -p inf-game --example flutter | python3 benchmarks/flutter.py
           cargo run --locked --quiet -p inf-game --example seal | python3 benchmarks/seal.py
           cargo run --locked --quiet -p inf-game --example fix | python3 benchmarks/fix.py | diff -u docs/benchmark/fix-0.41.0/oracle.json -
           cargo run --locked --quiet -p inf-game --example foldway | python3 benchmarks/foldway.py | diff -u docs/benchmark/foldway-0.42.0/measure.json -
@@ -355,7 +356,16 @@ jobs:
         env:
           INFINITY_DESKTOP: ${{ github.workspace }}/target/debug/infinity
         working-directory: platforms/web
-        run: npx playwright test --project=phone-webgl --workers=1 --retries=0 --grep @travel tests/journey.spec.ts tests/relay.spec.ts tests/ferry-trip.spec.ts tests/loom-trip.spec.ts tests/imprint.spec.ts tests/reef.spec.ts tests/detour.spec.ts
+        # Use the same Mesa ICD as the mobile WebGL shards. The browser
+        # and the native receiver run successively on the same runner.
+        # Keep the actual adapter and each @travel duration in the artifact.
+        run: |
+          icd=$(dpkg-query -L mesa-vulkan-drivers:amd64 | grep -E '/icd[.]d/lvp_icd([.]x86_64)?[.]json$')
+          test -r "$icd"
+          export VK_DRIVER_FILES="$icd" LP_NUM_THREADS=2
+          export PLAYWRIGHT_JSON_OUTPUT_FILE=test-results/transfer-browsers.json
+          echo "Travel · $VK_DRIVER_FILES"
+          npx playwright test --project=phone-webgl --workers=1 --retries=0 --grep @travel tests/journey.spec.ts tests/relay.spec.ts tests/ferry-trip.spec.ts tests/loom-trip.spec.ts tests/imprint.spec.ts tests/reef.spec.ts tests/detour.spec.ts --reporter=list,json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: web-travel, path: platforms/web/test-results, if-no-files-found: error }
       - if: failure() || cancelled()

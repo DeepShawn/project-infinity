@@ -16,6 +16,7 @@ pub(super) struct Survey {
     caustic: bool,
     guide: bool,
     rates: bool,
+    wings: bool,
     room_guide: bool,
     lesson: bool,
     parallax: bool,
@@ -49,6 +50,7 @@ impl Survey {
                 documents: plan.stop.is_some() && std::env::var_os("INFINITY_DOCUMENT_TEST").is_some(),
                 armillary: plan.stop.is_some() && std::env::var_os("INFINITY_ARMILLARY_TEST").is_some(),
                 lesson,
+                wings: plan.stop.is_some() && std::env::var_os("INFINITY_WINGS_TEST").is_some(),
                 rates: plan.stop.is_some() && std::env::var_os("INFINITY_RATES_TEST").is_some(),
                 freight,
                 fix: freight || plan.stop.is_some() && std::env::var_os("INFINITY_FIX_TEST").is_some(),
@@ -82,6 +84,10 @@ impl Survey {
         crate::simulator::submitted(app.r.presented());
         let view = app.screen();
         let control = match view {
+            "home" if self.wings => "table",
+            "sandbox" if self.wings && app.spot("butterfly").is_some() => "butterfly",
+            "sandbox" if self.wings && app.spot("flutter-back").is_some() => "flutter-back",
+            "sandbox" if self.wings => "back",
             "home" if self.rates => "set",
             "settings" if self.rates => "rates",
             "rates" if self.rates && app.spot("pace-erase").is_some() => "pace-erase",
@@ -215,6 +221,11 @@ impl Survey {
         // The ferry observation contains only the numeric dial, time,
         // navigation and validation fields. It runs in timed checks only.
         let flight = match view {
+            "sandbox" if self.wings && control!="butterfly" => {
+                let report = app.peek();
+                if report.contains("\"stop\":\"pending\"") { return }
+                Some(report)
+            }
             "rates" if self.rates => Some(app.peek()),
             "seal" if self.freight => {
                 let status = app.peek();
@@ -309,6 +320,15 @@ impl Survey {
                     && let Some(pt) = app.spot("close-inbox").and_then(|r| center(r, size, scale))
                 {
                     log::info!("PROBE hit home close-inbox {} {} {} {}", pt[0], pt[1], size.0, size.1);
+                }
+            }
+            if self.wings && let Some(report) = &next.flight {
+                log::info!("PROBE measure {view} {report}");
+                for tag in ["flutter-zero","flutter-step:1","flutter-star:0","flutter-time","flutter-first",
+                    "flutter-w","flutter-add","flutter-switch","flutter-try"] {
+                    if let Some([i,j]) = app.spot(tag).and_then(|r|center(r,size,scale)) {
+                        log::info!("PROBE hit {view} {tag} {i} {j} {} {}",size.0,size.1);
+                    }
                 }
             }
             if self.rates {

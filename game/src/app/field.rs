@@ -16,6 +16,7 @@ const START: f32 = 0.12;
 const BUTTONS: &[u64] = &[
     id("back"),
     id("pause"),
+    id("flutter-back"),
     id("close-view"),
     id("stamp-back"),
     id("orbit-back"),

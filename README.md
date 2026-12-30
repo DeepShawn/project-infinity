@@ -16,6 +16,8 @@
 
 **[网页黑屏时](https://deepshawn.github.io/project-infinity/wiki.html#softdraw)**　[用纸上星海开始](https://deepshawn.github.io/project-infinity/?gpu=paper)。不用清空网站数据。仍在原来的浏览器里打开，沙盒恢复后轻点右侧时间杆的圆钮继续。软件绘制采用省电画质，性能测试请看[实验室](https://deepshawn.github.io/project-infinity/lab.html?gpu=paper#film)。
 
+**[引力蝴蝶](https://deepshawn.github.io/project-infinity/wiki.html#flutter)**　在沙盒的「开端」推两颗星，看第三颗星如何离开原来的轨迹。拖动距离曲线，进入任意一拍，把两种未来都带进时间树。想从自己的星系起步，到「存取」里打开同名入口。
+
 **[帧率记录](https://deepshawn.github.io/project-infinity/wiki.html#rates)**　从首页设置点右上角，开始后退回去玩。回到「记录中」拖图看卡顿发生时的场景和画质。可把逐秒数据存为 CSV，拿同一段操作比较不同画质。默认关闭。
 
 **[四维翻印](https://deepshawn.github.io/project-infinity/wiki.html#seal)**　方印送到了，模子却像另一只手。点「四维翻印」或[直接打开空台](https://deepshawn.github.io/project-infinity/#w=4oieVwE8RA62DAwBSEFORAYBAP8CA_w)。把三颗实珠转进同色空环。先试试只动 XY、YZ，再把珠子转进 W。留心起点和终点之间的白楔。点「出题」，可以把 72 种题目中的任意一种寄给朋友。

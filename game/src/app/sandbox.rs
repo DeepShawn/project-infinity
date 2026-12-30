@@ -8,6 +8,7 @@ mod ruled;
 mod compass;
 mod needle;
 mod lever;
+mod wings;
 
 use super::{Cx, Go, Reply, Screen, pen::*, scribe::{Order, Scribe}, touch::*, work::Done};
 use crate::{explore::path::{length, span}, sandbox::{*, book::Shelf, realm, scenes::{self, Recipe, SCENES, WIDE}, view::{Painter, Plan}}};
@@ -24,10 +25,10 @@ struct Drag { id: i64, from: V3, to: V3, body: Option<u32> }
 
 /// Additional experiments can never claim a persistent sandbox slot.
 #[derive(Clone, Copy)]
-enum Visit { Crossing, Trial, Dark, Narrows }
+enum Visit { Crossing, Trial, Dark, Narrows, Flutter }
 impl Visit {
     fn name(self) -> &'static str {
-        match self { Self::Crossing => "渡星沙盒", Self::Trial => "校样沙盒", Self::Dark => "暗星沙盒", Self::Narrows => "双星沙盒" }
+        match self { Self::Crossing => "渡星沙盒", Self::Trial => "校样沙盒", Self::Dark => "暗星沙盒", Self::Narrows => "双星沙盒", Self::Flutter => "蝴蝶沙盒" }
     }
     fn file(self) -> &'static str {
         match self {
@@ -35,10 +36,12 @@ impl Visit {
             Self::Trial => "infinity-trial.infinity",
             Self::Dark => "infinity-dark.infinity",
             Self::Narrows => "infinity-binary.infinity",
+            Self::Flutter => "infinity-flutter.infinity",
         }
     }
 }
 pub struct Sandbox {
+    wings: Option<Box<wings::Table>>,
     clock: Clock,
     handle: lever::Lever,
     needle: needle::Needle,
@@ -50,7 +53,7 @@ pub struct Sandbox {
     desk: Option<Scribe>, stage: Stage, shelf: Option<Shelf>, pages: f32, /** A page was thrown away and the shelf has to be written down. */ lost_page: bool,
     /** The laws this scene began with. */ first: Laws, /** Whether the view still has to be fitted to the screen. */ fit: bool,
     tool: Option<usize>, size: [f64; TOOLS.len()], pick: Option<u32>, aim: bool, drag: Option<Drag>, plan: Plan,
-    sheet: Sheet, said: Vec<(String, f32)>, heard: bool, kept: f32, sing: f32, tray: f32, glide: f32, lean: bool, compass: compass::Compass, count: u32, notch: i32, buzz: u32, t: f32, taught: f32, loud: f32, spin: [f64; 2],
+    line_page: usize, sheet: Sheet, said: Vec<(String, f32)>, heard: bool, kept: f32, sing: f32, tray: f32, glide: f32, lean: bool, compass: compass::Compass, count: u32, notch: i32, buzz: u32, t: f32, taught: f32, loud: f32, spin: [f64; 2],
 }
 const EARTH: f64 = 3.003e-6;
 const C: f64 = 63_241.077;
@@ -68,7 +71,7 @@ impl Sandbox {
         let far = eye.d();
         let size = std::array::from_fn(|i| m::ln(TOOLS[i].range(far, &w.unit).1));
         let first = Recipe { grains: 0, ..w.recipe }.build().laws;
-        Sandbox { needle: needle::Needle::default(), clock: Clock::default(), handle: lever::Lever::default(), hunt:false, visit:None, spark:None, guest: false, w, eye, first, fit: false, art: Painter::new(), tan: [0.3, 0.62], win: [0.0, 0.0, 1.0, 1.0], open: 0.0, placed: false, part: 0.86, desk: None, stage: Stage::default(), shelf: None, pages: 0.0, lost_page: false, tool: None, size, pick: None, aim: false, drag: None, plan: Plan::default(), sheet: Sheet::None, said: vec![], heard: false, kept: 0.0, sing: 0.0, tray: 0.0, glide: 0.0, lean: false, compass: compass::Compass::default(), count: 0, notch: 1, buzz: 0, t: 0.0, taught: 0.0, loud: 0.0, spin: [0.0; 2] }
+        Sandbox { line_page:0, wings: None, needle: needle::Needle::default(), clock: Clock::default(), handle: lever::Lever::default(), hunt:false, visit:None, spark:None, guest: false, w, eye, first, fit: false, art: Painter::new(), tan: [0.3, 0.62], win: [0.0, 0.0, 1.0, 1.0], open: 0.0, placed: false, part: 0.86, desk: None, stage: Stage::default(), shelf: None, pages: 0.0, lost_page: false, tool: None, size, pick: None, aim: false, drag: None, plan: Plan::default(), sheet: Sheet::None, said: vec![], heard: false, kept: 0.0, sing: 0.0, tray: 0.0, glide: 0.0, lean: false, compass: compass::Compass::default(), count: 0, notch: 1, buzz: 0, t: 0.0, taught: 0.0, loud: 0.0, spin: [0.0; 2] }
     }
     /// Do not overwrite the player's world or the last received parcel.
     pub(super) fn crossing(w: &World, tier: usize) -> Option<Self> {
@@ -558,8 +561,13 @@ impl Sandbox {
                     let left=l+(i/k) as f32*(wide+22.*u);
                     let cy=top+(i%k) as f32*row+0.5*row;
                     let hh=(row-2.*u).min(41.*u).max(32.);
-                    if p.pill(id("axiom"),left-6.*u,cy-hh*0.5,wide+12.*u,hh,"世界校样",true) {
+                    let half = (wide + 6.*u) * 0.5;
+                    if p.pill(id("axiom"),left-6.*u,cy-hh*0.5,half,hh,"世界校样",true) {
                         return Go::Push(Box::new(super::axiom::Desk::open(cx.host)))
+                    }
+                    if p.pill(id("butterfly"),left+half,cy-hh*0.5,half,hh,"引力蝴蝶",true) {
+                        self.flutter_open(true);
+                        return Go::Stay
                     }
                 }
                 for (i, s) in SCENES.iter().enumerate() {
@@ -634,13 +642,30 @@ impl Sandbox {
                 words = p.pill(id("again"), r - bw2, top, bw2, 36.0 * u, "从头重演", false);
                 export = p.pill(id("export"), l, top + 46.0 * u, bw2, 36.0 * u, "存成文件", false);
                 import = p.pill(id("import"), r - bw2, top + 46.0 * u, bw2, 36.0 * u, "打开文件", false);
-                let y0 = top + 108.0 * u;
-                p.text(l, y0, 12.5 * u, "时间线", Align::Left, of(BRASS, 0.9));
-                let step = ((y + bh - 12.0 * u - y0 - 8.0 * u) / 8.0).min(38.0 * u);
+                // The 32-high pill has a 40-unit touch target. Reserve that
+                // whole strip, then page the line list on short screens.
+                let y0 = top + 107.0 * u;
+                if !self.hunt && p.pill(id("flutter"),r-136.*u,y0-16.*u,136.*u,32.*u,"引力蝴蝶",false) {
+                    self.flutter_open(false);
+                    return Go::Stay
+                }
+                let first = y0 + 24.0 * u;
+                let step = 42.0 * u;
+                let rows = ((y + bh - 8.0 * u - first) / step).floor().max(1.) as usize;
+                let pages = self.w.many.lines.len().div_ceil(rows).max(1);
+                self.line_page = self.line_page.min(pages - 1);
+                if pages > 1 {
+                    let text = format!("换页 {}/{}",self.line_page+1,pages);
+                    if p.pill(id("line-page"),l,y0-16.*u,(r-l-148.*u).min(132.*u),32.*u,&text,false) {
+                        self.line_page = (self.line_page+1)%pages;
+                    }
+                } else {
+                    p.text(l, y0+4.*u, 12.5 * u, "时间线", Align::Left, of(BRASS, 0.9));
+                }
                 let mut drop = None;
                 let mut enter = None;
-                for (i, t) in self.w.many.lines.iter().enumerate() {
-                    let cy = y0 + 8.0 * u + (i as f32 + 0.5) * step;
+                for (i, t) in self.w.many.lines.iter().enumerate().skip(rows*self.line_page).take(rows) {
+                    let cy = first + ((i%rows) as f32 + 0.5) * step;
                     let me = i == self.w.many.active;
                     let q = p.press(nth(id("line"), i), l - 6.0 * u, cy - 0.5 * step, r - l - 36.0 * u, step);
                     p.ui.disc(l + 6.0 * u, cy, 3.6 * u, of(if me { BRASS } else { IVORY }, if me { 1.0 } else { 0.4 }));
@@ -748,22 +773,25 @@ fn emblem(p: &mut Pen, s: &str, x: f32, y: f32, r: f32) {
 impl Screen for Sandbox {
     fn name(&self) -> &'static str { "sandbox" }
     fn chapter(&self) -> String {
+        if self.wings.is_some() { return "flutter".into() }
         if self.hunt { return "letter".into() }
         match self.visit {
             Some(Visit::Trial) => "axiom",
             Some(Visit::Crossing) => "harbor",
             Some(Visit::Dark) => "dark",
             Some(Visit::Narrows) => "burn",
+            Some(Visit::Flutter) => "flutter",
             None => "sandbox",
         }.into()
     }
     fn checkpoint(&self) -> Option<&'static str> { (!self.hunt && self.visit.is_none()).then_some(self.slot()) }
     fn optics_measure(&self) -> Option<String> {
-        if self.w.lever != 0. || self.sheet != Sheet::None || self.desk.is_some() { return None }
+        if self.wings.is_some() || self.w.lever != 0. || self.sheet != Sheet::None || self.desk.is_some() { return None }
         Some(format!(r#"{{"needle":{},"tick":{},"hash":"{:016x}","lg":{},"selected":{}}}"#,
             self.needle.peek(),self.w.tick(),inf_spacetime::World::hash(self.w.now()),self.eye.lg,self.pick.is_some()))
     }
     fn peek(&self) -> String {
+        if let Some(table) = &self.wings {return table.peek(&self.w)}
         let c = self.w.now();
         let needle = self.needle.peek();
         let signal = if self.lean { self.compass.signal.code() } else { "off" };
@@ -781,6 +809,7 @@ impl Screen for Sandbox {
     fn back(&mut self, _: &mut Cx, _: &Reply) { self.heard = false; self.art.lost() }
     fn done(&mut self, cx: &mut Cx, id: u64, d: &mut Done) -> bool { self.art.done(cx.r, id, d) }
     fn event(&mut self, cx: &mut Cx, e: &Event2) {
+        if self.wings.is_some() { return }
         match e {
             Event2::File { data, .. } => {
                 let tier = cx.gov.tier;
@@ -791,6 +820,7 @@ impl Screen for Sandbox {
         }
     }
     fn frame(&mut self, cx: &mut Cx) -> Go {
+        if self.wings.is_some() { return self.flutter_frame(cx) }
         // ---- the window ----
         // While one writes, the universe goes on above the desk or beside it.
         let to = if self.desk.is_some() { 1.0 } else { 0.0 };

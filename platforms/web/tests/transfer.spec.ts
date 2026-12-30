@@ -206,7 +206,8 @@ test('解压线程不可用或中途退出仍能启动，完成后释放 @range'
           task.addEventListener('message',()=>state.done++)
           const post=task.postMessage.bind(task)
           task.postMessage=(m:unknown)=>{
-            if(++state.requests===2 && selected==='exit'){
+            state.requests++
+            if((state.requests===2 && selected==='exit') || (state.requests===19 && selected==='late')){
               stop()
               return
             }
@@ -218,7 +219,7 @@ test('解压线程不可用或中途退出仍能启动，完成后释放 @range'
         },
       })
   })
-  for (const mode of ['normal','blocked','exit'] as const) {
+  for (const mode of ['normal','blocked','exit','late'] as const) {
     const game=new Game(page,info)
     await game.open('&inflate='+mode)
     await game.reaches('home')
@@ -226,7 +227,8 @@ test('解压线程不可用或中途退出仍能启动，完成后释放 @range'
     await expect(page.locator('#ticks .lit')).toHaveCount(n)
     const state=await page.evaluate(()=>(window as unknown as {inflation:unknown}).inflation)
     expect(state).toEqual(mode==='blocked'?{created:1,requests:0,done:0,retired:0}:
-      mode==='exit'?{created:1,requests:2,done:1,retired:1}:{created:1,requests:n,done:n,retired:1})
+      mode==='exit'?{created:1,requests:2,done:1,retired:1}:
+      mode==='late'?{created:1,requests:19,done:18,retired:1}:{created:1,requests:n,done:n,retired:1})
     game.clean()
   }
 })
