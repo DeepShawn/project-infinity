@@ -8,6 +8,8 @@ use std::collections::HashMap;
 use wgpu::*;
 
 mod visibility;
+#[cfg(test)]
+pub(crate) mod suncheck;
 use visibility::{Bounds, Frustum};
 
 #[derive(Clone, Copy, Debug)]
@@ -16,6 +18,9 @@ pub struct LandView<'a> {
     pub planet: u64, pub cam: Camera, pub radius: f64,
     pub tiles: &'a [TileId], /** Opacity of the ground: below 1 the disc drawn by the space layer shows through. */ pub fade: f32,
     pub sun: V3, pub sun_color: [f32; 3], pub bright: f32,
+    /// True angular sizes for an observer in the rotating surface frame.
+    pub solar: Option<inf_universe::eclipse::Sunlight>,
+    pub filtered: bool,
     /// Scattering colour times density, height over which air thins.
     pub air: [f32; 3], pub scale: f64, pub cloud: f32, pub cloud_tint: [f32; 3], pub cloud_height: f64,
     pub seed: f32, /** 0 none, 1 water, 2 lava. */ pub sea: u8, pub plant: [f32; 3], /** Whether the life map belongs to this planet. */ pub living: bool, /** How strongly the lands of its nations are coloured. */ pub realm: f32,
@@ -27,7 +32,7 @@ pub struct LandView<'a> {
 }
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-struct U { c: Cam, beta: [f32; 4], size: [f32; 4], sun: [f32; 4], color: [f32; 4], up: [f32; 4], cloud: [f32; 4], look: [f32; 4], sky: [f32; 4], plant: [f32; 4], more: [f32; 4], shift: [f32; 4], base: [f32; 4], wind: [f32; 4], casts: [f32; 4], herd: [f32; 4], open: [f32; 4], streets: [[f32; 4]; 3], tide: [[f32; 4]; 2], cast: [[[f32; 4]; 4]; 3] }
+struct U { c: Cam, beta: [f32; 4], size: [f32; 4], sun: [f32; 4], color: [f32; 4], up: [f32; 4], cloud: [f32; 4], look: [f32; 4], sky: [f32; 4], plant: [f32; 4], more: [f32; 4], shift: [f32; 4], base: [f32; 4], wind: [f32; 4], casts: [f32; 4], herd: [f32; 4], open: [f32; 4], streets: [[f32; 4]; 3], tide: [[f32; 4]; 2], disc: [f32; 4], moon: [f32; 4], cast: [[[f32; 4]; 4]; 3] }
 static VERT: [VertexAttribute; 4] = vertex_attr_array![0 => Float32x3, 1 => Float32, 2 => Snorm8x4, 3 => Unorm8x4];
 static TILE: [VertexAttribute; 2] = vertex_attr_array![4 => Float32x4, 5 => Float32x4];
 
@@ -146,8 +151,12 @@ impl Land {
         let texel = |i: usize| w.and_then(|w| w.casts[i].map(|c| (2.0 * c.range / w.side.max(1) as f64) as f32)).unwrap_or(1.0);
         let wrap = |p: V3| f(V3 { x: p.x.rem_euclid(512.0), y: p.y.rem_euclid(512.0), z: p.z.rem_euclid(512.0) }, 0.0);
         let [diag, mixed] = v.tide.coefficients();
+        let (edge, shadow, moon) = v.solar.map_or((0.0052, V3::ZERO, 0.), |s| s.chords());
+        let px = 2. * v.cam.tan[0] / size.0.max(1) as f64;
         let u = U {
             tide: [c(diag, v.tide.bound() as f32), c(mixed, 0.)],
+            disc: [edge as f32, px as f32, v.filtered as u8 as f32, 0.],
+            moon: f(shadow, moon as f32),
             streets: w.and_then(|w| w.streets).map_or([[0.0; 4]; 3], |t| [
                 f(t.centre - v.cam.eye, t.radius as f32), f(t.x, t.first as f32), f(t.z, t.pitch as f32),
             ]),

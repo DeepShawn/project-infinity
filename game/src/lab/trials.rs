@@ -41,6 +41,7 @@ pub const TRIALS: &[Trial] = &[
     Trial { id: "tree", group: PULL, name: "树与逐对求和", about: "一千两百颗星，两两相加要一百四十万次。用树只要一小部分，误差必须小于百分之一。", run: tree },
     Trial { id: "crash", group: PULL, name: "碰撞守恒", about: "两颗行星迎面相撞，碎成许多块。质量和动量一点也不能少。", run: crash },
     Trial { id: "tide", group: PULL, name: "日月与潮线", about: "在岫舟丙的镜滩等十个小时，分开计算每个天体的贡献。看潮水何时越过滩头，逐分钟试走三段水路。", run: tide::trial },
+    Trial { id: "dayfall", group: PULL, name: "月影入城", about: "走到三座城的街上，同一秒能看见多少太阳？看看忽略站位会差多少。", run: dayfall::trial },
     Trial { id: "umbra", group: PULL, name: "三城同刻", about: "在同一颗星球推演两种历史，比较星仪的位置。逐秒寻找两地日面遮光率相等的时刻，用积分复核。", run: umbra::trial },
     Trial { id: "gates", group: SPACE, name: "穿门再穿回来", about: "三千扇大小不一、朝向任意的门。走过去再走回来，必须站在原处；也不能把人变成镜像。", run: gates },
     Trial { id: "fall", group: SPACE, name: "永远下落", about: "地上一扇门，天上一扇门，连在一起。小球落了十秒还没落地，速度正好是 g 乘以十秒。", run: fall },
@@ -619,6 +620,7 @@ mod meridian;
 mod ruler;
 mod tide;
 mod umbra;
+mod dayfall;
 mod kin;
 mod prism;
 mod horizon;

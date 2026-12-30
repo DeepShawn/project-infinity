@@ -20,6 +20,8 @@ struct U {
     south: vec4<f32>,  // the other avenue; w: row spacing
     tide_diag: vec4<f32>, // quadratic (xx, yy, zz) in metres, w: maximum displacement
     tide_mix: vec4<f32>,  // quadratic (xy, yz, zx), already doubled
+    disc: vec4<f32>,   // chord of star's angular radius, pixel, solar filter, unused
+    moon: vec4<f32>,   // unit direction and chord of angular radius (zero without a companion)
     shade: array<mat4x4<f32>, 3>,
 };
 @group(0) @binding(0) var<uniform> u: U;

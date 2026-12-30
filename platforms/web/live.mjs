@@ -194,7 +194,7 @@ try {
     const articles=await book.locator('article:visible').count()
     const stations=await book.locator('.stations a').count()
     const answers=await book.locator('details.answer[open]').count()
-    assert.ok(articles>=73)
+    assert.ok(articles>=74)
     assert.equal(stations,24)
     assert.equal(answers,0)
     assert.equal(await book.locator('#edition').textContent(),result.build)
@@ -948,6 +948,43 @@ try {
     for (const k of ['time', 'light', 'works', 'mask', 'pair', 'captured', 'match', 'names']) assert.deepEqual(recalled[k], plate[k])
     result.umbra = {past, twins, plate, recalled}
     await picture('offline-negative')
+    // Walk to the site of the original instrument, use the actual street clock,
+    // and check the separate half-sun album across an offline restart.
+    await tap('day-book')
+    await watch('dayBook',true)
+    await tap('sun-west')
+    await enter('explore')
+    await watch('solid',true)
+    const street=await read()
+    assert.equal(street.day.open,true)
+    assert.equal(street.day.second,439)
+    assert.ok(street.day.area>0.74 && street.day.area<0.80)
+    await picture('offline-day-start')
+    await tap('sun-view')
+    await page.waitForFunction(()=>!JSON.parse(window.infinity.game.peek()).day.lens)
+    await picture('offline-day-street')
+    await tap('sun-view')
+    await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).day.lens)
+    for(let i=440;i<=445;i++){
+      await tap('sun-more')
+      await page.waitForFunction(t=>JSON.parse(window.infinity.game.peek()).day.second===t,i)
+    }
+    const half=(await read()).day
+    assert.ok(half.take && !half.run && half.area>=.485 && half.area<=.515)
+    await picture('offline-day-half')
+    await tap('sun-take')
+    await enter('umbra')
+    await watch('dayBook',true)
+    const kept=await read()
+    assert.deepEqual(kept.prints,[-1,-1,445])
+    await picture('offline-day-prints')
+    const revisited=await returnToSky()
+    assert.deepEqual(kept.prints,revisited.prints)
+    assert.equal(revisited.damaged,false)
+    assert.equal(revisited.captured,true)
+    assert.equal(revisited.time,439)
+    result.dayfall={first:street.day,half,kept,revisited}
+    await unreachable('dayfall')
   }
   {
     // The message is a recipe for reproducing a solid. Leave the original
@@ -2395,7 +2432,8 @@ try {
   assert.equal(result.trials.find(t=>t.id==='foldway')?.hash,'1db05ee574d86298')
   assert.equal(result.trials.find(t=>t.id==='seal')?.hash,'8c5c2eb9b708a471')
   assert.equal(result.trials.find(t=>t.id==='flutter')?.hash,'bb5b92dda12eb041')
-  assert.ok(result.trials.length >= 68 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t=>t.id==='dayfall')?.hash,'6f7830c2aba89e2c')
+  assert.ok(result.trials.length >= 69 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])

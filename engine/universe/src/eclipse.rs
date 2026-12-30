@@ -7,6 +7,9 @@ use crate::{
 };
 use inf_core::{V3, m};
 
+mod ground;
+pub use ground::{Discs, Sunlight};
+
 /// Fraction of the unit disc occluded by another circle. The large circle
 /// can be tens of times wider. Evaluate each circular segment on its own
 /// to avoid subtracting a large triangle from an almost equal sector.
@@ -79,6 +82,11 @@ impl Sky {
 
     /// Observer position in metres from the planet centre.
     pub fn observe(self, position: V3) -> Option<View> {
+        self.discs(position).map(|d| d.view)
+    }
+
+    /// Keep the unit rays in double precision through observer subtraction.
+    pub fn discs(self, position: V3) -> Option<Discs> {
         let eye = position * (1. / AU);
         let a = self.light - eye;
         let b = self.shade - eye;
@@ -105,12 +113,16 @@ impl Sky {
         } else {
             [separation, 0.]
         };
-        Some(View {
-            centre,
-            radius,
-            covered: overlap(separation, radius),
-            sun_radius: sr,
-            altitude: m::asin(sun.dot(zenith)),
+        Some(Discs {
+            sun,
+            moon,
+            view: View {
+                centre,
+                radius,
+                covered: overlap(separation, radius),
+                sun_radius: sr,
+                altitude: m::asin(sun.dot(zenith)),
+            },
         })
     }
 }

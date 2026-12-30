@@ -8,6 +8,15 @@ use crate::{
 use inf_core::{M4, Quat, V4, v3, v4};
 use inf_spacetime::Gate;
 
+#[test]
+fn measure_actual_solar_silhouettes() {
+    let mut display = screen();
+    crate::land::suncheck::compare(display.extent(), |frame| {
+        assert!(display.render(frame));
+        display.pixels().unwrap().to_vec()
+    });
+}
+
 fn screen() -> Display {
     let mut r = Display::paper(
         121,

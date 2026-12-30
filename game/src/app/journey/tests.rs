@@ -873,6 +873,35 @@ fn a_lens_album_replays_each_exposure_and_does_not_upgrade_an_older_bag() {
 }
 
 #[test]
+fn street_album_is_optional_and_each_exposure_replays_on_import() {
+    use crate::umbra::dayfall::{Album, SLOT, tests::samples};
+    let mut h = Quiet::default();
+    let mut p = Profile::default();
+    let old = Pack::collect(&h, &p).unwrap();
+    let (n, shots) = samples();
+    let mut a = Album::default();
+    for (i, shot) in shots.into_iter().enumerate() {
+        assert!(a.keep(&n, i, shot));
+    }
+    h.save(SLOT, Some(&a.write()));
+    let pack = Pack::collect(&h, &p).unwrap();
+    assert_eq!(pack.base.get::<u16>(PASS), Ok(Some(24)));
+    assert_eq!(pack.info.half, Some(3));
+    let mut older = pack.base.clone();
+    older.put(PASS, &WITH_LENS);
+    assert!(Pack::inspect(older).is_none());
+    let mut spliced = pack.base.clone();
+    let (_, frame) = spliced.chunks.iter_mut().find(|(key, _)| *key == tag(b"HALF")).unwrap();
+    *frame = Album::default().write();
+    assert!(Pack::inspect(spliced).is_none());
+    assert!(switch(&mut h, &mut p, Some(old)));
+    assert!(h.load(SLOT).is_none());
+    assert!(required(&Pack::collect(&h, &p).unwrap().base) < 24);
+    assert!(switch(&mut h, &mut p, Some(pack)));
+    assert_eq!(Album::read(&h.load(SLOT).unwrap()), Some(a));
+}
+
+#[test]
 fn minimum_reader_ignores_document_order() {
     use std::collections::BTreeSet;
     let mut tags = BTreeSet::from([PASS]);
@@ -887,7 +916,7 @@ fn minimum_reader_ignores_document_order() {
     let mut s = Save::new(Kind::Profile);
     for (_, code, _) in FILES.into_iter().rev() {
         s.put(code, &0_u16);
-        assert_eq!(required(&s), WITH_LENS);
+        assert_eq!(required(&s), WITH_DAY);
     }
 }
 

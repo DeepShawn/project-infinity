@@ -12,6 +12,7 @@ use inf_renderer::{Align, Look};
 use inf_universe::{atom, galaxy::Form, planet::Climate, rules::Rules, system::{AU, Where}};
 
 mod bearing;
+pub(super) mod dayfall;
 mod glass;
 mod waypoint;
 
@@ -21,6 +22,7 @@ pub struct Explore {
     delivery: Option<super::letter::Delivery>,
     glass: Option<Box<glass::Scope>>,
     survey: bool,
+    day: Option<Box<dayfall::Finder>>,
     pub(super) subject: Option<town::Subject>,
     pub x: Explorer, pub(super) c: Canvas, pub(super) tan: [f64; 2], cores: Vec<Core>,
     /// The animal somebody has touched.
@@ -59,7 +61,7 @@ impl Explore {
         let cores = quest::cores(x.home, x.own);
         let rules = x.own.unwrap_or(Rules::home());
         let stage = x.stage();
-        Explore { glass:None, delivery:None, survey:false, cores, rules, stage, dial: Dial::default(), ruled: [0.0; 4], guest: None, read: false, loops: x.loops, x, c: Canvas::new(), tan: [0.3, 0.62], way: None, pull: 0.0, spin: [0.0; 2], stick: None, since: 0.0, open: 0.0, heard: false, said: vec![], ping: None, gem: [[-1e3; 2];2], sheet: Sheet::None, page: 0, clock: false, photo: false, flash: 0.0, photon: None, undone: false, will: Will::default(), sing: 0.0, kept: 0.0, pet: None, subject: None, around: Nature::default(), ears: 0.0 }
+        Explore { day:None, glass:None, delivery:None, survey:false, cores, rules, stage, dial: Dial::default(), ruled: [0.0; 4], guest: None, read: false, loops: x.loops, x, c: Canvas::new(), tan: [0.3, 0.62], way: None, pull: 0.0, spin: [0.0; 2], stick: None, since: 0.0, open: 0.0, heard: false, said: vec![], ping: None, gem: [[-1e3; 2];2], sheet: Sheet::None, page: 0, clock: false, photo: false, flash: 0.0, photon: None, undone: false, will: Will::default(), sing: 0.0, kept: 0.0, pet: None, subject: None, around: Nature::default(), ears: 0.0 }
     }
     /// Goes on where one was last, or starts outside the universe that belongs to the player.
     pub fn new(seed: u64, last: Option<Vec<u8>>) -> Explore {
@@ -104,13 +106,15 @@ impl Explore {
         e.say(&format!("{name} · 你收到了我们的信。\n沿地面走到广场，点一点这里的建筑。"));
         Some(e)
     }
-    pub(super) fn observatory(a: &Address, era: Era, other: Option<Era>) -> Self {
+    pub(super) fn observatory(a: &Address, era: Era, other: Option<Era>, finder: dayfall::Finder) -> Self {
         let mut e = Self::of(Explorer::at(a));
         e.survey = true;
         e.read = true;
         e.c.folk.eras.push(era);
         e.c.folk.others.extend(other);
-        e.say("三城同刻 · 走近广场的仪器或石碑，查看它的来历。");
+        e.day=Some(Box::new(finder));
+        e.x.pace=0.;
+        e.say("点「日」追月影，或走到广场点星仪和石碑。");
         e
     }
     pub fn visit(a: &Address, era: Option<Era>, other: Option<Era>) -> Explore {
@@ -635,7 +639,8 @@ pub(super) fn read(c: &str) -> Option<(Address, Option<Era>, Option<Era>)> {
 impl Screen for Explore {
     fn name(&self) -> &'static str { "explore" }
     fn chapter(&self) -> String {
-        if let Some(g) = &self.glass { g.chapter() }
+        if self.day.as_ref().is_some_and(|d|d.open) {"dayfall"}
+        else if let Some(g) = &self.glass { g.chapter() }
         else if self.delivery.is_some() { "letter" }
         else if self.here_in_town().is_some() { "city" }
         else { "land" }.into()
@@ -649,9 +654,9 @@ impl Screen for Explore {
             [q.x, q.y, q.z, f.fwd.x, f.fwd.y, f.fwd.z]
         });
         let water = self.x.here.tide(self.x.years).zip(self.x.feet).map(|(t,f)| t.height(f.dir)).unwrap_or_default();
-        format!("{{\"surface\":\"{surface:016x}\",\"streaming\":{:?},\"stance\":{stance:?},\"tide\":{water:.5},\"beacon\":{},\"ring\":{},\"lg\":{:.4},\"stage\":\"{}\",\"name\":\"{}\",\"flying\":{},\"following\":{},\"landing\":{},\"solid\":{},\"feet\":{},\"loops\":{},\"crossed\":{},\"knot\":{},\"star\":{},\"body\":{},\"years\":{:.6},{},{}}}", self.c.streaming(), self.c.beacon_lit, self.x.ring(), self.x.lg, self.stage.name(), self.about().0, self.x.goal.is_some(), self.way.is_some(), self.x.landing, self.c.solid, self.x.feet.is_some(), self.x.loops, self.x.crossed, p.knot.is_some(), p.star.is_some(), p.body.is_some(), self.x.years, self.about_beasts(), self.about_folk() + self.glass.as_deref().map_or_else(String::new,glass::Scope::peek).as_str())
+        format!("{{\"surface\":\"{surface:016x}\",\"streaming\":{:?},\"stance\":{stance:?},\"tide\":{water:.5},\"beacon\":{},\"ring\":{},\"lg\":{:.4},\"stage\":\"{}\",\"name\":\"{}\",\"flying\":{},\"following\":{},\"landing\":{},\"solid\":{},\"feet\":{},\"loops\":{},\"crossed\":{},\"knot\":{},\"star\":{},\"body\":{},\"years\":{:.6},{},{}}}", self.c.streaming(), self.c.beacon_lit, self.x.ring(), self.x.lg, self.stage.name(), self.about().0, self.x.goal.is_some(), self.way.is_some(), self.x.landing, self.c.solid, self.x.feet.is_some(), self.x.loops, self.x.crossed, p.knot.is_some(), p.star.is_some(), p.body.is_some(), self.x.years, self.about_beasts(), self.about_folk() + self.glass.as_deref().map_or_else(String::new,glass::Scope::peek).as_str() + &self.day.as_ref().map_or_else(String::new,|d|d.peek(&self.x)))
     }
-    fn hide(&mut self, cx: &mut Cx) { self.keep(cx) }
+    fn hide(&mut self, cx: &mut Cx) { if let Some(d)=&mut self.day {d.run=false} self.keep(cx) }
     fn probe(&mut self, cx: &mut Cx, what: &str) -> bool {
         // `be:3` becomes the nearest animal with that way of life.
         let Some(k) = what.strip_prefix("be:").and_then(|k| k.parse::<u8>().ok()) else { return false };
@@ -684,7 +689,9 @@ impl Screen for Explore {
         if !self.heard { self.heard = true; cx.sound.push(self.music()); cx.sound.push(Cmd::Space(0.9)); cx.gov.reset() }
         // ---- the hand moves the traveller ----
         let mut tap = None;
-        let mut s = if self.glass.is_none() && self.sheet == Sheet::None { self.hands(cx, &mut tap) } else { Steer::default() };
+        if let Some(d) = &mut self.day {d.tick(&mut self.x,cx.dt);}
+        let observing=self.day.as_ref().is_some_and(|d|d.open);
+        let mut s = if !observing && self.glass.is_none() && self.sheet == Sheet::None { self.hands(cx, &mut tap) } else { Steer::default() };
         if self.delivery.is_some() {
             // Pinching also imparts inertia directly in hands(). Keep the
             // player on the ground while a delivery is in progress.
@@ -778,6 +785,8 @@ impl Screen for Explore {
             }
         } else if let Some(m)=&mut self.delivery {
             go=m.frame(cx,&mut self.c,&mut self.x,here);
+        } else if let Some(d)=self.day.as_mut().filter(|d|d.open) {
+            go=d.frame(cx,&self.x,self.c.solid);
         } else if !self.photo {
             let mut p = cx.pen();
             let (w, h, u) = (p.w, p.h, p.u);
@@ -826,6 +835,11 @@ impl Screen for Explore {
                 if self.dial.open { self.dial.close() } else if riding { leave = true } else if self.subject.take().is_none() { go = Go::Pop(Reply::Left) }
             }
             if p.orb(id("menu"), w - sr - 30.0 * u, st + 32.0 * u, 18.0 * u, Icon::Rings, 0.0).clicked { self.sheet = Sheet::Laws }
+            if !sheet && !riding && !self.clock && self.dial.room<=0. && !self.dial.open && self.subject.is_none() && self.pet.is_none() && self.way.is_none()
+                && let Some(d)=&mut self.day && d.can_open(&self.x)
+                && p.sign(id("sun-open"),sl+30.*u,st+78.*u,19.*u,"日",0.0).clicked {
+                    d.activate(); self.spin=[0.;2];self.pull=0.;self.stick=None;
+            }
             if p.orb(id("photo"), w - sr - 30.0 * u, st + 78.0 * u, 14.0 * u, Icon::Eye, 0.0).clicked { self.photo = true }
             if let Some((_, b)) = self.stick {
                 let q = p.touch.free().find(|q| self.stick.is_some_and(|s| s.0 == q.id)).map_or(b, |q| q.pos);
@@ -872,7 +886,8 @@ impl Screen for Explore {
             p.spaced(0.5 * w, h - 38.0 * u, 15.0 * u, 0.2, &title, Align::Center, of(IVORY, 0.95));
             p.spaced(0.5 * w, h - 19.0 * u, 9.5 * u, 0.3, &format!("掌中无限 · {}", length(self.x.d())), Align::Center, of(BRASS, 0.9));
         }
-        let (layers, mut look) = self.c.layers(&self.x, cx.r, tier, tan, t);
+        let (mut layers, mut look) = self.c.layers(&self.x, cx.r, tier, tan, t);
+        if observing && let Some(d)=&self.day {d.aim(&mut layers,&mut look,cx.w,cx.h);}
         look.exposure *= warm;
         // Time that runs backwards looks and sounds like it.
         if self.will.back != self.undone { self.undone = self.will.back; cx.sound.push(Cmd::Back(if self.undone { 1.0 } else { 0.0 })) }

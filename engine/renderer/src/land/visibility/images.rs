@@ -80,6 +80,8 @@ fn terrain_matches_all_draws() {
             sun: v3(0.7, 0.2, 0.35).norm(),
             sun_color: [1.0, 0.9, 0.8],
             bright: 1.,
+            solar: None,
+            filtered: false,
             air: world.air.blue,
             scale: world.air.scale,
             cloud: 0.,
@@ -138,6 +140,10 @@ fn terrain_matches_all_draws() {
         assert_eq!(changed, 0);
     }
     check_tidal_coast(&mut r);
+    crate::land::suncheck::compare(SIZE, |frame| {
+        r.render_to(frame, &out);
+        r.gpu.read(&canvas)
+    });
     crate::spectrum::compare(&mut r);
     crate::space::images::compare_batches(&mut r);
     crate::space::images::compare_grains(&mut r);
@@ -207,6 +213,8 @@ fn check_tidal_coast(r: &mut Renderer) {
             sun: (centre + east).norm(),
             sun_color: [1.0, 0.9, 0.8],
             bright: 1.,
+            solar: None,
+            filtered: false,
             air: land.air.blue,
             scale: land.air.scale,
             cloud: 0.,

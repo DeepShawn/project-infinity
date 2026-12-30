@@ -33,19 +33,49 @@ impl Paper {
         let up = v.cam.eye.norm();
         let air = (v.air[1] * 4. + v.air[2]).min(1.)
             * (1. - height.max(0.) / (v.scale * 12.).max(1.)).max(0.) as f32;
-        let sun = (v.sun.dot(up) as f32 * 2.8 + 0.36).clamp(0.04, 1.);
-        if air > 0. {
+        let sun = (v.sun.dot(up) as f32 * 2.8 + 0.36).clamp(0.04, 1.) * v.bright;
+        let (edge, moon, night) = v.solar.map_or((0.0052, V3::ZERO, 0.), |s| s.chords());
+        let aa = (1.2 * v.cam.tan[0] / size.0.max(1) as f64).max(1e-8);
+        let fill = |d: f64| {
+            let q = (0.5 - 0.5 * d / aa).clamp(0., 1.);
+            (q * q * (3. - 2. * q)) as f32
+        };
+        let heat = if v.filtered { 0.012 } else { 1. };
+        if air > 0. || v.solar.is_some() {
             for y in 0..self.scene.height {
                 for x in 0..self.scene.width {
                     let ray = p.ray(x as f32 + 0.5, y as f32 + 0.5).norm();
                     let horizon = (1. - ray.dot(up).abs() as f32).powi(4);
+                    let horizon_dot = ray.dot(up);
+                    let star = if v.solar.is_some() && horizon_dot >= 0. {
+                        fill((ray - v.sun).len() - edge)
+                    } else {
+                        0.
+                    };
+                    let shadow = if night > 0. && horizon_dot >= 0. {
+                        fill((ray - moon).len() - night)
+                    } else {
+                        0.
+                    };
                     let disk = (ray.dot(v.sun) as f32).max(0.).powi(128);
                     let c = std::array::from_fn(|i| {
-                        sun * ((0.12 + v.air[i].sqrt() * 0.56) * (1. + horizon * 0.5)
-                            + disk * v.sun_color[i])
+                        heat * sun
+                            * ((0.12 + v.air[i].sqrt() * 0.56) * (1. + horizon * 0.5)
+                                + disk * v.sun_color[i])
                     });
                     let pixel = &mut self.scene.ink[y * self.scene.width + x];
-                    Buffer::blend(pixel, rgba(c, 239., air * v.fade * (0.48 + 0.46 * sun)))
+                    let air_mix = if v.filtered {
+                        1.
+                    } else {
+                        air * (0.48 + 0.46 * sun)
+                    };
+                    Buffer::blend(pixel, rgba(c, 239., v.fade * air_mix));
+                    if shadow > 0. {
+                        Buffer::blend(pixel, rgba(c, 239., v.fade * shadow))
+                    }
+                    if star > shadow {
+                        Buffer::blend(pixel, rgba(v.sun_color, 285., v.fade * (star - shadow)))
+                    }
                 }
             }
         }
@@ -135,7 +165,7 @@ impl Paper {
                 p,
                 w,
                 meshes: &self.meshes,
-                sun: v.sun,
+                sun: v.sun * f64::from(v.bright),
                 budget: 64_000,
                 dst: &mut self.scene,
                 verts: Vec::new(),

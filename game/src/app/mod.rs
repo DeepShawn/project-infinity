@@ -127,7 +127,7 @@ pub trait Host {
     fn clock(&self) -> f64 { 0.0 }
 }
 
-pub enum Reply { Left, Solved, Ancestor(Box<kin::Return>), Weft(crate::levels::loom::Card) }
+pub enum Reply { Left, Sun(crate::umbra::dayfall::Shot), Solved, Ancestor(Box<kin::Return>), Weft(crate::levels::loom::Card) }
 /// Open either reader at the same published article.
 pub(super) fn handbook(host: &mut dyn Host, key: &str) -> Go {
     #[cfg(target_arch = "wasm32")]

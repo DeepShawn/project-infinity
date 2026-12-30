@@ -25,6 +25,19 @@ pub struct Look {
     /// How far the eye gets used to the dark or to glare: 0 not at all, 1 completely.
     pub adapt: f32,
 }
+impl Look {
+    /// A calibrated solar filter. Glare depends on previous frames in the
+    /// natural view and can appreciably fill in the shadow of a partial eclipse.
+    pub fn solar_filter(tan: [f64; 2]) -> Self {
+        Self {
+            tan: tan.map(|v| v as f32),
+            bloom: 0.,
+            grain: 0.,
+            vignette: 0.,
+            ..Self::default()
+        }
+    }
+}
 impl Default for Look { fn default() -> Self { Look { adapt: 0.0, exposure: 1.0, bloom: 0.06, vignette: 0.25, grain: 0.012, fringe: 0.0, warp: 0.0, color: 1.0, contrast: 1.0, tint: [1.0; 3], veil: [0.0; 4], ao: 0.0, tan: [1.0; 2], time: 0.0 } } }
 
 #[repr(C)]

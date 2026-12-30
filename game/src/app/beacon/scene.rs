@@ -141,6 +141,8 @@ impl Beacon {
             sun: sky.sun,
             sun_color: sunlight(self.coast.sun_temperature),
             bright: 1.,
+            solar: None,
+            filtered: false,
             air: land.air.blue.map(|v| v * land.air.dense as f32),
             scale: land.air.scale,
             cloud: 0.,

@@ -298,10 +298,11 @@ impl Canvas {
             let turn = x.spin();
             let (eye, axes) = if x.feet.is_some() { (x.land_eye(), x.land_axes()) } else { let k = turn.conj(); (k.rot((x.system_eye() - sys.place(b, x.years, &place.rules)) * AU), axes.map(|a| k.rot(a))) };
             let sun = &sys.stars[sys.sun()];
-            let to = turn.conj().rot((sys.place(Where::Star(sys.sun() as u8), x.years, &place.rules) - sys.place(b, x.years, &place.rules)).norm());
+            let solar = inf_universe::eclipse::Sunlight::at(sys, &place.rules, b, x.years, eye);
+            let to = solar.map_or_else(|| turn.conj().rot((sys.place(Where::Star(sys.sun() as u8), x.years, &place.rules) - sys.place(b, x.years, &place.rules)).norm()), |light| light.sun);
             let fade = if s.solid { down(land_from(place) - 0.45, land_from(place) - 0.05) } else { 0.0 };
             if fade > 0.0 || x.feet.is_some() {
-                out.push(Layer::Land(LandView { tide: tide.unwrap_or_default(), planet: l.seed, cam: cam(eye, axes), radius: l.radius, tiles: &s.shown, fade: if x.feet.is_some() && !show_space { 1.0 } else { fade }, sun: to, sun_color: sunlight(sun.temp), bright: 1.0, air: l.air.blue.map(|v| v * l.air.dense as f32), scale: l.air.scale, cloud: l.air.cloud, cloud_tint: l.air.cloud_tint, cloud_height: 4200.0, seed: (l.seed % 997) as f32 / 997.0, sea: if l.climate == Climate::Lava { 2 } else { l.has_sea() as u8 }, plant: f3(l.plant), living: s.folk.shows(l.seed), realm: s.folk.lands, sky: 1.0, sky_turn: turn, wild: if x.feet.is_some() && lg < 3.4 { s.wild.view(l, tier).map(|w| WildView { herd: s.beasts.view(), open: s.beasts.open, ..w }) } else { None } }));
+                out.push(Layer::Land(LandView { tide: tide.unwrap_or_default(), planet: l.seed, cam: cam(eye, axes), radius: l.radius, tiles: &s.shown, fade: if x.feet.is_some() && !show_space { 1.0 } else { fade }, sun: to, sun_color: sunlight(sun.temp), solar, filtered: false, bright: solar.map_or(1., |s| s.remaining() as f32), air: l.air.blue.map(|v| v * l.air.dense as f32), scale: l.air.scale, cloud: l.air.cloud, cloud_tint: l.air.cloud_tint, cloud_height: 4200.0, seed: (l.seed % 997) as f32 / 997.0, sea: if l.climate == Climate::Lava { 2 } else { l.has_sea() as u8 }, plant: f3(l.plant), living: s.folk.shows(l.seed), realm: s.folk.lands, sky: 1.0, sky_turn: turn, wild: if x.feet.is_some() && lg < 3.4 { s.wild.view(l, tier).map(|w| WildView { herd: s.beasts.view(), open: s.beasts.open, ..w }) } else { None } }));
             }
             look.ao = 0.0;
             // Under the trees it is dark, on ice it is glaring: the eye gets used to both.

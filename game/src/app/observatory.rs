@@ -6,11 +6,16 @@ use inf_audio::Kind;
 use inf_renderer::Look;
 
 mod draw;
+mod prints;
+use crate::umbra::dayfall::{self, Album};
 
 enum Act {
     Stay,
     Back,
     Guide,
+    Album,
+    Visit(usize),
+    Compare(usize),
     Book,
     City(usize),
     Street,
@@ -28,6 +33,9 @@ pub(super) struct Desk {
     book: bool,
     error: bool,
     guide: bool,
+    prints: bool,
+    album: Album,
+    album_bad: bool,
     returning: Option<Plate>,
     saved: Option<Plate>,
     plate: Plate,
@@ -42,8 +50,12 @@ impl Desk {
     pub fn open(h: &dyn Host) -> Self {
         let data = h.load(SLOT);
         let returning = data.as_deref().and_then(Plate::read);
+        let photos = h.load(dayfall::SLOT);
+        let album = photos.as_deref().and_then(Album::read);
         Self {
             returning,
+            album_bad: photos.is_some() && album.is_none(),
+            album: album.unwrap_or_default(),
             selected: 2,
             book: returning.is_some(),
             message: if data.is_some() && returning.is_none() {
@@ -139,7 +151,23 @@ impl Desk {
                     self.show_plate(p);
                 }
             }
-            Act::Street => {
+            Act::Album => {
+                self.prints = !self.prints;
+                self.run = false;
+            }
+            Act::Compare(i) => {
+                if let Some(s) = self.album.shot(i) {
+                    self.plate.second = s.second;
+                    self.selected = i;
+                    self.prints = false;
+                    self.message = "已对时，镜面显示星仪的读数"
+                }
+            }
+            Act::Street | Act::Visit(_) => {
+                if let Act::Visit(i) = act {
+                    self.selected = i;
+                }
+
                 self.run = false;
                 if let Some(n) = &self.network
                     && let Some((a, e)) = n.street(self.plate, self.selected)
@@ -153,7 +181,12 @@ impl Desk {
                             self.selected,
                         )
                         .map(|(_, e)| e);
-                    return Go::Push(Box::new(Explore::observatory(&a, e, alternate)));
+                    let finder = super::explore::dayfall::Finder::new(
+                        &n.sites[self.selected],
+                        self.plate.second,
+                        self.prints,
+                    );
+                    return Go::Push(Box::new(Explore::observatory(&a, e, alternate, finder)));
                 }
             }
         }
@@ -195,6 +228,26 @@ impl Screen for Desk {
         }
         true
     }
+    fn chapter(&self) -> String {
+        if self.prints { "dayfall" } else { "eclipse" }.into()
+    }
+    fn back(&mut self, cx: &mut Cx, reply: &Reply) {
+        if let Reply::Sun(shot) = reply
+            && let Some(n) = self.network.as_ref()
+            && self.album.keep(n, self.selected, *shot)
+        {
+            self.album_bad = false;
+            self.prints = true;
+            self.plate.second = shot.second;
+            self.message = "";
+            self.run = false;
+            cx.host.save(dayfall::SLOT, Some(&self.album.write()));
+            cx.play(Kind::Goal, 0.82, 0.87 + 0.11 * self.album.count() as f32);
+            if cx.profile.buzz {
+                cx.host.buzz(15)
+            }
+        }
+    }
     fn hide(&mut self, _: &mut Cx) {
         self.run = false
     }
@@ -211,7 +264,13 @@ impl Screen for Desk {
         self.flash = (self.flash - cx.dt * 2.3).max(0.);
         let act = self.draw(&mut cx.pen());
         let act = if cx.touch.struck(Key::Escape) || cx.touch.back {
-            if self.guide { Act::Guide } else { Act::Back }
+            if self.guide {
+                Act::Guide
+            } else if self.prints {
+                Act::Album
+            } else {
+                Act::Back
+            }
         } else {
             act
         };
@@ -231,7 +290,7 @@ impl Screen for Desk {
             .each_ref()
             .map(|q| q.original.works() as u8 + 2 * q.revised.is_some_and(|c| c.works()) as u8);
         format!(
-            r#"{{"ready":{},"error":{},"pair":{},"time":{},"mask":{},"selected":{},"captured":{},"match":{},"running":{},"names":{:?},"works":{:?},"light":{:?}}}"#,
+            r#"{{"ready":{},"error":{},"pair":{},"time":{},"mask":{},"selected":{},"captured":{},"match":{},"running":{},"names":{:?},"works":{:?},"light":{:?},"dayBook":{},"prints":{:?},"damaged":{}}}"#,
             !self.need(),
             self.error,
             n.pair(),
@@ -243,7 +302,10 @@ impl Screen for Desk {
             self.run,
             names,
             works,
-            light
+            light,
+            self.prints,
+            self.album.times(),
+            self.album_bad
         )
     }
 }

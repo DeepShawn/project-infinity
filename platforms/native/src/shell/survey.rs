@@ -17,6 +17,7 @@ pub(super) struct Survey {
     guide: bool,
     rates: bool,
     wings: bool,
+    dayfall: bool,
     room_guide: bool,
     lesson: bool,
     parallax: bool,
@@ -50,6 +51,7 @@ impl Survey {
                 documents: plan.stop.is_some() && std::env::var_os("INFINITY_DOCUMENT_TEST").is_some(),
                 armillary: plan.stop.is_some() && std::env::var_os("INFINITY_ARMILLARY_TEST").is_some(),
                 lesson,
+                dayfall: plan.stop.is_some() && std::env::var_os("INFINITY_DAYFALL_TEST").is_some(),
                 wings: plan.stop.is_some() && std::env::var_os("INFINITY_WINGS_TEST").is_some(),
                 rates: plan.stop.is_some() && std::env::var_os("INFINITY_RATES_TEST").is_some(),
                 freight,
@@ -84,6 +86,11 @@ impl Survey {
         crate::simulator::submitted(app.r.presented());
         let view = app.screen();
         let control = match view {
+            "home" if self.dayfall => "rooms",
+            "atlas" if self.dayfall => "umbra",
+            "umbra" if self.dayfall && app.spot("sun-east").is_some() => "sun-east",
+            "umbra" if self.dayfall => "day-book",
+            "explore" if self.dayfall => "sun-take",
             "home" if self.wings => "table",
             "sandbox" if self.wings && app.spot("butterfly").is_some() => "butterfly",
             "sandbox" if self.wings && app.spot("flutter-back").is_some() => "flutter-back",
@@ -221,6 +228,14 @@ impl Survey {
         // The ferry observation contains only the numeric dial, time,
         // navigation and validation fields. It runs in timed checks only.
         let flight = match view {
+            "umbra" if self.dayfall => Some(app.peek()),
+            "explore" if self.dayfall => {
+                let s=app.peek();
+                if !s.contains("\"solid\":true"){return}
+                // Only the clock and viewing mode have to settle. The
+                // ground workers can still add tiles and moving animals.
+                Some(s.split_once(",\"day\":").and_then(|(_,d)|d.split_once(",\"eye\":")).map(|p|p.0.to_string()).unwrap_or_default())
+            }
             "sandbox" if self.wings && control!="butterfly" => {
                 let report = app.peek();
                 if report.contains("\"stop\":\"pending\"") { return }
@@ -320,6 +335,27 @@ impl Survey {
                     && let Some(pt) = app.spot("close-inbox").and_then(|r| center(r, size, scale))
                 {
                     log::info!("PROBE hit home close-inbox {} {} {} {}", pt[0], pt[1], size.0, size.1);
+                }
+            }
+            if self.dayfall && let Some(s) = &next.flight {
+                if view == "explore" {
+                    let raw=app.peek();
+                    let Some(report)=raw.split_once(",\"day\":").and_then(|(_,d)|d.strip_suffix('}')) else {return};
+                    log::info!("PROBE measure {view} {report}");
+                    if let Some([x,y,w,h])=app.spot("sun-time") {
+                        // A physical tap on the slider, approximately 409/720
+                        // along its length. The clock still rounds the input.
+                        if let Some([i,j])=center([x+w*(409./720.-0.5),y,w,h],size,scale){
+                            log::info!("PROBE hit {view} sun-time {i} {j} {} {}",size.0,size.1);
+                        }
+                    }
+                }else{
+                    log::info!("PROBE measure {view} {s}");
+                }
+                for tag in ["sun-view","day-east","back"]{
+                    if let Some([i,j])=app.spot(tag).and_then(|r|center(r,size,scale)){
+                        log::info!("PROBE hit {view} {tag} {i} {j} {} {}",size.0,size.1);
+                    }
                 }
             }
             if self.wings && let Some(report) = &next.flight {

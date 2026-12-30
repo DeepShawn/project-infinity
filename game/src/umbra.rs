@@ -19,6 +19,8 @@ use inf_universe::{
     system::{System, Where},
 };
 
+pub mod dayfall;
+
 #[cfg(test)]
 mod tests;
 

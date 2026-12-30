@@ -156,9 +156,9 @@ jobs:
       - name: X11 双生旋量与引力蝴蝶，独立窗口复测
         if: runner.os == 'Linux'
         run: bash tools/window-pair.sh target/release/infinity proof spin wings
-      - name: X11 万象星盘起航、换序与复原
+      - name: X11 万象星盘与月影入城，独立窗口复测
         if: runner.os == 'Linux'
-        run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/armillary_check.py target/release/infinity proof/armillary
+        run: bash tools/window-pair.sh target/release/infinity proof armillary dayfall
       - name: X11 来信关闭、重开与重选
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/document_check.py target/release/infinity proof/documents

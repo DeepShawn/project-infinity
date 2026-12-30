@@ -17,6 +17,8 @@ const BUTTONS: &[u64] = &[
     id("back"),
     id("pause"),
     id("flutter-back"),
+    id("day-back"),
+    id("sun-walk"),
     id("close-view"),
     id("stamp-back"),
     id("orbit-back"),

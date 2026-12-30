@@ -40,6 +40,7 @@ if __package__:
     from .hand_check import complete as confirm_stamp
     from .rates_check import complete as confirm_rates
     from .wings_check import complete as confirm_wings
+    from .dayfall_check import complete as confirm_dayfall
     from .lesson_check import complete as confirm_lesson
     from .room_guide_check import complete as confirm_room_guide
     from .twins_check import complete as confirm_twins
@@ -75,6 +76,7 @@ else:
     from hand_check import complete as confirm_stamp
     from rates_check import complete as confirm_rates
     from wings_check import complete as confirm_wings
+    from dayfall_check import complete as confirm_dayfall
     from lesson_check import complete as confirm_lesson
     from room_guide_check import complete as confirm_room_guide
     from twins_check import complete as confirm_twins
@@ -918,6 +920,8 @@ def native(folder, out):
             shutil.copyfile(proof / "righting/righting.json", out / "native-righting.json")
             confirm_twins(proof / "twins")
             shutil.copyfile(proof / "twins/twins.json", out / "native-twins.json")
+            confirm_dayfall(proof / "dayfall")
+            shutil.copyfile(proof / "dayfall/dayfall.json", out / "native-dayfall.json")
             confirm_wings(proof / "wings")
             shutil.copyfile(proof / "wings/flutter.json", out / "native-flutter.json")
             confirm_rates(proof / "rates")

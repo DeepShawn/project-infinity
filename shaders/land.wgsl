@@ -179,12 +179,18 @@ struct S { @builtin(position) pos: vec4<f32>, @location(0) q: vec2<f32> };
         pass_ = k.left;
     }
     if (g <= 0.0) {
-        let k = dot(d, a.sun.xyz);
-        // The disc of the star, a little darker towards its rim.
-        let r = 0.0052;
-        let e = acos(clamp(k, -1.0, 1.0));
-        c += pass_ * a.color.rgb * smoothstep(r * 1.05, r * 0.92, e) * 60.0;
-        c += pass_ * heaven(d) * sat(1.0 - lum(c) * 6.0);
+        // Unit-ray chord length keeps sub-milliradian separations visible
+        // even when the dot product would round to one in a narrow field.
+        let aa = max(1.0e-8, u.disc.y * 0.6);
+        let star = 1.0 - smoothstep(-aa, aa, length(d - a.sun.xyz) - u.disc.x);
+        let clear = smoothstep(-aa, aa, length(d - u.moon.xyz) - u.moon.w);
+        let glass = u.disc.z;
+        c *= mix(1.0, 0.012, glass);
+        // These edges can coincide exactly. Multiplying their fractional
+        // coverages (as if independent) leaks a bright ring at totality.
+        let visible = max(0.0, star - (1.0 - clear));
+        c += pass_ * a.color.rgb * visible * mix(60.0, 2.0, glass);
+        c += pass_ * heaven(d) * sat(1.0 - lum(c) * 6.0) * clear * (1.0 - glass);
     }
     // Where the air is thin the painted sky shows through.
     o.color = vec4(c, 6.0e4) ;

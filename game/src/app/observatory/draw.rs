@@ -85,6 +85,11 @@ impl Desk {
             a.w * 0.94,
             of([0.11, 0.27, 0.34], 0.44),
         );
+        if self.prints
+            && let Some(n) = &self.network
+        {
+            return self.day_book(p, n);
+        }
         if self.guide {
             return self.instructions(p);
         }
@@ -114,20 +119,20 @@ impl Desk {
             act = Act::Guide
         }
         p.spaced(
-            a.c,
-            a.t + 34. * u,
-            20. * u,
-            0.16,
+            a.c - 52. * u,
+            a.t + 29. * u,
+            18. * u,
+            0.10,
             "三城同刻",
             Align::Center,
             of(IVORY, 1.),
         );
         line(
             p,
-            a.c,
-            a.t + 59. * u,
-            12.5,
-            "岫舟丙   ·   11760 年",
+            a.c - 52. * u,
+            a.t + 50. * u,
+            10.8,
+            "岫舟丙 · 11760 年",
             BRASS,
             0.91,
         );
@@ -169,6 +174,17 @@ impl Desk {
             return act;
         }
         let n = self.network.as_ref().unwrap();
+        if p.pill(
+            id("day-book"),
+            a.c + 1. * u,
+            a.t + 12. * u,
+            97. * u,
+            42. * u,
+            &format!("月影入城 {}/3", self.album.count()),
+            self.album.count() == 3,
+        ) {
+            act = Act::Album
+        }
         let shot = n.expose(self.plate);
         self.plates(p, a, n, shot, &mut act);
         self.strip(p, b, n, shot, &mut act);
