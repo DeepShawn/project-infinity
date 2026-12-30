@@ -18,6 +18,7 @@ mod twins;
 mod righting;
 mod fix;
 mod seal;
+mod windpost;
 mod dark_star;
 mod narrows;
 mod panel;

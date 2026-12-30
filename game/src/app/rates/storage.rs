@@ -48,6 +48,7 @@ pub(super) const SCENES: &[(&str, &str)] = &[
     ("reef", "绘海"),
     ("relay", "中转"),
     ("infall", "星河溯源"),
+    ("windpost", "风写回信"),
 ];
 pub(super) const API: &[&str] = &[
     "Other",

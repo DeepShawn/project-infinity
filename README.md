@@ -16,6 +16,8 @@
 
 **[网页黑屏时](https://deepshawn.github.io/project-infinity/wiki.html#softdraw)**　[用纸上星海开始](https://deepshawn.github.io/project-infinity/?gpu=paper)。不用清空网站数据。仍在原来的浏览器里打开，沙盒恢复后轻点右侧时间杆的圆钮继续。软件绘制采用省电画质，性能测试请看[实验室](https://deepshawn.github.io/project-infinity/lab.html?gpu=paper#film)。
 
+**[风写回信](https://deepshawn.github.io/project-infinity/wiki.html#windpost)**　从「谜题 → 一信两城 → 换信」借来一张纸。写一个字，让风带着它穿过整座城。试试把下面一排数字挪到和上排一样的位置，再点「回信」。
+
 **[星河溯源](https://deepshawn.github.io/project-infinity/wiki.html#infall)**　轻触首页星点，等落点出现，点「星河溯源」。一片物质正汇进星团，另一片悄悄离开。拨一拨时间，找它们恰好各有六束穿过球面的那一刻。也许它从未发生过。试着证明你的猜想。
 
 **[月影入城](https://deepshawn.github.io/project-infinity/wiki.html#dayfall)**　点「谜题 → 三城同刻 → 月影入城」。去苏玛，拖动时间，找太阳从月亮边上探出来的那一瞬。等它露出一半，点「留影」。把这一秒带回三座城，猜猜哪儿还在黑夜里。
@@ -215,6 +217,8 @@ npm ci --no-audit --no-fund
 npm run build
 node serve.mjs 4173 /project-infinity/
 ```
+
+在生成 Wasm 绑定并安装依赖后，运行 `npm run check` 可单独检查前端、测试和[正式站断网路线](platforms/web/live.mjs)。`npm run build` 会先执行这一步。Playwright 传给页面的函数在浏览器里执行，引用外部变量时要显式传参。
 
 浏览器打开 [本机游戏](http://localhost:4173/project-infinity/) 或 [技术实验室](http://localhost:4173/project-infinity/lab.html)。实验室可以核对数学、物理、碰撞、时间分支、程序化生成、城镇与存档，再分别做 CPU 基准和 GPU 读回。直接双击 HTML 无法提供浏览器所需的 Wasm、Worker 与离线缓存环境。
 

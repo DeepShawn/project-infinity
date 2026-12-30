@@ -194,7 +194,7 @@ try {
     const articles=await book.locator('article:visible').count()
     const stations=await book.locator('.stations a').count()
     const answers=await book.locator('details.answer[open]').count()
-    assert.ok(articles>=75)
+    assert.ok(articles>=76)
     assert.equal(stations,24)
     assert.equal(answers,0)
     assert.equal(await book.locator('#edition').textContent(),result.build)
@@ -717,7 +717,12 @@ try {
         const meters=Math.min(first(6+h,1,-x,y,w,4+z),first(6-h,.5,z,y,-x,4-w))
         return Math.round(4000*meters/343)
       }
-      const options=Array.from({length:81},(_,i)=>[1,3,9,27].map(q=>Math.floor(i/q)%3-1))
+      /** @returns {[number, number, number, number]} */
+      const positionAt=i=>{
+        const digit=q=>Math.floor(i/q)%3-1
+        return [digit(1),digit(3),digit(9),digit(27)]
+      }
+      const options=Array.from({length:81},(_,i)=>positionAt(i))
       const times=([x,y,z,w])=>[0,0,0,0,0,0,...[1,-1].map(k=>receiver([x,y,z,w],k))]
       const targets=options.filter(q=>times(q).every((v,i)=>v===signal.time[0][i]))
       assert.equal(targets.length,1)
@@ -984,7 +989,8 @@ try {
       const box = window.infinity.game.spot('sky-time')
       if (box) return [box[0] + box[2] * 439/720, box[1] + box[3]/2]
     })
-    await page.touchscreen.tap(...await point.jsonValue())
+    const [skyX,skyY] = await point.jsonValue()
+    await page.touchscreen.tap(skyX,skyY)
     await point.dispose()
     await page.waitForFunction(() => Math.abs(JSON.parse(window.infinity.game.peek()).time - 439) <= 2)
     for (let i = 0; i < 2; i++) {
@@ -2209,6 +2215,56 @@ try {
     const letter=await read()
     assert.ok(letter.guest && letter.site===0 && !letter.marked)
     assert.deepEqual(letter.cities,['奇恒','希比港'])
+    // Blow the real sketch through the same city we are trying to locate.
+    // Return through a wrong seam, undo the error, then use only measured flux.
+    {
+      const ready=async key=>page.waitForFunction(k=>!!window.infinity.game.spot(k)
+        && !JSON.parse(window.infinity.game.stats()).transitioning,key)
+      await tap('call-mail')
+      await ready('call-wind')
+      await tap('call-wind')
+      await enter('windpost')
+      await ready('wind-send')
+      const sheet=await read()
+      assert.ok(sheet.city==='奇恒' && sheet.year===11470 && sheet.walls===272
+        && sheet.ink===1026 && sheet.phase==='Draw')
+      await tap('wind-send')
+      await ready('wind-invert')
+      const turn=await read()
+      assert.ok(turn.time===120 && turn.town>0 && turn.matches<8)
+      assert.deepEqual(turn.north,[136,108,106,112,114,111,98,123])
+      await picture('offline-wind-street')
+      await tap('wind-invert')
+      await ready('wind-retry')
+      const miss=await read()
+      assert.ok(!miss.solved && miss.hit===75 && miss.time===0 && miss.trials===1)
+      await picture('offline-wind-miss')
+      await tap('wind-retry')
+      await ready('wind-invert')
+      const again=await read()
+      assert.deepEqual(again,{...turn,trials:1})
+      const good=again.south.findIndex((_,i,a)=>again.north.every((v,j)=>a[(i+j)%8]===v))
+      assert.equal(good,7)
+      await tap('wind-right')
+      await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).shift===7)
+      const pair=await read()
+      assert.deepEqual(pair.aligned,turn.north)
+      assert.ok(pair.matches===8 && pair.state===turn.state)
+      await unreachable('windpost')
+      await tap('wind-invert')
+      await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).solved)
+      const receipt=await read()
+      assert.ok(receipt.hit===1026 && receipt.town===0 && receipt.time===0 && receipt.trials===2)
+      await picture('offline-wind-home')
+      await tap('back')
+      await enter('fix')
+      await ready('call-wind')
+      await tap('back')
+      await ready('call-mark')
+      const after=await read()
+      assert.deepEqual(after,letter)
+      result.windpost={sheet,turn,miss,again,pair,receipt,after}
+    }
     const listen=async(f,mask)=>{
       const [x,y]=await page.evaluate(f=>{
         const [left,top,w,h]=window.infinity.game.spot('call-curve')
@@ -2426,6 +2482,7 @@ try {
       const {game, frames, memory} = window.infinity
       const {backend, tier, width, height} = JSON.parse(game.stats())
       const view = document.querySelector('#view')
+      if (!(view instanceof HTMLCanvasElement)) throw new Error('Missing game canvas')
       const bytes = view.getContext('2d').getImageData(0, 0, view.width, view.height).data
       const raw = await game.picture()
       let bright = 0, diff = 0
@@ -2490,7 +2547,8 @@ try {
   assert.equal(result.trials.find(t=>t.id==='flutter')?.hash,'bb5b92dda12eb041')
   assert.equal(result.trials.find(t=>t.id==='dayfall')?.hash,'6f7830c2aba89e2c')
   assert.equal(result.trials.find(t=>t.id==='infall')?.hash,'b5eee45d76ecf3f7')
-  assert.ok(result.trials.length >= 70 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t=>t.id==='windpost')?.hash,'9f3bc582b2be8e61')
+  assert.ok(result.trials.length >= 71 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])

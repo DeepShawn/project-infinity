@@ -53,6 +53,7 @@ const PAGES: &[(&str, &str)] = &[
     ("fix", "fix"),
     ("infall", "infall"),
     ("seal", "seal"),
+    ("windpost", "windpost"),
     ("studio", "paper"),
     ("settings", "phone"),
     ("rates", "rates"),

@@ -34,6 +34,7 @@ enum Act {
     Go,
     Bridge,
     Seal,
+    Wind,
     Retry,
     From(usize),
     Array(usize),
@@ -243,6 +244,14 @@ impl Receiver {
                 } else {
                     "已请求分享链接"
                 });
+            }
+            Act::Wind => {
+                let s = self.stations[k].as_ref().unwrap();
+                if let Some(pair) = &s.crossings {
+                    let sheet = crate::windpost::Street::pair(&s.pair, pair);
+                    return Go::Push(Box::new(super::windpost::Letter::open(sheet, self.guest)));
+                }
+                self.notify("无法重建街道，可返回换信。");
             }
             Act::Seal => {
                 if let Some(s) = self.stations[k].as_ref()

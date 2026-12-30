@@ -58,6 +58,7 @@ pub const TRIALS: &[Trial] = &[
     Trial { id: "ruler", group: SPACE, name: "量到无穷", about: "向同一回廊的两端各量一次。改接两间房，检验为什么一间长八米、一间长十四米，却能组成只有十六米的无限回廊。", run: ruler::trial },
     Trial { id: "foldway", group: SPACE, name: "折返增重", about: "手还在城门这边，方印已经到了另一座城。逐拍比较实际质量和按人的身长推算的质量。", run: foldway::trial },
     Trial { id: "flutter", group: TIME, name: "引力蝴蝶", about: "向外推两颗星，让第三颗星的两条未来相隔一个直径。只差万分之一，结论会变吗？", run: flutter::trial },
+    Trial { id: "windpost", group: TIME, name: "风写回信", about: "把样字吹进奇恒。第 240 拍送错门，先逆转这次失误，再从正确的门回来，墨点连方向也能还原吗？", run: windpost::trial },
     Trial { id: "fix", group: TIME, name: "一信两城", about: "一束短讯，四座钟，两个发信地点。多听一座钟就能排除另一座城吗？", run: fix::trial },
     Trial { id: "library", group: TIME, name: "星光藏书", about: "两封信都读懂了，星仪还是消失了。把第二封留到下一次失传后再送到。", run: library::trial },
     Trial { id: "returning", group: TIME, name: "先到的我", about: "同一颗球从同一起点出发。让年长的自己撞开眼前的路，比进门更早抵达终点。", run: returning::trial },
@@ -611,6 +612,7 @@ mod caustic;
 mod parallax;
 mod library;
 mod fix;
+mod windpost;
 mod foldway;
 mod seal;
 mod flutter;

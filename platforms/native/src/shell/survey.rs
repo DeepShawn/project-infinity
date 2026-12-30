@@ -113,8 +113,13 @@ impl Survey {
             "chamber" if self.freight => {
                 if app.spot("next").is_some() { "next" } else { "seal-walk" }
             }
+            "windpost" if self.fix => {
+                let Some(k)=["wind-send", "wind-invert", "wind-retry", "wind-reset"].into_iter().find(|k|app.spot(k).is_some()) else {return};
+                k
+            }
             "fix" if self.fix => {
-                if app.spot("call-mark").is_some() { "call-mark" }
+                if app.spot("call-wind").is_some() { "call-wind" }
+                else if app.spot("call-mark").is_some() { "call-mark" }
                 else if app.spot("call-pick:0").is_some() { "call-pick:0" }
                 else if app.spot("call-land").is_some() { "call-land" }
                 else { return }
@@ -257,7 +262,7 @@ impl Survey {
                 let Some(status) = app.freight_measure() else { return };
                 Some(status)
             }
-            "fix" if self.fix => Some(app.peek()),
+            "fix" | "windpost" if self.fix => Some(app.peek()),
             "explore" if self.fix => {
                 let status = app.peek();
                 if !status.contains("\"local\":{") { return }
@@ -410,6 +415,7 @@ impl Survey {
                     }
                 }
                 for tag in ["call-pick:1","call-post:0","call-next","call-mail","call-hint","call-bridge","seal-pick","drop","back",
+                    "wind-head","wind-wipe","wind-sign","wind-send","wind-left","wind-right","wind-invert","wind-reset","wind-retry",
                     "call-seal","hand-turn:0","hand-turn:4","hand-hint","hand-undo","hand-exit"] {
                     if tag != control && let Some([i,j]) = app.spot(tag).and_then(|r|center(r,size,scale)) {
                         log::info!("PROBE hit {view} {tag} {i} {j} {} {}",size.0,size.1);

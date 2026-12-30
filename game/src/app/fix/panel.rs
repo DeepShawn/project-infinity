@@ -250,11 +250,14 @@ impl Receiver {
                     return Act::Story(i);
                 }
             }
-            line(p, 0.792, "重听会清空本题。出题可以挑发信城和阵列。");
-            if r.control(p, y + h, 0, 2, id("call-replay"), "重听本题", false) {
+            line(p, 0.792, "重听会清空本题。回信保留原来的读数。");
+            if r.control(p, y + h, 0, 3, id("call-replay"), "重听本题", false) {
                 return Act::Replay;
             }
-            if r.control(p, y + h, 1, 2, id("call-write"), "我要出题", true) {
+            if r.control(p, y + h, 1, 3, id("call-wind"), "风写回信", false) {
+                return Act::Wind;
+            }
+            if r.control(p, y + h, 2, 3, id("call-write"), "我要出题", true) {
                 return Act::Compose;
             }
         } else {
@@ -586,7 +589,15 @@ impl Station {
         );
         let end = y + h;
         let n = if self.delivered { 3 } else { 2 };
-        if r.control(p, end - 52. * u, 0, n, id("call-land"), "前往广场", !self.delivered) {
+        if r.control(
+            p,
+            end - 52. * u,
+            0,
+            n,
+            id("call-land"),
+            "前往广场",
+            !self.delivered,
+        ) {
             return Act::Go;
         }
         let label = if self.delivered {
@@ -605,7 +616,8 @@ impl Station {
         ) {
             return Act::Bridge;
         }
-        if self.delivered && r.control(p, end - 52. * u, 2, n, id("call-seal"), "四维翻印", true) {
+        if self.delivered && r.control(p, end - 52. * u, 2, n, id("call-seal"), "四维翻印", true)
+        {
             return Act::Seal;
         }
         if r.control(p, end, 0, 2, id("call-write"), "我要出题", false) {

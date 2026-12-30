@@ -10,6 +10,7 @@ pub mod caustic;
 pub mod cosmos;
 pub mod echo;
 pub mod force;
+pub mod ink;
 pub mod jacobi;
 pub mod membrane;
 pub mod orbit;

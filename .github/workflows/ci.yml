@@ -51,6 +51,7 @@ jobs:
           cargo run --locked --quiet -p inf-game --example flutter | python3 benchmarks/flutter.py
           cargo run --locked --quiet -p inf-game --example dayfall | python3 benchmarks/dayfall.py
           cargo run --locked --quiet -p inf-universe --example infall | python3 benchmarks/infall.py
+          cargo run --locked --quiet -p inf-game --example windpost | python3 benchmarks/windpost.py
           cargo run --locked --quiet -p inf-game --example seal | python3 benchmarks/seal.py
           cargo run --locked --quiet -p inf-game --example fix | python3 benchmarks/fix.py | diff -u docs/benchmark/fix-0.41.0/oracle.json -
           cargo run --locked --quiet -p inf-game --example foldway | python3 benchmarks/foldway.py | diff -u docs/benchmark/foldway-0.42.0/measure.json -

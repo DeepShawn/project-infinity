@@ -43,3 +43,4 @@ pub mod view;
 pub mod meridian;
 pub mod narrows;
 pub mod returning;
+pub mod windpost;
