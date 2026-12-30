@@ -1,5 +1,7 @@
 # 玩家 Wiki 与手册入口
 
+从 0.40.0 起，[随手查](field.md)在当前活动里直接翻到对应章节。原生和网页的定向阅读先停住活动，带练习卡的文章可放书签，回到首页手册再打开练习。
+
 [打开线上手册](https://deepshawn.github.io/project-infinity/wiki.html) · [三步回家](https://deepshawn.github.io/project-infinity/wiki.html#triangle) · [换设备](https://deepshawn.github.io/project-infinity/wiki.html#carry)
 
 ## 给玩家

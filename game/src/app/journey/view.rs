@@ -76,6 +76,9 @@ impl Screen for Passage {
     fn name(&self) -> &'static str {
         "journey"
     }
+    fn chapter(&self) -> String {
+        if self.stamp.is_some() { "stamp" } else { "carry" }.into()
+    }
     fn checkpoint(&self) -> Option<&'static str> {
         None
     }

@@ -50,6 +50,8 @@ pub struct Wishes { pub full: bool }
 pub struct Local { cabin: inf_game::app::journey::Cabin, caps: Caps, files: Rc<RefCell<Files>>, pool: Pool, voice: Rc<RefCell<Voice>>, wishes: Rc<RefCell<Wishes>>, question: Option<Question> }
 impl Local {
     pub fn new(files: Rc<RefCell<Files>>, voice: Rc<RefCell<Voice>>, wishes: Rc<RefCell<Wishes>>) -> Local {
+        // Reopening the application after a surface loss may reuse its voice.
+        voice.borrow().reading(false);
         let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
         // One core draws, one belongs to the system and the sound.
         let pool = Pool::new(cores.saturating_sub(2).clamp(1, if cfg!(any(target_os = "android", target_os = "ios")) { 3 } else { 12 }));
@@ -71,6 +73,7 @@ impl Host for Local {
     fn read_disk(&self, key: &str) -> Option<Vec<u8>> { self.files.borrow().load(key) }
     fn write_disk(&mut self, key: &str, data: Option<&[u8]>) { self.files.borrow_mut().save(key, data) }
     fn sound(&mut self, cmds: Vec<Cmd>) { self.voice.borrow_mut().send(cmds) }
+    fn reading(&mut self, active: bool) { self.voice.borrow().reading(active) }
     fn buzz(&mut self, ms: u32) { os::buzz(ms) }
     fn copy(&mut self, text: &str) -> bool { os::copy(text) }
     fn share(&mut self, title: &str, text: &str) -> bool { os::share(title, text) }

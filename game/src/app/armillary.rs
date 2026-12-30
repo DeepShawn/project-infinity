@@ -394,6 +394,14 @@ impl Screen for Chart {
     fn name(&self) -> &'static str {
         SLOT
     }
+    fn chapter(&self) -> String {
+        match self.mode {
+            Mode::Map => "map",
+            Mode::Loop => "triangle",
+            Mode::Light => "spin",
+            Mode::Mail => "mail",
+        }.into()
+    }
     fn checkpoint(&self) -> Option<&'static str> {
         Some(match self.mode {
             Mode::Map => SLOT,

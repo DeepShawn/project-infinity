@@ -691,6 +691,13 @@ impl Play {
 
 impl Screen for Play {
     fn name(&self) -> &'static str { "chamber" }
+    fn chapter(&self) -> String {
+        match self.sheet {
+            Sheet::Meter => self.meter.chapter().into(),
+            Sheet::Chimes => "bell".into(),
+            _ => self.article(),
+        }
+    }
     fn guest_attempt(&self) -> bool { self.visitor }
     fn acoustic_measure(&self) -> Option<String> {
         (self.sheet == Sheet::Meter).then(|| {

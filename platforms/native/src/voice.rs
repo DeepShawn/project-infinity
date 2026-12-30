@@ -4,10 +4,28 @@ use cpal::{SampleFormat, traits::{DeviceTrait, HostTrait, StreamTrait}};
 use inf_audio::{Cmd, Synth};
 use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
 
+// Leave the synthesizer at the same sample when an in-game chapter
+// covers a timed echo. A CPAL stream may be rebuilt while it is covered.
 #[derive(Default)]
-pub struct Voice { queue: Arc<Mutex<Vec<Cmd>>>, stream: Option<cpal::Stream>, broken: Arc<AtomicBool>, /** What lasts, to begin with after a change of the device. */ last: Vec<Cmd>, pub name: String }
+struct BookPause(AtomicBool);
+
+impl BookPause {
+    fn render(&self, synth: &mut Synth, dst: &mut [f32]) {
+        if self.0.load(Ordering::Relaxed) {
+            dst.fill(0.);
+        } else {
+            synth.render(dst);
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Voice { book: Arc<BookPause>, queue: Arc<Mutex<Vec<Cmd>>>, stream: Option<cpal::Stream>, broken: Arc<AtomicBool>, /** What lasts, to begin with after a change of the device. */ last: Vec<Cmd>, pub name: String }
 impl Voice {
+    pub fn reading(&self, active: bool) { self.book.0.store(active, Ordering::Relaxed); }
     pub fn send(&mut self, cmds: Vec<Cmd>) {
+        // Do not queue the reader's own clicks for playback on dismissal.
+        if self.book.0.load(Ordering::Relaxed) { return }
         for c in &cmds { if !c.transient() { let k = std::mem::discriminant(c); self.last.retain(|l| std::mem::discriminant(l) != k); self.last.push(c.clone()) } }
         if self.stream.is_some() && let Ok(mut q) = self.queue.lock() { q.extend(cmds) }
     }
@@ -28,6 +46,7 @@ impl Voice {
         log::info!("声音：{} {} Hz，{} 声道，{:?}", self.name, c.sample_rate(), c.channels(), c.sample_format());
         let (rate, wide) = (c.sample_rate() as f32, c.channels() as usize);
         let (queue, broken) = (self.queue.clone(), self.broken.clone());
+        let book = self.book.clone();
         let mut synth = Synth::new(rate);
         let mut both = vec![0.0f32; 4096];
         // Fills any number of channels from left and right.
@@ -37,7 +56,7 @@ impl Voice {
             let frames = out / wide;
             if both.len() < frames * 2 { both.resize(frames * 2, 0.0) }
             let b = &mut both[..frames * 2];
-            synth.render(b);
+            book.render(&mut synth, b);
             for (f, s) in b.chunks_exact(2).enumerate() { for k in 0..wide { put(f * wide + k, if wide == 1 { 0.5 * (s[0] + s[1]) } else if k < 2 { s[k] } else { 0.0 }) } }
         };
         let fail = move |x: cpal::Error| { log::warn!("声音中断：{x}"); broken.store(true, Ordering::Relaxed) };
@@ -50,5 +69,35 @@ impl Voice {
         }.map_err(e)?;
         s.play().map_err(e)?;
         Ok(s)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use inf_audio::{Hit, Kind};
+
+    #[test]
+    fn reading_returns_silence_without_spending_a_sound_sample() {
+        let mut synth = Synth::new(48_000.);
+        let mut control = Synth::new(48_000.);
+        for s in [&mut synth, &mut control] {
+            s.apply(Cmd::Level(1., 0.));
+            s.apply(Cmd::Hit(Hit { kind: Kind::Bell, gain: 0.7, pan: 0.3, pitch: 1. }));
+        }
+        let voice = Voice::default();
+        let mut buffer = [0.; 1024];
+        let mut expected = buffer;
+        for reading in [false, true, true, true, false] {
+            voice.reading(reading);
+            voice.book.render(&mut synth, &mut buffer);
+            if reading {
+                assert!(buffer.iter().all(|&s| s == 0.));
+            } else {
+                control.render(&mut expected);
+                assert!(expected.iter().any(|s| s.abs() > 0.0001));
+                assert_eq!(buffer, expected);
+            }
+        }
     }
 }

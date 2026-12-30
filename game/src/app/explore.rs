@@ -619,6 +619,12 @@ pub(super) fn read(c: &str) -> Option<(Address, Option<Era>, Option<Era>)> {
 
 impl Screen for Explore {
     fn name(&self) -> &'static str { "explore" }
+    fn chapter(&self) -> String {
+        if let Some(g) = &self.glass { g.chapter() }
+        else if self.delivery.is_some() { "letter" }
+        else if self.here_in_town().is_some() { "city" }
+        else { "land" }.into()
+    }
     fn checkpoint(&self) -> Option<&'static str> { if self.survey || self.delivery.is_some() {None} else {Some("explore")} }
     fn peek(&self) -> String {
         let p = &self.x.here.path;

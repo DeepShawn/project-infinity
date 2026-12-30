@@ -26,6 +26,16 @@ export function handbook(finish: (code?: string) => void, key = ''): HTMLDialogE
     if (!content || !win || !content.getElementById('chapters')) return
     message.hidden = true
     content.documentElement.classList.add('inside')
+    // A field reference pauses the current activity. Avoid opening a second
+    // world or navigating away from a half-written puzzle underneath it.
+    if (chapter) {
+      for (const link of content.querySelectorAll('a[href^="./#w="], a[href="./lab.html"]')) {
+        const note = content.createElement('span')
+        note.textContent = link.getAttribute('href') === './lab.html'
+          ? '从首页打开技术实验室' : '回到首页的 Wiki 可打开这张练习卡。'
+        link.replaceWith(note)
+      }
+    }
     // Apply the anchor after switching to the shorter embedded header.
     // The top-level history and the player's own bookmark remain untouched.
     if (chapter) content.getElementById(chapter)?.scrollIntoView()

@@ -225,8 +225,8 @@ impl Survey {
         let next = Layout { view, size, control, at, flight };
         if self.last.as_ref() != Some(&next) {
             self.last = Some(next);
-            self.since = Some(app.time());
-        } else if self.since.is_some_and(|t| app.time() - t >= 0.8) {
+            self.since = Some(app.interface_time());
+        } else if self.since.is_some_and(|t| app.interface_time() - t >= 0.8) {
             // A hit target during a fade, resize or screen change is not
             // evidence the user can see or touch the settled control.
             self.since = None;

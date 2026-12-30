@@ -346,6 +346,9 @@ impl Screen for Relay {
     fn name(&self) -> &'static str {
         "relay"
     }
+    fn chapter(&self) -> String {
+        if self.from == From::Practice { "practice" } else { "relay" }.into()
+    }
     fn checkpoint(&self) -> Option<&'static str> {
         None
     }

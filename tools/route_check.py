@@ -25,6 +25,7 @@ class MeasuredRoute:
     filename: str
     switch: str
     duration: int
+    hold: frozenset[str] = frozenset()
 
     def require(self, ok, why):
         if not ok:
@@ -66,7 +67,12 @@ class MeasuredRoute:
                 for name, view, control in self.actions:
                     prefix = f"PROBE measure {view} "
                     states[name] = w.wait(name, lambda line: json.loads(line.split(prefix, 1)[1]) if prefix in line else None)
-                    w.tap(w.hit(name, view, control))
+                    target = w.hit(name, view, control)
+                    if name in self.hold:
+                        command("xdotool", "mousemove", "--window", w.xid, target.x, target.y,
+                                "mousedown", "1", "sleep", "0.90", "mouseup", "1")
+                    else:
+                        w.tap(target)
                 self.check(states)
                 if app.wait(timeout=self.duration+26) != 0 or not (out/"window.png").is_file():
                     raise RuntimeError("Missing final frame")

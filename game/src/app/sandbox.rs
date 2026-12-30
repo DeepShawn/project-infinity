@@ -747,6 +747,16 @@ fn emblem(p: &mut Pen, s: &str, x: f32, y: f32, r: f32) {
 
 impl Screen for Sandbox {
     fn name(&self) -> &'static str { "sandbox" }
+    fn chapter(&self) -> String {
+        if self.hunt { return "letter".into() }
+        match self.visit {
+            Some(Visit::Trial) => "axiom",
+            Some(Visit::Crossing) => "harbor",
+            Some(Visit::Dark) => "dark",
+            Some(Visit::Narrows) => "burn",
+            None => "sandbox",
+        }.into()
+    }
     fn checkpoint(&self) -> Option<&'static str> { (!self.hunt && self.visit.is_none()).then_some(self.slot()) }
     fn optics_measure(&self) -> Option<String> {
         if self.w.lever != 0. || self.sheet != Sheet::None || self.desk.is_some() { return None }

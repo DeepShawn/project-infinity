@@ -103,6 +103,8 @@ impl Library {
         } else {
             x.years
         };
+        // A delivery can finish on the current decade and become ready in this frame.
+        x.years = self.now;
         self.ready = false;
     }
     pub fn time(&self) -> (f64, f64) {
@@ -289,5 +291,49 @@ impl Library {
             _ => {}
         }
         Some(Go::Stay)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parallax::VISITS;
+
+    #[test]
+    fn moving_the_archive_cursor_updates_the_world_in_the_same_frame() {
+        for (site, record) in [[0, 6, 35], [9, 8, 11], [1, 11, 24]]
+            .into_iter()
+            .enumerate()
+        {
+            let (mut x, history, plates) = VISITS[site].reconstruct().unwrap();
+            let card = Card {
+                site,
+                record: Some(record),
+            };
+            let roll = card.replay(&plates).unwrap();
+            let shelf = Shelf::focus(site, &x, &history, &plates, roll).unwrap();
+            let mut library = Library::open(shelf, card, [0, 0], &history, &mut x);
+            let start = library.time().0;
+            if site == 0 {
+                assert!((start - 11485.001901).abs() < 0.000001);
+            }
+            // A miss can leave the observer at the same decade. The next
+            // sync pass must never be required to see the matching morning.
+            x.years = start;
+            library.ready = true;
+            library.move_to(library.cursor, &mut x);
+            assert_eq!(x.years, start);
+            assert!(!library.ready);
+            for k in library.shelf.first..=library.shelf.last {
+                let mid = year(k) + STEP * 0.5;
+                x.years = mid;
+                let dawn = x.morning(x.feet.unwrap().dir);
+                let expected = if History::step(dawn) == k { dawn } else { mid };
+                library.move_to(k, &mut x);
+                assert_eq!(x.years, expected);
+                assert_eq!(library.time(), (expected, year(k)));
+                assert_eq!(History::step(x.years), k);
+            }
+        }
     }
 }

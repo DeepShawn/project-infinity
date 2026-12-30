@@ -241,7 +241,7 @@ impl Shell {
             if a.gov.is_paper() {
                 let attempt = (|| -> Result<(),String> {
                     if self.panel.is_none() { self.panel = Some(panel::Screen::open(window.clone())?); }
-                    let measure = self.survey.is_some() && a.time() >= 1.75 && !a.transitioning();
+                    let measure = self.survey.is_some() && a.interface_time() >= 1.75 && !a.transitioning();
                     self.panel.as_mut().unwrap().show(&a.r, (w, h), measure)
                 })();
                 if let Err(e) = attempt {

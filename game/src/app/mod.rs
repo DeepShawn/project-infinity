@@ -32,6 +32,7 @@ pub mod beast;
 pub mod ride;
 pub mod explore;
 mod governor;
+mod field;
 #[cfg(not(target_arch = "wasm32"))]
 mod guide;
 mod harbor;
@@ -78,6 +79,8 @@ pub trait Host {
     /// Keeps something under a name, or forgets it.
     fn save(&mut self, key: &str, data: Option<&[u8]>) { journey::save(self, key, data) }
     fn sound(&mut self, cmds: Vec<Cmd>);
+    /// Hold the host's audio cursor while a reference is on the native stack.
+    fn reading(&mut self, _active: bool) {}
     fn buzz(&mut self, _ms: u32) {}
     /// Puts text where other programs can paste it.
     fn copy(&mut self, _text: &str) -> bool { false }
@@ -137,6 +140,10 @@ pub(super) fn handbook(host: &mut dyn Host, key: &str) -> Go {
 pub enum Go { Stay, Push(Box<dyn Screen>), Swap(Box<dyn Screen>), /** Transfer the selected simulation once covered. */ HandOff, Pop(Reply), /** All the way back to the first screen. */ Home }
 pub trait Screen {
     fn name(&self) -> &'static str;
+    /// Called only when a player asks for help. Never infer a chapter from saved text.
+    fn chapter(&self) -> String { field::article(self.name()) }
+    /// An in-place reference must not reset its owner on dismissal.
+    fn reference(&self) -> bool { false }
     /// What can be restored after a graphics reset. A transient overlay may
     /// defer to the document immediately under it.
     fn checkpoint(&self) -> Option<&'static str> { Some(self.name()) }
@@ -178,7 +185,7 @@ pub trait Screen {
 pub struct Cx<'a> {
     pub r: &'a mut Display, pub touch: &'a mut Touch, pub sound: &'a mut Vec<Cmd>, pub host: &'a mut dyn Host, pub profile: &'a mut Profile,
     pub dt: f32, pub time: f64, pub w: f32, pub h: f32, pub safe: [f32; 4], pub u: f32, /** 0 clear … 1 covered, between screens. */ pub veil: f32, pub gov: &'a mut Governor,
-    draw: bool, out: Option<&'a wgpu::TextureView>, next_task: &'a mut u64, dirty: &'a mut bool, shown: bool, ask: Option<ask::Ask>, film: Option<String>,
+    field: bool, draw: bool, out: Option<&'a wgpu::TextureView>, next_task: &'a mut u64, dirty: &'a mut bool, shown: bool, ask: Option<ask::Ask>, film: Option<String>,
 }
 impl Cx<'_> {
     pub fn pen(&mut self) -> Pen<'_> { let (ui, glyphs) = self.r.tools(); Pen { ui, glyphs, touch: self.touch, sound: self.sound, dt: self.dt, time: self.time, w: self.w, h: self.h, safe: self.safe, u: self.u } }
@@ -193,6 +200,7 @@ impl Cx<'_> {
         self.shown = true;
         if let Some(mut a) = self.ask.take() { a.draw(&mut self.pen()); self.ask = Some(a) }
         if !self.draw { return }
+        if self.field { field::draw(&mut self.pen()) }
         if self.veil > 0.0 { let (w, h) = (self.w, self.h); let ui = self.r.ui(); ui.alpha = 1.0; ui.rect(-2.0, -2.0, w + 4.0, h + 4.0, 0.0, of(INK, self.veil)) }
         let f = Frame { layers, look, mirror };
         if let Some(v) = self.out && let Some(r) = self.r.hardware_mut() { r.render_to(&f, v) } else { self.r.render(&f); }
@@ -222,6 +230,8 @@ fn dotted(c: char, px: f32) -> inf_renderer::text::Raster {
 pub struct App {
     pub r: Display, pub host: Box<dyn Host>, pub touch: Touch, pub profile: Profile, sound: Vec<Cmd>,
     stack: Vec<Box<dyn Screen>>, next: Option<Go>, veil: f32,
+    #[cfg(not(target_arch = "wasm32"))]
+    interface_seconds: f64,
     time: f64, size: [f32; 3], safe: [f32; 4], pub gov: Governor, task: u64, dirty: bool, kept: f32, answers: Vec<Event>, started: bool, hidden: bool,
     /// A file sent by another app may arrive during a fade. Keep just the
     /// latest preview until the active screen has settled.
@@ -255,7 +265,10 @@ impl App {
         r.tools().1.fallback = Some(Box::new(|c, px| Some(dotted(c, px))));
         let (w, h) = r.extent();
         let home = home::Home::new(profile.seed);
-        Ok(App { r, host, touch: Touch::default(), profile, sound: vec![], stack: vec![Box::new(home)], next: None, veil: 1.0, time: 0.0, size: [w as f32, h as f32, 1.0], safe: [0.0; 4], gov, task: 0, dirty: false, kept: 0.0, answers: vec![], incoming: None, started: false, hidden: false, out: None, ask: None, film: None, debt: 0.0, unseen: 0.0, pace: [0.0; 3], cost: 0.0 })
+        Ok(App { r, host, touch: Touch::default(), profile, sound: vec![], stack: vec![Box::new(home)], next: None, veil: 1.0, time: 0.0,
+            #[cfg(not(target_arch = "wasm32"))]
+            interface_seconds: 0.,
+            size: [w as f32, h as f32, 1.0], safe: [0.0; 4], gov, task: 0, dirty: false, kept: 0.0, answers: vec![], incoming: None, started: false, hidden: false, out: None, ask: None, film: None, debt: 0.0, unseen: 0.0, pace: [0.0; 3], cost: 0.0 })
     }
     /// The window changed: size in points, pixels per point, and what is covered at its edges.
     pub fn resize(&mut self, w: f32, h: f32, dpr: f32, safe: [f32; 4]) {
@@ -428,7 +441,7 @@ impl App {
     fn cx(&mut self, dt: f32, draw: bool) -> Cx<'_> {
         let [w, h, _] = self.size;
         let u = (w.min(h) / 390.0).clamp(0.82, 1.45);
-        Cx { r: &mut self.r, touch: &mut self.touch, sound: &mut self.sound, host: self.host.as_mut(), profile: &mut self.profile, dt, time: self.time, w, h, safe: self.safe, u, veil: self.veil, gov: &mut self.gov, draw, out: self.out.as_ref(), next_task: &mut self.task, dirty: &mut self.dirty, shown: false, ask: None, film: None }
+        Cx { r: &mut self.r, touch: &mut self.touch, sound: &mut self.sound, host: self.host.as_mut(), profile: &mut self.profile, dt, time: self.time, w, h, safe: self.safe, u, veil: self.veil, gov: &mut self.gov, field: false, draw, out: self.out.as_ref(), next_task: &mut self.task, dirty: &mut self.dirty, shown: false, ask: None, film: None }
     }
     /// Reacts to touches right away, without drawing: some things a browser allows only while it
     /// is handling a touch.
@@ -440,6 +453,7 @@ impl App {
         if self.hidden || !dt.is_finite() || dt < 0.0 { return }
         // While the device still works at the last pictures, time goes on without a new one.
         // But the world goes on, and fingers are heard.
+        let reading = self.reading();
         self.debt += dt;
         self.unseen += dt;
         if self.r.behind() && self.debt < 3.0 { if self.unseen > 0.03 { let dt = std::mem::take(&mut self.unseen); self.step(dt.min(0.1)) } return }
@@ -458,7 +472,7 @@ impl App {
         self.cost *= 0.98;
         self.run(past.clamp(0.0, 0.1), true);
         self.kept += dt;
-        self.profile.played += dt as f64;
+        if !reading { self.profile.played += dt as f64; }
         if self.kept > if self.dirty { 1.0 } else { 45.0 } { self.kept = 0.0; self.remember() }
     }
     /// Lives on for a moment that nobody sees, and notes what that costs.
@@ -467,6 +481,13 @@ impl App {
         self.run(dt, false);
         self.cost += ((self.host.clock() - t) as f32 - self.cost) * 0.3;
     }
+    fn reading(&self) -> bool {
+        cfg!(not(target_arch = "wasm32")) && self.stack.last().is_some_and(|s| s.reference())
+    }
+    /// Time at the interface, including reading. The same capped steps as
+    /// the activity clock, so a single slow frame cannot settle a control.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn interface_time(&self) -> f64 { self.interface_seconds }
     /// Seconds the game has lived.
     pub fn time(&self) -> f64 { self.time }
     /// True until the destination frame is completely uncovered.
@@ -493,7 +514,12 @@ impl App {
     }
     fn run(&mut self, dt: f32, draw: bool) {
         if !self.started { self.started = true; self.volume() }
-        self.time += dt as f64;
+        // Keep pointer and page-turn timing live in the book without
+        // spending an owner's echo, activity clock or journey play time.
+        let was_reading = self.reading();
+        #[cfg(not(target_arch = "wasm32"))]
+        { self.interface_seconds += dt as f64; }
+        if !was_reading { self.time += dt as f64; }
         self.touch.now = self.host.clock();
         self.touch.motion.expire(self.touch.now);
         self.touch.begin(dt);
@@ -561,19 +587,41 @@ impl App {
         for (id, mut d) in done { for s in stack.iter_mut().rev() { if s.done(&mut cx, id, &mut d) { break } } }
         let s = stack.last_mut().expect("there is always a screen");
         for e in &answers { s.event(&mut cx, e) }
+        cx.field = !busy && cx.ask.is_none() && !s.writing() && cx.host.caps().wiki
+            && !matches!(s.name(), "guide" | "home");
+        let reading = if cx.field { field::Request::listen(cx.touch) } else { field::Request::None };
         let go = s.frame(&mut cx);
         if !cx.shown { cx.show(&[], Look::default(), false) }
+        let consult = if reading.accepted(cx.touch) && matches!(go, Go::Stay)
+            && !cx.touch.back && !cx.touch.struck(touch::Key::Escape) && !s.writing() {
+            s.chapter()
+        } else { String::new() };
+        let closing = !busy && s.reference() && matches!(go, Go::Pop(_));
         (self.ask, self.film) = (cx.ask.take(), cx.film.take());
         self.stack = stack;
         if let Some(a) = &mut self.ask {
             if std::mem::take(&mut a.wants_paste) && let Some(t) = self.host.paste() { a.write(&t) }
             if let Some(t) = a.answer() { self.ask = None; self.answers.push(Event::Text(t)) }
         }
-        if !busy && !matches!(go, Go::Stay) { self.navigate(go) }
-        self.listen_motion();
         self.touch.end();
+        // A reference is a pause. Do not run the owner's simulation through
+        // a fade, re-enter its controller, or replay a touch on the next page.
+        if closing {
+            if self.stack.len() > 1 { self.stack.pop(); }
+            self.touch.viewport_changed();
+        } else if !consult.is_empty() {
+            if let Go::Push(s) = handbook(self.host.as_mut(), &consult) {
+                self.stack.push(s);
+                self.touch.viewport_changed();
+            }
+        } else if !busy && !matches!(go, Go::Stay) {
+            self.navigate(go)
+        }
+        self.listen_motion();
         let cmds = std::mem::take(&mut self.sound);
         if !cmds.is_empty() { self.host.sound(cmds) }
+        let reading = self.reading();
+        if was_reading != reading { self.host.reading(reading) }
     }
 }
 

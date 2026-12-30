@@ -42,6 +42,7 @@ pub(super) struct Reader {
     sheet: usize,
     failure: bool,
     bookmark: Option<usize>,
+    reference: bool,
 }
 
 impl Reader {
@@ -57,6 +58,7 @@ impl Reader {
             sheet: 0,
             failure: false,
             bookmark: None,
+            reference: false,
         }
     }
 
@@ -66,11 +68,22 @@ impl Reader {
         // A search or a link from here still has the normal history.
         if !key.is_empty() {
             r.position.number = r.book.find(key);
+            r.reference = true;
+            // Keep the owner alive without stacking another game, another
+            // guide, and so on. Cards still launch from the home reader.
+            for item in r.book.pages.iter_mut().flat_map(|p| &mut p.items) {
+                if matches!(item.ink, Ink::Card(_)) {
+                    item.ink = Ink::Text;
+                    item.label = "回到首页的 Wiki 可打开这张练习卡。";
+                }
+            }
         }
-        if let Some(bytes) = host.read_disk("wiki") {
-            r.bookmark = r.book.bookmark(&bytes);
-        }
+        r.reload_pin(host);
         r
+    }
+
+    fn reload_pin(&mut self, host: &dyn super::Host) {
+        self.bookmark = host.read_disk("wiki").and_then(|bytes| self.book.bookmark(&bytes));
     }
 
     fn visit(&mut self, number: usize) {
@@ -246,6 +259,13 @@ impl Screen for Reader {
     fn name(&self) -> &'static str {
         "guide"
     }
+    fn back(&mut self, cx: &mut Cx, _reply: &Reply) {
+        // A card can open an in-place reference and change the shared pin.
+        self.reload_pin(cx.host);
+    }
+    fn reference(&self) -> bool {
+        self.reference
+    }
     fn checkpoint(&self) -> Option<&'static str> {
         None
     }
@@ -286,6 +306,23 @@ impl Screen for Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reference_cannot_fork_a_second_card_and_updates_its_parent_pin() {
+        use crate::app::{Host, Quiet};
+        let mut host = Quiet::default();
+        let mut parent = Reader::open(&host, "");
+        let note = Reader::open(&host, "twins");
+        assert!(note.reference() && !parent.reference());
+        assert_eq!(note.book.pages[note.position.number].key, "twins");
+        assert!(!note.book.pages.iter().flat_map(|p| &p.items).any(|q| matches!(q.ink, Ink::Card(_))));
+        host.write_disk("wiki", Some(b"twins"));
+        parent.reload_pin(&host);
+        assert_eq!(parent.bookmark, Some(note.position.number));
+        host.write_disk("wiki", None);
+        parent.reload_pin(&host);
+        assert_eq!(parent.bookmark, None);
+    }
 
     #[test]
     fn the_nine_cards_in_the_book_pass_the_actual_game_decoder() {

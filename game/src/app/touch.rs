@@ -4,12 +4,12 @@
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Key { W, A, S, D, Q, E, R, F, G, H, C, X, Z, T, Digit(u8), Space, Enter, Escape, Shift, Tab, Left, Right, Up, Down, Minus, Equal, Backspace }
+pub enum Key { W, A, S, D, Q, E, R, F, G, H, C, X, Z, T, Digit(u8), Space, Enter, Escape, Shift, Tab, Left, Right, Up, Down, Minus, Equal, Backspace, Help }
 impl Key {
     /// From the names that browsers and winit give to physical keys.
     pub fn named(code: &str) -> Option<Key> {
         Some(match code {
-            "KeyW" => Key::W, "KeyA" => Key::A, "KeyS" => Key::S, "KeyD" => Key::D, "KeyQ" => Key::Q, "KeyE" => Key::E, "KeyR" => Key::R, "KeyF" => Key::F, "KeyG" => Key::G, "KeyH" => Key::H,
+            "F1" => Key::Help, "KeyW" => Key::W, "KeyA" => Key::A, "KeyS" => Key::S, "KeyD" => Key::D, "KeyQ" => Key::Q, "KeyE" => Key::E, "KeyR" => Key::R, "KeyF" => Key::F, "KeyG" => Key::G, "KeyH" => Key::H,
             "KeyC" => Key::C, "KeyX" => Key::X, "KeyZ" => Key::Z, "KeyT" => Key::T, "Space" => Key::Space, "Enter" | "NumpadEnter" => Key::Enter, "Escape" => Key::Escape, "ShiftLeft" | "ShiftRight" => Key::Shift, "Tab" => Key::Tab,
             "ArrowLeft" => Key::Left, "ArrowRight" => Key::Right, "ArrowUp" => Key::Up, "ArrowDown" => Key::Down, "Minus" | "NumpadSubtract" => Key::Minus, "Equal" | "NumpadAdd" => Key::Equal, "Backspace" => Key::Backspace,
             _ => return code.strip_prefix("Digit").or(code.strip_prefix("Numpad")).and_then(|d| d.parse().ok()).filter(|d| *d < 10).map(Key::Digit),
@@ -53,6 +53,8 @@ pub struct Pointer {
     pub fresh: bool, pub up: bool, pub lost: bool,
     /// Has been farther from its start than a tap may be.
     pub moved: bool,
+    /// Another finger was down at the same time, even between frames.
+    pub(super) joined: bool,
 }
 impl Pointer {
     pub fn by(&self) -> [f32; 2] { if self.fresh { [self.pos[0] - self.start[0], self.pos[1] - self.start[1]] } else { [self.pos[0] - self.old[0], self.pos[1] - self.old[1]] } }
@@ -97,8 +99,10 @@ impl Touch {
             Event::Down { .. } if self.awaiting_layout => {}
             Event::Down { id, x, y, mouse, button } => {
                 self.list.retain(|p| p.id != id);
+                let mut joined = false;
+                for p in self.list.iter_mut().filter(|p| !p.up) { p.joined = true; joined = true }
                 let owner = self.last.iter().rev().find(|a| x >= a.x && x < a.x + a.w && y >= a.y && y < a.y + a.h).map_or(WORLD, |a| a.id);
-                self.list.push(Pointer { id, owner, start: [x, y], pos: [x, y], old: [x, y], age: 0.0, born: self.now, mouse, button, fresh: true, up: false, lost: false, moved: false });
+                self.list.push(Pointer { id, owner, start: [x, y], pos: [x, y], old: [x, y], age: 0.0, born: self.now, mouse, button, joined, fresh: true, up: false, lost: false, moved: false });
                 if mouse { self.mouse = Some([x, y]) }
                 self.idle = 0.0;
             }
@@ -141,6 +145,10 @@ impl Touch {
     }
     /// Claims a rectangle. What is claimed later lies on top.
     pub fn area(&mut self, id: u64, x: f32, y: f32, w: f32, h: f32) { self.areas.push(Area { id, x, y, w, h }) }
+    /// Top hit in the picture being prepared, not the one touched initially.
+    pub(super) fn current(&self, [x,y]: [f32;2]) -> Option<u64> {
+        self.areas.iter().rev().find(|a| x >= a.x && x < a.x + a.w && y >= a.y && y < a.y + a.h).map(|a| a.id)
+    }
     /// Where something lay in the last picture. Tests use it to find things by name.
     pub fn find(&self, id: u64) -> Option<[f32; 4]> { self.last.iter().rev().find(|a| a.id == id).map(|a| [a.x, a.y, a.w, a.h]) }
     pub fn on(&self, id: u64) -> Option<&Pointer> { self.list.iter().find(|p| p.owner == id) }

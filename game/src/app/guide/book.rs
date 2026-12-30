@@ -226,7 +226,7 @@ mod tests {
         let source: Vec<_> = SOURCE.lines()
             .filter_map(|row| row.strip_prefix("A\t")?.split('\t').next())
             .collect();
-        assert_eq!(source.len(), 67);
+        assert_eq!(source.len(), 68);
         assert_eq!(
             articles.iter().map(|&i| b.pages[i].key).collect::<Vec<_>>(),
             source
@@ -248,7 +248,7 @@ mod tests {
                 .count()
         };
         assert_eq!(count(|i| matches!(i, Ink::Answer(_))), 33);
-        assert_eq!(count(|i| matches!(i, Ink::Hint(_))), 45);
+        assert_eq!(count(|i| matches!(i, Ink::Hint(_))), 47);
         assert_eq!(count(|i| matches!(i, Ink::Card(_))), 9);
         assert_eq!(count(|i| matches!(i, Ink::Link(0))), 0);
     }

@@ -232,6 +232,13 @@ impl Screen for Home {
                 5.2 * size,
                 of(c, a),
             );
+            if has_wiki && ready && !self.sky.selected() && !visit
+                && if tall { y + 78. * u < h * 0.32 } else { route_width > 139. * u && h > 285. * u }
+            {
+                let hint = if tall { "游戏里长按返回或暂停查 Wiki" } else { "长按返回查 Wiki" };
+                p.text(x, y + 62. * u, 12.8 * u, hint, Align::Center,
+                    of(IVORY, 0.73 * smooth((t - 1.3) / 0.7)));
+            }
             if route.clicked {
                 p.play(inf_audio::Kind::Bell, 0.54, 0.72);
                 go = Go::Push(Box::<super::braid::Voyage>::default());
@@ -453,7 +460,7 @@ impl Screen for Home {
         if let Some(next) = self.sky.go(cx, self.seed, &aim) {
             go = next
         }
-        if (wiki || (has_wiki && cx.touch.struck(Key::H))) && !self.mail.visible() {
+        if (wiki || (has_wiki && (cx.touch.struck(Key::H) || cx.touch.struck(Key::Help)))) && !self.mail.visible() {
             go = super::handbook(cx.host, "");
         }
         if chart {

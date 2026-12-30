@@ -109,6 +109,10 @@ impl Explore {
 }
 
 impl Scope {
+    pub(super) fn chapter(&self) -> &'static str {
+        if self.library.is_some() { "library" } else { "parallax" }
+    }
+
     fn position(&self) -> crate::parallax::Visit {
         if self.south {
             SOUTH

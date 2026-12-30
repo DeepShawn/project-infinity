@@ -440,6 +440,43 @@ try {
     assert.equal(start.played,30)
     assert.equal(start.stops,3)
     await picture('offline-lesson')
+    // A real single contact opens the practice chapter in this already
+    // offline, paused projection. Closing it must not start the film.
+    {
+      const point=await page.waitForFunction(()=>{
+        const box=window.infinity.game.spot('back')
+        if (box) return {id:1,x:box[0]+box[2]/2,y:box[1]+box[3]/2}
+      })
+      const xy=await point.jsonValue()
+      // Reuse the input session that owns the offline network emulation.
+      // Detaching a second Chromium debugger here can bring the page online.
+      await pad.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[xy]})
+      await page.waitForTimeout(900)
+      await picture('offline-field-hold')
+      await pad.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+      await book.locator('html.inside').waitFor()
+      const title=book.locator('#practice h3')
+      await title.waitFor()
+      assert.ok(await title.evaluate(el=>{
+        const box=el.getBoundingClientRect()
+        return box.top>=0 && box.bottom<=el.ownerDocument.defaultView.innerHeight
+      }))
+      assert.equal(await book.locator('details[open],a[href^="./#w="],a[href="./lab.html"]').count(),0)
+      assert.equal(await book.locator('#bookmark').getAttribute('href'),'#rift')
+      const before=await page.evaluate(()=>window.infinity.frames)
+      const frozen=await read()
+      await picture('offline-field-page')
+      await unreachable('field')
+      await page.waitForTimeout(225)
+      assert.equal(await page.evaluate(()=>window.infinity.frames),before)
+      assert.deepEqual(frozen,start)
+      await page.getByRole('button',{name:'返回游戏'}).tap()
+      await page.locator('dialog.handbook').waitFor({state:'detached'})
+      await page.waitForFunction(k=>window.infinity.frames>k,before)
+      const resumed=await read()
+      assert.deepEqual(resumed,frozen)
+      result.field={article:'practice',frozen,resumed}
+    }
     await tap('show-step')
     await cue(1)
     const second=await read()
@@ -1972,16 +2009,19 @@ try {
     const early=await receipt('plan',5,false)
     await tap('shelf-send')
     const miss=await receipt('inspect',5,true)
+    assert.equal(miss.years,early.years)
     assert.ok(!miss.library.won && miss.library.score===33)
     await picture('offline-library-early')
     await tap('shelf-again')
     const revised=await receipt('plan',5,false)
+    assert.equal(revised.years,early.years)
     assert.deepEqual(revised.library,early.library)
     await tap('shelf-more')
     const six=await receipt('plan',6,false)
     assert.ok(Math.abs(six.library.arrivals[0]-11482.732442715)<1e-6)
     await tap('shelf-send')
     const restored=await receipt('inspect',6,true)
+    assert.equal(restored.years,early.years)
     assert.ok(restored.library.won && restored.library.score===49)
     await picture('offline-library-built')
     await tap('shelf-original')
@@ -1990,11 +2030,13 @@ try {
     await picture('offline-library-stone')
     await tap('shelf-original')
     const sent=await receipt('inspect',6,true)
+    assert.equal(sent.years,restored.years)
     assert.deepEqual(sent.library,restored.library)
     await choose('shelf-log',5.5/6)
     const later=await receipt('inspect',6,true,1149)
     await choose('shelf-log',4.5/6)
     const there=await receipt('inspect',6,true)
+    assert.equal(there.years,sent.years)
     assert.deepEqual(there.library,sent.library)
     result.library={plan,early,miss,revised,six,restored,stone,sent,later,there}
   }
