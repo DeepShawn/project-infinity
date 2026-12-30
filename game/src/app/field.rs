@@ -51,6 +51,7 @@ const BUTTONS: &[u64] = &[
 const PAGES: &[(&str, &str)] = &[
     ("atlas", "room-index"),
     ("fix", "fix"),
+    ("infall", "infall"),
     ("seal", "seal"),
     ("studio", "paper"),
     ("settings", "phone"),

@@ -14,6 +14,7 @@ use super::{
 use inf_audio::Cmd;
 use inf_core::m;
 mod sky;
+mod waters;
 use inf_renderer::{Align, Layer, Look, deep::WebView};
 
 pub struct Home {

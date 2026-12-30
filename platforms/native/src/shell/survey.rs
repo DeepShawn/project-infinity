@@ -18,6 +18,7 @@ pub(super) struct Survey {
     rates: bool,
     wings: bool,
     dayfall: bool,
+    streams: bool,
     room_guide: bool,
     lesson: bool,
     parallax: bool,
@@ -51,6 +52,7 @@ impl Survey {
                 documents: plan.stop.is_some() && std::env::var_os("INFINITY_DOCUMENT_TEST").is_some(),
                 armillary: plan.stop.is_some() && std::env::var_os("INFINITY_ARMILLARY_TEST").is_some(),
                 lesson,
+                streams: plan.stop.is_some() && std::env::var_os("INFINITY_STREAM_TEST").is_some(),
                 dayfall: plan.stop.is_some() && std::env::var_os("INFINITY_DAYFALL_TEST").is_some(),
                 wings: plan.stop.is_some() && std::env::var_os("INFINITY_WINGS_TEST").is_some(),
                 rates: plan.stop.is_some() && std::env::var_os("INFINITY_RATES_TEST").is_some(),
@@ -86,6 +88,9 @@ impl Survey {
         crate::simulator::submitted(app.r.presented());
         let view = app.screen();
         let control = match view {
+            "home" if self.streams && app.spot("prism-flow").is_some() => "prism-flow",
+            "home" if self.streams => "prism-find",
+            "infall" if self.streams => "flow-reset",
             "home" if self.dayfall => "rooms",
             "atlas" if self.dayfall => "umbra",
             "umbra" if self.dayfall && app.spot("sun-east").is_some() => "sun-east",
@@ -228,6 +233,7 @@ impl Survey {
         // The ferry observation contains only the numeric dial, time,
         // navigation and validation fields. It runs in timed checks only.
         let flight = match view {
+            "infall" if self.streams => Some(app.peek()),
             "umbra" if self.dayfall => Some(app.peek()),
             "explore" if self.dayfall => {
                 let s=app.peek();
@@ -335,6 +341,14 @@ impl Survey {
                     && let Some(pt) = app.spot("close-inbox").and_then(|r| center(r, size, scale))
                 {
                     log::info!("PROBE hit home close-inbox {} {} {} {}", pt[0], pt[1], size.0, size.1);
+                }
+            }
+            if self.streams && view=="infall" && let Some(s) = &next.flight {
+                log::info!("PROBE measure {view} {s}");
+                for tag in ["flow-apart","flow-together","flow-next","flow-prev","flow-then","flow-sail","back"] {
+                    if let Some([i,j])=app.spot(tag).and_then(|r|center(r,size,scale)){
+                        log::info!("PROBE hit {view} {tag} {i} {j} {} {}",size.0,size.1);
+                    }
                 }
             }
             if self.dayfall && let Some(s) = &next.flight {

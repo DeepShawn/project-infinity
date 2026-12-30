@@ -52,6 +52,20 @@ def require(ok, name):
         raise ValueError(f"Observation failed at {name}")
 
 
+def observation(line, view):
+    prefix = f"PROBE parallax {view} "
+    if prefix not in line:
+        return None
+    state = json.loads(line.split(prefix, 1)[1])
+    if view == "meridian":
+        # Returning from a station reloads one survey per frame. The slider
+        # can already be visible while the other stations are still loading.
+        require(isinstance(state.get("ready"), bool), "meridian readiness")
+        if not state["ready"]:
+            return None
+    return state
+
+
 def candidate(film):
     indices = [j for j, row in enumerate(film["lights"]) if row == [1, 1, 1]]
     require(len(indices) == 1 and len(film["lights"]) == len(film["choices"]) == 7, "triangulation")
@@ -150,8 +164,7 @@ def observe(executable, folder):
             w.tap(w.hit(*ENTRY[1]))
             states = {}
             for name, view, control in ROUTE:
-                prefix = f"PROBE parallax {view} "
-                state = w.wait(name, lambda line: json.loads(line.split(prefix, 1)[1]) if prefix in line else None)
+                state = w.wait(name, lambda line: observation(line, view))
                 states[name] = state
                 if name == "choose":
                     control += f":{candidate(state['develop'])}"

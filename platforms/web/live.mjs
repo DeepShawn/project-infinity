@@ -194,7 +194,7 @@ try {
     const articles=await book.locator('article:visible').count()
     const stations=await book.locator('.stations a').count()
     const answers=await book.locator('details.answer[open]').count()
-    assert.ok(articles>=74)
+    assert.ok(articles>=75)
     assert.equal(stations,24)
     assert.equal(answers,0)
     assert.equal(await book.locator('#edition').textContent(),result.build)
@@ -208,6 +208,62 @@ try {
     await page.getByRole('button',{name:'返回游戏'}).tap()
     await page.waitForFunction(n=>window.infinity.frames>n,opened[0])
     result.wiki={match,articles,stations,answers,bookmark,opened,read,resumed:await stamp()}
+  }
+  // Rebuild the selected cluster without a network. Decide only from the
+  // crossing counters, and read back the same evidence after scrubbing.
+  {
+    const read=()=>page.evaluate(()=>JSON.parse(window.infinity.game.peek()))
+    const settled=async id=>page.waitForFunction(key=>
+      !JSON.parse(window.infinity.game.stats()).transitioning && !!window.infinity.game.spot(key),id)
+    await settled('prism-find')
+    await tap('prism-find')
+    await settled('prism-flow')
+    const selected=await read()
+    assert.ok(selected.ready)
+    await tap('prism-flow')
+    await enter('infall')
+    await settled('flow-next')
+    const first=await read()
+    assert.equal(first.knot,selected.selected)
+    assert.equal(first.surface,selected.surface)
+    assert.deepEqual(first.counts,[0,0])
+    assert.equal(first.tick,0)
+    await picture('offline-stream')
+    const stride=async prev=>{
+      await tap('flow-next')
+      await page.waitForFunction(t=>JSON.parse(window.infinity.game.peek()).tick>t,prev.tick)
+      const state=await read()
+      assert.ok(state.counts.every((x,i)=>x>=prev.counts[i] && x<=12))
+      assert.notDeepEqual(state.counts,prev.counts)
+      return state
+    }
+    const trace=[first]
+    let proof=0
+    for(let i=0;i<24&&!proof;i++){
+      const state=await stride(trace.at(-1))
+      trace.push(state)
+      const [a,b]=state.counts
+      proof=a===6 && b===6 ? 1 : Math.min(a,b)<6 && Math.max(a,b)>6 ? 2 : 0
+    }
+    assert.ok(proof)
+    await tap(proof===1?'flow-together':'flow-apart')
+    await settled('flow-sail')
+    const saved=await read()
+    assert.deepEqual(saved,{...trace.at(-1),result:proof,held:trace.at(-1).tick})
+    const later=await stride(saved)
+    assert.equal(later.held,saved.tick)
+    await unreachable('stream')
+    await tap('flow-then')
+    await page.waitForFunction(t=>JSON.parse(window.infinity.game.peek()).tick===t,saved.tick)
+    assert.deepEqual(await read(),saved)
+    await picture('offline-stream-proof')
+    result.infall={selected,trace,saved,later}
+    await tap('back')
+    await enter('home')
+    await settled('prism-close')
+    assert.equal((await read()).surface,selected.surface)
+    await tap('prism-close')
+    await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).selected===-1)
   }
   // Sample a real offline interval. Only actual submissions on the home
   // screen contribute. Check the total against a separate renderer counter.
@@ -2433,7 +2489,8 @@ try {
   assert.equal(result.trials.find(t=>t.id==='seal')?.hash,'8c5c2eb9b708a471')
   assert.equal(result.trials.find(t=>t.id==='flutter')?.hash,'bb5b92dda12eb041')
   assert.equal(result.trials.find(t=>t.id==='dayfall')?.hash,'6f7830c2aba89e2c')
-  assert.ok(result.trials.length >= 69 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t=>t.id==='infall')?.hash,'b5eee45d76ecf3f7')
+  assert.ok(result.trials.length >= 70 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])

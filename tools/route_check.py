@@ -29,6 +29,15 @@ class MeasuredRoute:
     # Hold until the next observed, settled screen. Release even on failure.
     until_next: frozenset[str] = frozenset()
 
+    # Variable paths may use the last *observed* state to choose the
+    # next physical control. Re-derive the same route from logged states
+    # on receipt, before accepting a step or an image.
+    def path(self, states):
+        yield from self.actions
+
+    def target(self, tag, state):
+        return tag
+
     def require(self, ok, why):
         if not ok:
             raise ValueError(f"{self.filename} unexpected {why}")
@@ -38,7 +47,9 @@ class MeasuredRoute:
         log = (out / "log.txt").read_text()
         healthy(log, report["pid"], report["pid"])
         self.check(report["states"])
-        self.require([(s["name"], s["screen"], s["control"]) for s in report["steps"]] == self.entry + self.actions, "route")
+        states = report["states"]
+        route = [(name, view, self.target(tag, states[name])) for name, view, tag in self.path(states)]
+        self.require([(s["name"], s["screen"], s["control"]) for s in report["steps"]] == self.entry + route, "route")
         cursor = 0
         for step in report["steps"]:
             name, view = step["name"], step["screen"]
@@ -67,10 +78,10 @@ class MeasuredRoute:
                 for step in self.entry:
                     w.tap(w.hit(*step, wide=False))
                 states = {}
-                for name, view, control in self.actions:
+                for name, view, tag in self.path(states):
                     prefix = f"PROBE measure {view} "
                     states[name] = w.wait(name, lambda line: json.loads(line.split(prefix, 1)[1]) if prefix in line else None)
-                    target = w.hit(name, view, control)
+                    target = w.hit(name, view, self.target(tag, states[name]))
                     if pressed:
                         command("xdotool", "mouseup", "1")
                         pressed = False

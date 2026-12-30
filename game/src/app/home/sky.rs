@@ -28,6 +28,8 @@ pub(super) struct Sky {
     multi: bool,
     request: Option<Mark>,
     depart: bool,
+    trace: bool,
+    sparse: bool,
     pub roll: f64,
     far: f64,
 }
@@ -38,6 +40,8 @@ impl Sky {
         self.selected = None;
         self.request = None;
         self.depart = false;
+        self.trace = false;
+        self.sparse = false;
         self.failed = false;
     }
     pub fn done(&mut self, cx: &mut Cx, seed: u64, key: u64, d: &mut Done) -> bool {
@@ -181,15 +185,35 @@ impl Sky {
                 };
                 let px = 12.5 * u * ((width - 33. * u) / p.width(&caption, 12.5 * u)).min(1.);
                 p.text(l, y + 48. * u, px, &caption, Left, of(IVORY, 0.79));
-                p.text(
-                    l,
-                    y + 81. * u,
-                    11.3 * u,
-                    "临时航行 · 保留原进度",
-                    Left,
-                    of(BRASS, 0.96),
-                );
-                let bw = 114. * u;
+                let bw = (width * 0.31).min(106. * u);
+                if self.sparse {
+                    p.text(
+                        l,
+                        y + 83. * u,
+                        12. * u,
+                        "星流太少，试试别处",
+                        Left,
+                        of(BRASS, 0.96),
+                    );
+                } else {
+                    if p.pill(
+                        id("prism-flow"),
+                        x + 11. * u,
+                        y + 59. * u,
+                        bw,
+                        38. * u,
+                        "星河溯源",
+                        false,
+                    ) {
+                        self.trace = true;
+                    }
+                    let notice = if width > 310. * u {
+                        "保留原进度"
+                    } else {
+                        "临时航行"
+                    };
+                    p.text(mid, y + 82. * u, 11.3 * u, notice, Center, of(BRASS, 0.96));
+                }
                 if p.pill(
                     id("prism-go"),
                     x + width - bw - 11. * u,
@@ -275,6 +299,23 @@ impl Sky {
     pub fn go(&mut self, cx: &mut Cx, seed: u64, aim: &Aim) -> Option<Go> {
         if let Some(v) = self.request.take() {
             self.select(cx, seed, v)
+        }
+        if std::mem::take(&mut self.trace)
+            && let (Some(k), Some(route)) = (self.selected, &self.route)
+        {
+            if let Some(flow) = cx.r.infall(seed, usize::from(k))
+                && let Some(peaks) = cx.r.knots(seed)
+            {
+                return Some(Go::Push(Box::new(super::waters::Waters::new(
+                    flow,
+                    route.as_ref().clone(),
+                    peaks.to_vec(),
+                    *aim,
+                    k,
+                ))));
+            }
+            // A sparse patch is still a valid departure point.
+            self.sparse = true;
         }
         if std::mem::take(&mut self.depart)
             && let Some(route) = &self.route

@@ -74,6 +74,7 @@ pub const TRIALS: &[Trial] = &[
     Trial { id: "land", group: WORLDS, name: "从行星到脚下", about: "同一片地面，从一千公里到一米逐层长出细节。相邻的地块之间不能有缝。", run: land },
     Trial { id: "horizon", group: WORLDS, name: "地平线", about: "相同的镜头、地形和十六个请求位。从空缓存降落，跟随四分树，看两种次序需要多少轮才露出地表。", run: horizon::trial },
     Trial { id: "bodies", group: WORLDS, name: "由重量长成的身体", about: "同一个祖先，放到轻重不同的世界里演化。没有人告诉它们答案，但越重的世界，腿必须越粗。", run: bodies },
+    Trial { id: "infall", group: WORLDS, name: "星河溯源", about: "围住星团，追踪 12 束汇入的物质和 12 束离开的物质。两边恰好都过了六束的时刻存在吗？", run: infall::trial },
     Trial { id: "prism", group: WORLDS, name: "指星入海", about: "还原一次轻触，沿镜头射线找到星系团。穿过六种尺度，落地再从地址核对同一颗星球。", run: prism::trial },
     Trial { id: "kin", group: WORLDS, name: "一身两祖", about: "重演 44 世竞争，逐个核对每一对身体参数的来源。共同的祖形在当世赢过吗？", run: kin::trial },
     Trial { id: "annals", group: WORLDS, name: "一万两千年", about: "一颗星球上的人从第一堆火活到最后。给他们一个征兆，之前的历史一位也不能动，之后的要重新发生。", run: annals },
@@ -623,6 +624,7 @@ mod umbra;
 mod dayfall;
 mod kin;
 mod prism;
+mod infall;
 mod horizon;
 mod facets;
 

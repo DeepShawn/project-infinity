@@ -141,6 +141,15 @@ impl Display {
             r.webs.get(&key).map(|w| w.knots.as_slice())
         )
     }
+    /// Use the cached positions of this exact web, including its original
+    /// particle count. The active quality may have changed since generation.
+    pub fn infall(&self, key: u64, slot: usize) -> Option<inf_universe::web::infall::Infall> {
+        use inf_universe::web::infall::{Infall, sample};
+        choose!(self, r, r.deep.infall(key, slot), {
+            let web = r.webs.get(&key)?;
+            Infall::find(&sample(&web.parcels), *web.knots.get(slot)?)
+        })
+    }
     pub fn add_galaxy(&mut self, key: u64, g: &Galaxy, stars: usize) {
         choose!(
             self,

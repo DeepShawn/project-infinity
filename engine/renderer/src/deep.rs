@@ -42,7 +42,8 @@ struct U { c: Cam, a: [f32; 4], b: [f32; 4], d: [f32; 4], e: [f32; 4], f: [f32; 
 static TWO: [VertexAttribute; 2] = vertex_attr_array![0 => Float32x4, 1 => Float32x4];
 static THREE: [VertexAttribute; 3] = vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4];
 
-struct WebBuf { buf: Buffer, n: u32, knots: Vec<V3> }
+use inf_universe::web::infall::{self, Infall, Trace};
+struct WebBuf { buf: Buffer, n: u32, knots: Vec<V3>, traces: Vec<Trace> }
 struct GalBuf { buf: Buffer, n: [usize; 3], g: Galaxy }
 struct Pipes { web: RenderPipeline, star: RenderPipeline, cloud: RenderPipeline, dust: RenderPipeline, glass: RenderPipeline, isle: RenderPipeline, band: RenderPipeline, samples: u32 }
 pub struct Deep { module: Option<ShaderModule>, pipes: Vec<Pipes>, webs: Recent<WebBuf, 3>, gals: Recent<GalBuf, 4> }
@@ -56,12 +57,16 @@ impl Deep {
     pub fn has_web(&self, key: u64) -> bool { self.webs.contains_key(&key) }
     /// Where the galaxies of a web are, richest first.
     pub fn knots(&self, key: u64) -> Option<&[V3]> { self.webs.get(&key).map(|w| &w.knots[..]) }
+    pub(super) fn infall(&self, key: u64, index: usize) -> Option<Infall> {
+        let w = self.webs.get(&key)?;
+        Infall::find(&w.traces, *w.knots.get(index)?)
+    }
     /// The laws that shape galaxies have changed.
     pub fn forget_galaxies(&mut self) { self.gals.clear() }
     pub fn has_galaxy(&self, key: u64) -> bool { self.gals.contains_key(&key) }
     pub fn add_web(&mut self, g: &Gpu, key: u64, w: &Web) {
         debug_assert_eq!(size_of::<Parcel>(), 32);
-        self.webs.insert(key, || WebBuf { buf: g.sprites("web", bytemuck::cast_slice(&w.parcels), 32), n: w.parcels.len() as u32, knots: w.knots.clone() });
+        self.webs.insert(key, || WebBuf { buf: g.sprites("web", bytemuck::cast_slice(&w.parcels), 32), n: w.parcels.len() as u32, knots: w.knots.clone(), traces: infall::sample(&w.parcels) });
     }
     pub fn add_galaxy(&mut self, g: &Gpu, key: u64, gal: &Galaxy, stars: usize) {
         let (v, n) = gal.motes(stars);

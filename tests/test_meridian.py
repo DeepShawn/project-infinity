@@ -3,7 +3,25 @@ from itertools import combinations, product
 from unittest import TestCase
 
 from benchmarks.dither import worst
-from tools.meridian_check import candidate, largest_gap
+from tools.meridian_check import candidate, largest_gap, observation
+
+
+class WindowObservationTests(TestCase):
+    def test_first_station_can_report_a_plausible_result_before_the_load_finishes(self):
+        partial = '[25.222] INFO  PROBE parallax meridian {"ready":false,"sites":1,"possible":2}'
+        complete = partial.replace("false", "true")
+        self.assertIsNone(observation(partial, "meridian"))
+        self.assertIsNone(observation("PROBE hit meridian star-focus 195 446 390 720", "meridian"))
+        self.assertIsNone(observation(complete, "sonar"))
+        self.assertEqual(observation(complete, "meridian"), dict(ready=True, sites=1, possible=2))
+
+    def test_wait_only_for_the_meridian_loader_and_keep_bad_results_visible(self):
+        self.assertEqual(observation('PROBE parallax ripple {"phase":12}', "ripple"), {"phase": 12})
+        line = 'PROBE parallax meridian {"ready":true,"sites":99}'
+        self.assertEqual(observation(line, "meridian")["sites"], 99)
+        for invalid in ('{}', '{"ready":1}', '{"ready":null}'):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                observation('PROBE parallax meridian ' + invalid, "meridian")
 
 
 class DetectorTests(TestCase):

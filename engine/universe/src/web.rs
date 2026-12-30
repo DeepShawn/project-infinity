@@ -6,6 +6,8 @@
 //! they form. It is real structure formation, and because the motion is linear in D(t), a vertex
 //! shader can run the history of the universe forwards and backwards for free.
 
+pub mod infall;
+
 use crate::fft::{C, Fft};
 use inf_core::{Rng, V3, m, v3};
 

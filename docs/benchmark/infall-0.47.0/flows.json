@@ -1,0 +1,79 @@
+{
+  "worlds": 48,
+  "knots": 5313,
+  "crossings": 127512,
+  "checks": 42504,
+  "full_selections": 21,
+  "profiles": [
+    {
+      "particles": 24000,
+      "knots": 292,
+      "together": 154,
+      "apart": 138,
+      "min": 8,
+      "max": 547
+    },
+    {
+      "particles": 60000,
+      "knots": 1945,
+      "together": 1471,
+      "apart": 474,
+      "min": 8,
+      "max": 580
+    },
+    {
+      "particles": 110000,
+      "knots": 1629,
+      "together": 1155,
+      "apart": 474,
+      "min": 8,
+      "max": 606
+    },
+    {
+      "particles": 220000,
+      "knots": 1447,
+      "together": 1009,
+      "apart": 438,
+      "min": 8,
+      "max": 713
+    }
+  ],
+  "together": 3789,
+  "apart": 1524,
+  "aperture": {
+    "0.08": 226,
+    "0.11": 2786,
+    "0.15": 1292,
+    "0.18": 1,
+    "0.2": 509,
+    "0.27": 297,
+    "0.36": 120,
+    "0.48": 53,
+    "0.64": 21,
+    "0.72": 6,
+    "0.8": 1,
+    "0.9": 1
+  },
+  "median": 158,
+  "example": {
+    "seed": 7,
+    "grid": 32,
+    "count": 24000,
+    "knot": 0,
+    "radius": 0.27,
+    "half": [
+      [
+        233,
+        392
+      ],
+      [
+        629,
+        688
+      ]
+    ],
+    "proof": [
+      393,
+      628
+    ]
+  }
+}

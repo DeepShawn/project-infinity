@@ -226,7 +226,7 @@ impl Paper {
 
     pub fn add_web(&mut self, k: u64, w: &Web) {
         self.webs.insert(k, || {
-            let stride = w.parcels.len().div_ceil(44000).max(1);
+            let stride = w.parcels.len().div_ceil(inf_universe::web::infall::PAPER_LIMIT).max(1);
             Web {
                 knots: w.knots.clone(),
                 parcels: w.parcels.iter().step_by(stride).copied().collect(),

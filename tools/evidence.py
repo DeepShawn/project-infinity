@@ -41,6 +41,7 @@ if __package__:
     from .rates_check import complete as confirm_rates
     from .wings_check import complete as confirm_wings
     from .dayfall_check import complete as confirm_dayfall
+    from .stream_check import complete as confirm_stream
     from .lesson_check import complete as confirm_lesson
     from .room_guide_check import complete as confirm_room_guide
     from .twins_check import complete as confirm_twins
@@ -77,6 +78,7 @@ else:
     from rates_check import complete as confirm_rates
     from wings_check import complete as confirm_wings
     from dayfall_check import complete as confirm_dayfall
+    from stream_check import complete as confirm_stream
     from lesson_check import complete as confirm_lesson
     from room_guide_check import complete as confirm_room_guide
     from twins_check import complete as confirm_twins
@@ -920,6 +922,8 @@ def native(folder, out):
             shutil.copyfile(proof / "righting/righting.json", out / "native-righting.json")
             confirm_twins(proof / "twins")
             shutil.copyfile(proof / "twins/twins.json", out / "native-twins.json")
+            confirm_stream(proof / "stream")
+            shutil.copyfile(proof / "stream/stream.json", out / "native-stream.json")
             confirm_dayfall(proof / "dayfall")
             shutil.copyfile(proof / "dayfall/dayfall.json", out / "native-dayfall.json")
             confirm_wings(proof / "wings")

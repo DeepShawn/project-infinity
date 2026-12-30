@@ -16,6 +16,8 @@
 
 **[网页黑屏时](https://deepshawn.github.io/project-infinity/wiki.html#softdraw)**　[用纸上星海开始](https://deepshawn.github.io/project-infinity/?gpu=paper)。不用清空网站数据。仍在原来的浏览器里打开，沙盒恢复后轻点右侧时间杆的圆钮继续。软件绘制采用省电画质，性能测试请看[实验室](https://deepshawn.github.io/project-infinity/lab.html?gpu=paper#film)。
 
+**[星河溯源](https://deepshawn.github.io/project-infinity/wiki.html#infall)**　轻触首页星点，等落点出现，点「星河溯源」。一片物质正汇进星团，另一片悄悄离开。拨一拨时间，找它们恰好各有六束穿过球面的那一刻。也许它从未发生过。试着证明你的猜想。
+
 **[月影入城](https://deepshawn.github.io/project-infinity/wiki.html#dayfall)**　点「谜题 → 三城同刻 → 月影入城」。去苏玛，拖动时间，找太阳从月亮边上探出来的那一瞬。等它露出一半，点「留影」。把这一秒带回三座城，猜猜哪儿还在黑夜里。
 
 **[引力蝴蝶](https://deepshawn.github.io/project-infinity/wiki.html#flutter)**　在沙盒的「开端」推两颗星，看第三颗星如何离开原来的轨迹。拖动距离曲线，进入任意一拍，把两种未来都带进时间树。想从自己的星系起步，到「存取」里打开同名入口。
