@@ -48,6 +48,13 @@ async function seek(g:Game,second:number){
 // The apparent limb comes from the live 3D land pass, not a UI primitive.
 async function fraction(g:Game,name:string){
   const {day}=await read(g)
+  // The one-second button updates the clock before WebKit presents the new sky.
+  // Keep the clock still and give the compositor new submissions before the single read.
+  const start=(await g.stats()).submitted
+  await expect.poll(async()=>(await g.stats()).submitted,{timeout:45_000}).toBeGreaterThanOrEqual(start+3)
+  const current=(await read(g)).day
+  expect(current.run).toBe(false)
+  expect(current.second).toBe(day.second)
   let sample=0
   await g.capture(name,async image=>{
     sample=await g.page.evaluate(async({data,radius})=>{
@@ -67,6 +74,8 @@ async function fraction(g:Game,name:string){
       return on/n
     },{data:image.toString('base64'),radius:day.radius})
   })
+  expect((await read(g)).day.second).toBe(day.second)
+  console.log('Sun exposure',name,day.second,start,(await g.stats()).submitted)
   console.log('Dayfall',name,day.area,sample)
   return sample
 }
