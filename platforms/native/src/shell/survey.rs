@@ -18,6 +18,7 @@ pub(super) struct Survey {
     room_guide: bool,
     lesson: bool,
     parallax: bool,
+    fix: bool,
     returning: bool,
     armillary: bool,
     documents: bool,
@@ -45,6 +46,7 @@ impl Survey {
                 documents: plan.stop.is_some() && std::env::var_os("INFINITY_DOCUMENT_TEST").is_some(),
                 armillary: plan.stop.is_some() && std::env::var_os("INFINITY_ARMILLARY_TEST").is_some(),
                 lesson,
+                fix: plan.stop.is_some() && std::env::var_os("INFINITY_FIX_TEST").is_some(),
                 parallax: plan.stop.is_some() && std::env::var_os("INFINITY_PARALLAX_TEST").is_some(),
                 guide: lesson || plan.stop.is_some() && (std::env::var_os("INFINITY_GUIDE_TEST").is_some()
                     || std::env::var_os("INFINITY_ROOM_GUIDE_TEST").is_some()),
@@ -75,6 +77,15 @@ impl Survey {
         crate::simulator::submitted(app.r.presented());
         let view = app.screen();
         let control = match view {
+            "home" if self.fix => "rooms",
+            "atlas" if self.fix => "fix",
+            "explore" if self.fix => "back",
+            "fix" if self.fix => {
+                if app.spot("call-mark").is_some() { "call-mark" }
+                else if app.spot("call-pick:0").is_some() { "call-pick:0" }
+                else if app.spot("call-land").is_some() { "call-land" }
+                else { return }
+            }
             "home" if self.parallax => "rooms",
             "atlas" if self.parallax => "parallax",
             "explore" if self.parallax => {
@@ -189,6 +200,12 @@ impl Survey {
         // The ferry observation contains only the numeric dial, time,
         // navigation and validation fields. It runs in timed checks only.
         let flight = match view {
+            "fix" if self.fix => Some(app.peek()),
+            "explore" if self.fix => {
+                let status = app.peek();
+                if !status.contains("\"local\":{") { return }
+                Some(status)
+            }
             "explore" if self.parallax => {
                 let status=app.peek();
                 if let Some((_,book))=status.split_once("\"library\":")
@@ -267,6 +284,25 @@ impl Survey {
                     && let Some(pt) = app.spot("close-inbox").and_then(|r| center(r, size, scale))
                 {
                     log::info!("PROBE hit home close-inbox {} {} {} {}", pt[0], pt[1], size.0, size.1);
+                }
+            }
+            if self.fix && let Some(status) = &next.flight {
+                log::info!("PROBE measure {view} {status}");
+                // Report points inside the physical chart. These are clicks
+                // in a live window and cannot call the inversion or the dial.
+                if let Some([x,y,w,h]) = app.spot("call-curve")
+                    && let Some([_,_,width,_]) = app.spot("call-minus") {
+                    let pad = width * (10. / 48.);
+                    for (tag,f) in [("early",0.235),("late",0.587)] {
+                        if let Some([i,j]) = center([x+pad+f*(w-2.*pad)-0.5,y,1.,h],size,scale) {
+                            log::info!("PROBE hit {view} {tag} {i} {j} {} {}",size.0,size.1);
+                        }
+                    }
+                }
+                for tag in ["call-pick:1","call-post:0","call-next","call-mail","call-hint","back"] {
+                    if tag != control && let Some([i,j]) = app.spot(tag).and_then(|r|center(r,size,scale)) {
+                        log::info!("PROBE hit {view} {tag} {i} {j} {} {}",size.0,size.1);
+                    }
                 }
             }
             if self.parallax && view == "explore" && let Some(status) = &next.flight {

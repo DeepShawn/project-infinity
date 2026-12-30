@@ -16,6 +16,8 @@
 
 **[网页黑屏时](https://deepshawn.github.io/project-infinity/wiki.html#softdraw)**　[用纸上星海开始](https://deepshawn.github.io/project-infinity/?gpu=paper)。不用清空网站数据。仍在原来的浏览器里打开，沙盒恢复后轻点右侧时间杆的圆钮继续。软件绘制采用省电画质，性能测试请看[实验室](https://deepshawn.github.io/project-infinity/lab.html?gpu=paper#film)。
 
+**[一信两城](https://deepshawn.github.io/project-infinity/wiki.html#fix)**　[打开一封没有落款的信](https://deepshawn.github.io/project-infinity/#w=4oieVwEsxK1fCgoBQ0FMTAQBAAAB)。四座钟都收到了「请来广场」。在曲线上找两次四线过零，换一座听站对照预报，去那座城走一走。在「换信」里还能给朋友出题。
+
 **[随手查](https://deepshawn.github.io/project-infinity/wiki.html#field)**　走到一半忘了下一步？长按画面里的返回箭头，房间内长按暂停。看到「松开查 Wiki」就松手，手册翻到这一关。关掉后接着走。有键盘时可按 F1。
 
 **[星光藏书](https://deepshawn.github.io/project-infinity/wiki.html#library)**　[借两张底片去奇恒](https://deepshawn.github.io/project-infinity/#w=4oieVwG20DqeDQ0BRk9MSQcBAAAGIwAA)。让制镜图跟着光在两颗星之间来回跑。试着把回信的圆环停到金线里，寄出去，看看石碑会变成什么。点「看原来的城」，和同一年的广场对照。

@@ -239,11 +239,14 @@ pub(crate) mod survey {
         })
     }
 
-    pub fn history(x: &Explorer, signs: Vec<Sign>) -> Option<Box<History>> {
+    pub fn history_task(x: &Explorer, signs: Vec<Sign>) -> Option<Task> {
         let Some(Where::Planet(i)) = x.here.path.body else { return None };
         let at =
             Ground { system: x.here.system.as_ref()?.seed, rules: x.here.rules, planet: i as u16, moon: u16::MAX, sites: vec![] };
-        let Done::Folk(h, _) = work::run(&Task::Folk { at, signs, map: 0 }) else { return None };
+        Some(Task::Folk { at, signs, map: 0 })
+    }
+    pub fn history(x: &Explorer, signs: Vec<Sign>) -> Option<Box<History>> {
+        let Done::Folk(h, _) = work::run(&history_task(x, signs)?) else { return None };
         Some(h)
     }
 }

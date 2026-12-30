@@ -47,6 +47,7 @@ const BUTTONS: &[u64] = &[
 
 const PAGES: &[(&str, &str)] = &[
     ("atlas", "room-index"),
+    ("fix", "fix"),
     ("studio", "paper"),
     ("settings", "phone"),
     ("offline", "offline"),

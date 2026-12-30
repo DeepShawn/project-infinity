@@ -138,9 +138,9 @@ jobs:
       - name: X11 从首页与练习卡中查 Wiki，独立窗口复测
         if: runner.os == 'Linux'
         run: bash tools/window-pair.sh target/release/infinity proof guide field
-      - name: X11 分步练习、倒回接手与完整返回
+      - name: X11 分步练习与一信两城，独立窗口复测
         if: runner.os == 'Linux'
-        run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/lesson_check.py target/release/infinity proof/lesson
+        run: bash tools/window-pair.sh target/release/infinity proof lesson fix
       - name: X11 暂停后查本关攻略，夹书签再回到原时刻
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/room_guide_check.py target/release/infinity proof/room-guide
@@ -164,15 +164,15 @@ jobs:
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/document_check.py target/release/infinity proof/documents
       # Failed attempts keep their logs without competing with a later
       # successful receipt under the same artifact name.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: "proof-${{ matrix.pack }}", path: proof, if-no-files-found: error }
       - if: failure() || cancelled()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: "diagnostics-${{ github.run_attempt }}-proof-${{ matrix.pack }}", path: proof, if-no-files-found: ignore }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: "infinity-${{ matrix.pack }}", path: "target/release/${{ matrix.file }}", if-no-files-found: error }
       - if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: infinity-windows-x64-debug, path: target/debug/infinity.exe, if-no-files-found: error, retention-days: 7 }
 
   android-engine:
@@ -193,7 +193,7 @@ jobs:
       - run: rustup target add ${{ matrix.target }}
       - run: yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865" >/dev/null
       - run: tools/build-android.sh engine ${{ matrix.abi }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: "android-engine-${{ matrix.abi }}", path: platforms/android/app/src/main/jniLibs, if-no-files-found: error }
 
   android:
@@ -203,7 +203,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { pattern: android-engine-*, path: platforms/android/app/src/main/jniLibs, merge-multiple: true }
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21, cache: gradle }
@@ -220,7 +220,7 @@ jobs:
           tools/build-android.sh debug
           python3 tools/android_pair.py describe "$RUNNER_TEMP/standby/original.apk" \
             platforms/android/app/build/outputs/apk/debug/app-x86_64-debug.apk "$RUNNER_TEMP/standby/pair.json"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-standby
           path: ${{ runner.temp }}/standby
@@ -233,7 +233,7 @@ jobs:
           INFINITY_KEY_ALIAS: "${{ github.event_name != 'pull_request' && (github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch' || github.ref_protected && startsWith(github.ref, 'refs/tags/v')) && secrets.INFINITY_KEY_ALIAS || '' }}"
           INFINITY_KEY_PASSWORD: "${{ github.event_name != 'pull_request' && (github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch' || github.ref_protected && startsWith(github.ref, 'refs/tags/v')) && secrets.INFINITY_KEY_PASSWORD || '' }}"
         run: tools/release-android.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: infinity-android, path: "platforms/android/app/build/outputs/**/*.a[pa][kb]", if-no-files-found: error }
 
   android-run:
@@ -249,9 +249,9 @@ jobs:
           - { api: 26, artifact: proof-android-26 }
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: infinity-android, path: apk }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: android-standby, path: standby }
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -260,10 +260,10 @@ jobs:
         env:
           API: ${{ matrix.api }}
           INFINITY_PAIR_DIR: standby
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: "${{ matrix.artifact }}", path: proof, if-no-files-found: error }
       - if: failure() || cancelled()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: "diagnostics-${{ github.run_attempt }}-${{ matrix.artifact }}", path: proof, if-no-files-found: ignore }
 
   ios:
@@ -290,16 +290,16 @@ jobs:
           INFINITY_IOS_PASSWORD: "${{ github.event_name != 'pull_request' && (github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch' || github.ref_protected && startsWith(github.ref, 'refs/tags/v')) && secrets.INFINITY_IOS_PASSWORD || '' }}"
           INFINITY_IOS_PROFILE: "${{ github.event_name != 'pull_request' && (github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch' || github.ref_protected && startsWith(github.ref, 'refs/tags/v')) && secrets.INFINITY_IOS_PROFILE || '' }}"
         run: tools/archive-ios.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: proof-ios, path: proof, if-no-files-found: error }
       - if: failure() || cancelled()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: "diagnostics-${{ github.run_attempt }}-proof-ios", path: proof, if-no-files-found: ignore }
       - if: steps.archive.outputs.signed == 'false'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: infinity-ios-unsigned, path: "platforms/ios/build/delivery/*.zip", if-no-files-found: error }
       - if: steps.archive.outputs.signed == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: infinity-ios-signed, path: "platforms/ios/build/delivery/*.ipa", if-no-files-found: error }
 
   evidence:
@@ -308,10 +308,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { pattern: "infinity-*", path: packages }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { pattern: "proof-*", path: packages }
       - run: python3 tools/evidence.py native packages evidence
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: native-evidence, path: evidence, if-no-files-found: error }

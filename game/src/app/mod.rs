@@ -16,6 +16,7 @@ mod braid;
 mod armillary;
 mod twins;
 mod righting;
+mod fix;
 mod dark_star;
 mod narrows;
 mod panel;

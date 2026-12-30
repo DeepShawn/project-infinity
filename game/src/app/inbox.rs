@@ -14,6 +14,9 @@ use inf_renderer::Align;
 
 fn open(save: &Save, tier: usize, file: bool) -> Option<Box<dyn Screen>> {
     match save.kind {
+        Kind2::World if save.raw(crate::fix::KEY).is_some() => {
+            Some(Box::new(super::fix::Receiver::letter(crate::fix::Call::read(save)?)))
+        }
         Kind2::World if save.raw(crate::parallax::dispatch::KEY).is_some() => {
             let letter = crate::parallax::dispatch::Dispatch::read(save)?;
             Some(Box::new(Explore::library(letter)?))

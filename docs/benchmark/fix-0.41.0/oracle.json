@@ -1,0 +1,62 @@
+{
+  "precision": 52,
+  "calls": 36,
+  "inversions": 864,
+  "ambiguous": 36,
+  "distinguishable": 144,
+  "min_elevation_sine": 0.386897,
+  "min_rounding_margin_ns": 289,
+  "story": [
+    {
+      "cities": [
+        "奇恒",
+        "希比港"
+      ],
+      "arrivals_dms": [
+        893,
+        806,
+        817,
+        850,
+        894
+      ],
+      "origins_ns": [
+        4153757,
+        10367004
+      ]
+    },
+    {
+      "cities": [
+        "索娅",
+        "洁恩"
+      ],
+      "arrivals_dms": [
+        595,
+        577,
+        610,
+        650,
+        693
+      ],
+      "origins_ns": [
+        5714200,
+        8828929
+      ]
+    },
+    {
+      "cities": [
+        "凯娅兰",
+        "赫娅"
+      ],
+      "arrivals_dms": [
+        647,
+        596,
+        613,
+        643,
+        680
+      ],
+      "origins_ns": [
+        1888313,
+        7068850
+      ]
+    }
+  ]
+}

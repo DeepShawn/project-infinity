@@ -72,6 +72,10 @@ const enter = async (screen) => {
 }
 const tap = async (name) => {
   const handle = await page.waitForFunction(id => {
+    // The book freezes the activity clock until dismissed. Wait for the
+    // underlying screen to finish its entrance BEFORE opening it. Waiting
+    // inside picture() alone can deadlock on a fast tap during the fade.
+    if (id === 'wiki' && JSON.parse(window.infinity.game.stats()).transitioning) return null
     const r = window.infinity.game.spot(id)
     return r ? [r[0] + r[2] / 2, r[1] + r[3] / 2] : null
   }, name)
@@ -190,7 +194,7 @@ try {
     const articles=await book.locator('article:visible').count()
     const stations=await book.locator('.stations a').count()
     const answers=await book.locator('details.answer[open]').count()
-    assert.ok(articles>=66)
+    assert.ok(articles>=69)
     assert.equal(stations,24)
     assert.equal(answers,0)
     assert.equal(await book.locator('#edition').textContent(),result.build)
@@ -2041,6 +2045,78 @@ try {
     result.library={plan,early,miss,revised,six,restored,stone,sent,later,there}
   }
   await unreachable('library')
+  // The four times in the guest file's world admit two causal fixes.
+  // Only the selected spare receiver can tell which town to visit.
+  {
+    await page.goto('about:blank')
+    const response=await page.goto(url.href,{waitUntil:'domcontentloaded'})
+    assert.equal(response?.fromServiceWorker(),true)
+    await enter('home')
+    await page.waitForFunction(()=>JSON.parse(window.infinity.game.stats()).time>=3.5)
+    await tap('wiki')
+    const book=page.frameLocator('dialog.handbook iframe')
+    await book.locator('#q').fill('求救码')
+    assert.equal(await book.locator('#fix .answer[open]').count(),0)
+    const link=book.locator('#fix a[href^="./#w="]')
+    assert.equal(await link.getAttribute('href'),'./#w=4oieVwEsxK1fCgoBQ0FMTAQBAAAB')
+    await link.tap()
+    await enter('fix')
+    const read=()=>page.evaluate(()=>JSON.parse(window.infinity.game.peek()))
+    await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).ready && !JSON.parse(window.infinity.game.stats()).transitioning)
+    const letter=await read()
+    assert.ok(letter.guest && letter.site===0 && !letter.marked)
+    assert.deepEqual(letter.cities,['奇恒','希比港'])
+    const listen=async(f,mask)=>{
+      const [x,y]=await page.evaluate(f=>{
+        const [left,top,w,h]=window.infinity.game.spot('call-curve')
+        const pad=window.infinity.game.spot('call-minus')[2]*10/48
+        return [left+pad+f*(w-2*pad),top+h*0.5]
+      },f)
+      await page.touchscreen.tap(x,y)
+      await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).aligned)
+      await tap('call-mark')
+      await page.waitForFunction(mask=>JSON.parse(window.infinity.game.peek()).marked===mask,mask)
+      const lock=await read()
+      assert.ok(Math.max(...lock.errors.map(Math.abs))<1e-7)
+      return lock
+    }
+    const early=await listen(.235,1)
+    assert.ok(Math.abs(early.time-4.15376)<1e-4)
+    await picture('offline-fix-first')
+    const blind=await listen(.587,3)
+    assert.ok(Math.abs(blind.time-10.367)<1e-3)
+    assert.deepEqual(blind.predictions,[817,817])
+    await tap('call-pick:1')
+    await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).note.includes('换一座'))
+    assert.equal((await read()).land,-1)
+    await picture('offline-fix-blind')
+    await tap('call-post:0')
+    await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).post===0)
+    const split=await read()
+    assert.deepEqual(split.predictions,[761,893])
+    assert.equal(split.actual,893)
+    await tap('call-pick:1')
+    await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).land===1)
+    const town=await read()
+    await picture('offline-fix-located')
+    await tap('call-land')
+    await enter('explore')
+    await page.waitForFunction(()=>{
+      const f=JSON.parse(window.infinity.game.peek())
+      return f.solid && f.feet && !f.landing && f.folk?.local?.here &&
+        !JSON.parse(window.infinity.game.stats()).transitioning
+    })
+    const visit=await read()
+    assert.ok(visit.feet && Math.floor(visit.years)===11470 && visit.folk.year===11470)
+    assert.deepEqual([visit.folk.local.i,visit.folk.local.homes,visit.folk.local.walkers],[16,130,70])
+    await picture('offline-fix-port')
+    await tap('back')
+    await enter('fix')
+    const returned=await read()
+    assert.deepEqual([returned.land,returned.marked,returned.post],[1,3,0])
+    result.fix={letter,early,blind,split,town,visit,returned}
+  }
+  await unreachable('fix')
   // The cached build must still be playable after the graphics hardware stops responding.
   {
     const local = new URL(url)
@@ -2123,7 +2199,8 @@ try {
   assert.equal(result.trials.find(t=>t.id==='lesson')?.hash,'9c040f42dc8fd07a')
   assert.equal(result.trials.find(t=>t.id==='parallax')?.hash,'4b424907009e4ffe')
   assert.equal(result.trials.find(t=>t.id==='library')?.hash,'c90c8b19acdb3a23')
-  assert.ok(result.trials.length >= 64 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t=>t.id==='fix')?.hash,'06900c230a03bd9d')
+  assert.ok(result.trials.length >= 65 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])

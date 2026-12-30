@@ -89,6 +89,21 @@ impl Explore {
         e.say("岫舟丙 · 灯塔外海。潮水仍在变。\n走近塔基，或向外缩到整颗星球。");
         e
     }
+    /// An authenticated site, re-entered in the same decade as the recording.
+    pub(super) fn rescue(visit: crate::parallax::Visit, name: &str) -> Option<Self> {
+        let (mut x, era) = visit.square()?;
+        // Use the first morning of the record's civil year. The inherited
+        // star plate normally uses the middle year of its decade.
+        x.years = era.year;
+        x.years = x.morning(x.feet?.dir);
+        x.pace = 0.;
+        let mut e = Self::of(x);
+        e.survey = true;
+        e.read = true;
+        e.c.folk.eras.push(era);
+        e.say(&format!("{name} · 你收到了我们的信。\n沿地面走到广场，点一点这里的建筑。"));
+        Some(e)
+    }
     pub(super) fn observatory(a: &Address, era: Era, other: Option<Era>) -> Self {
         let mut e = Self::of(Explorer::at(a));
         e.survey = true;

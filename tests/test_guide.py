@@ -22,7 +22,7 @@ class Guide(TestCase):
                 owner = row[1]
             if row[0] == "W":
                 sections.append(owner)
-        self.assertCountEqual(sections, ["twins", "righting", "mail", "land", "parallax", "library", "cast", "reef", "loom"])
+        self.assertCountEqual(sections, ["twins", "righting", "mail", "land", "parallax", "library", "fix", "cast", "reef", "loom"])
         self.assertEqual(len(set(cards)), len(cards))
         self.assertEqual([r[1] for r in rows if r[0] == "W"], cards)
         stations = [r[1] for r in rows if r[0] == "L" and re.match(r"^\d\d　", r[2])]

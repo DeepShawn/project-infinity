@@ -24,7 +24,7 @@ impl Screen for Atlas {
         let mazes = cx.profile.mazes;
         let dark = self.dark;
         let mut go = Go::Stay;
-        let (open_loom, open_coast, open_sky, open_cast, open_return, open_glass);
+        let (open_loom, open_coast, open_sky, open_cast, open_return, open_glass, open_fix);
         {
             let mut p = cx.pen();
             let (w, h, u) = (p.w, p.h, p.u);
@@ -49,10 +49,13 @@ impl Screen for Atlas {
             else { p.ui.shade(x0 - 60.0 * u, -60.0, w, h + 120.0, 0.0, 60.0 * u, of(INK, 0.9)); p.ui.grad(0.0, h - 170.0 * u, x0, 170.0 * u, 0.0, of(INK, 0.0), of(INK, 0.85)) }
             p.ui.rect(0.0, 0.0, w, h, 0.0, of(INK, dark * 0.92));
             let s = &STAGES[self.want];
-            let (tx, ty) = if short { (sl + 0.5 * aw, st + 28. * u) } else if tall { (sl + 0.5 * aw, y0 - 62.0 * u) } else { (0.5 * (sl + x0 - 60.0 * u) + 10.0 * u, h - sb - 104.0 * u) };
+            let button = (aw * 0.31).min(100. * u);
+            let edge = if tall || short { w - sr } else { x0 };
+            open_fix = p.pill(id("fix"), edge - button - 11. * u, st + 10. * u, button, 36. * u, "一信两城", false);
+            let (tx, ty) = if short { (sl + 0.5 * (aw + 46.*u - button), st + 28. * u) } else if tall { (sl + 0.5 * aw, y0 - 62.0 * u) } else { (0.5 * (sl + x0 - 60.0 * u) + 10.0 * u, h - sb - 104.0 * u) };
             p.spaced(tx, ty, if short { 20.*u } else { 25.*u }, 0.35, s.name, Align::Center, of(IVORY, 1.0));
             let sub = match done[self.want] { Some(t) => format!("{} · 最快 {:.1} 秒", s.about, t as f64 * crate::chamber::DT), None => s.about.to_string() };
-            let available = if short { aw - 106.*u } else if tall { aw - 24.*u } else { (tx - sl) * 1.92 };
+            let available = if short { aw - 80.*u - button } else if tall { aw - 24.*u } else { (tx - sl) * 1.92 };
             let size = 13.5 * u * (available / p.width(&sub, 13.5*u).max(1.)).clamp(0.5, 1.);
             p.text(tx, ty + if short { 20.*u } else { 27.*u }, size, &sub, Align::Center, of(BRASS, 1.0));
             // Threads between the rooms, in the order they lead to each other.
@@ -112,6 +115,7 @@ impl Screen for Atlas {
             }
             if p.orb(id("back"), sl + 30.0 * u, st + 30.0 * u, 18.0 * u, Icon::Back, 0.0).clicked || p.touch.struck(Key::Escape) || p.touch.back { go = Go::Pop(Reply::Left) }
         }
+        if open_fix && matches!(&go, Go::Stay) { go = Go::Push(Box::new(super::fix::Receiver::new())); }
         if open_glass && matches!(&go, Go::Stay) {
             if let Some(e) = super::explore::Explore::glass(crate::parallax::roll::Card::visit(0)) {
                 go = Go::Push(Box::new(e));

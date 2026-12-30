@@ -47,6 +47,7 @@ jobs:
           cargo run --locked --quiet -p inf-physics --example caustic | python3 benchmarks/caustic.py
           cargo run --locked --quiet -p inf-game --example twins | python3 benchmarks/twins.py
           cargo run --locked --quiet -p inf-game --example parallax | python3 benchmarks/parallax.py
+          cargo run --locked --quiet -p inf-game --example fix | python3 benchmarks/fix.py | diff -u docs/benchmark/fix-0.41.0/oracle.json -
           cargo run --locked --quiet -p inf-game --example library | python3 benchmarks/library.py | diff -u docs/benchmark/library-0.39.0/oracle.json -
           cargo run --locked --quiet -p inf-game --example righting | python3 benchmarks/righting.py
           cargo run --locked --quiet -p inf-physics --example returning | python3 benchmarks/returning.py
@@ -146,10 +147,10 @@ jobs:
       # Failed attempts keep their logs without competing with a later
       # successful receipt under the same artifact name.
       - if: matrix.terrain
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: terrain-readback, path: "terrain-*.log", if-no-files-found: error }
       - if: matrix.terrain && (failure() || cancelled())
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: "diagnostics-${{ github.run_attempt }}-terrain-readback", path: "terrain-*.log", if-no-files-found: ignore }
 
   lint:
@@ -197,9 +198,9 @@ jobs:
           for browser in chromium webkit; do
             BROWSER="$browser" PLAYWRIGHT_JSON_OUTPUT_FILE="plans/$browser.json" npx playwright test --list --reporter=json
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: web-plan, path: platforms/web/plans, if-no-files-found: error }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: web, path: platforms/web/dist, if-no-files-found: error }
 
   browser:
@@ -246,7 +247,7 @@ jobs:
           - { browser: webkit, suite: WebKit, part: 2/2, filter: '' }
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: web, path: platforms/web/dist }
       - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm, cache-dependency-path: platforms/web/package-lock.json }
@@ -287,10 +288,10 @@ jobs:
           SUITE: "${{ matrix.suite }}"
           PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/report.json
           PLAYWRIGHT_JUNIT_OUTPUT_FILE: test-results/report.xml
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: "browser-${{ matrix.browser }}-${{ strategy.job-index }}", path: platforms/web/test-results, if-no-files-found: error }
       - if: failure() || cancelled()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: "diagnostics-${{ github.run_attempt }}-browser-${{ matrix.browser }}-${{ strategy.job-index }}", path: platforms/web/test-results, if-no-files-found: ignore }
 
   endurance:
@@ -300,7 +301,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: web, path: platforms/web/dist }
       - uses: actions/setup-node@v5
         with: { node-version: 24, cache: npm, cache-dependency-path: platforms/web/package-lock.json }
@@ -316,10 +317,10 @@ jobs:
           cat test-results/endurance/summary.md >> "$GITHUB_STEP_SUMMARY"
           node hear.mjs http://localhost:4176/project-infinity/ test-results/endurance/sonar "${GITHUB_SHA:0:7}"
           python3 ../../benchmarks/listening.py test-results/endurance/sonar
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: web-endurance, path: platforms/web/test-results/endurance, if-no-files-found: error }
       - if: failure() || cancelled()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: "diagnostics-${{ github.run_attempt }}-web-endurance", path: platforms/web/test-results/endurance, if-no-files-found: ignore }
 
   travel:
@@ -332,7 +333,7 @@ jobs:
       LP_NUM_THREADS: 3
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: web, path: platforms/web/dist }
       - uses: actions/setup-node@v5
         with: { node-version: 24, cache: npm, cache-dependency-path: platforms/web/package-lock.json }
@@ -348,10 +349,10 @@ jobs:
           INFINITY_DESKTOP: ${{ github.workspace }}/target/debug/infinity
         working-directory: platforms/web
         run: npx playwright test --project=phone-webgl --workers=1 --retries=0 --grep @travel tests/journey.spec.ts tests/relay.spec.ts tests/ferry-trip.spec.ts tests/loom-trip.spec.ts tests/imprint.spec.ts tests/reef.spec.ts tests/detour.spec.ts
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: web-travel, path: platforms/web/test-results, if-no-files-found: error }
       - if: failure() || cancelled()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: "diagnostics-${{ github.run_attempt }}-web-travel", path: platforms/web/test-results, if-no-files-found: ignore }
 
   evidence:
@@ -360,18 +361,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: web, path: packages/web }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: web-plan, path: packages/plans }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { pattern: "browser-*", path: packages }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: web-endurance, path: packages/endurance }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: web-travel, path: packages/travel }
       - run: python3 tools/evidence.py web packages evidence
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: web-evidence, path: evidence, if-no-files-found: error }
 
   check-pages:
@@ -411,10 +412,10 @@ jobs:
       address: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: web, path: dist }
       - id: bundle
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with: { path: dist, name: "${{ env.PAGES_NAME }}" }
       - name: 回读本次上传的 Pages 归档
         env:
@@ -424,7 +425,7 @@ jobs:
       # Resolve the same run-scoped name through the REST API as the
       # visibility check above. On run 52370395185 the internal bulk-ID
       # listing missed a just-uploaded bundle already visible via REST.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ env.PAGES_NAME }}
           run-id: ${{ github.run_id }}
@@ -432,7 +433,7 @@ jobs:
           path: checked-pages
       - run: python3 tools/pages_check.py compare dist checked-pages/artifact.tar
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         with: { artifact_name: "${{ env.PAGES_NAME }}" }
       - name: 线上资源与本次构建逐字节核对
         run: node tools/verify-pages.mjs dist "$SITE"
@@ -471,8 +472,8 @@ jobs:
           node -e 'const {backend, gpu} = require("./live/live.json").device; console.log(backend, gpu); if (backend !== "Gl" || !/llvmpipe/i.test(gpu)) process.exit(1)'
         env: { SITE: "${{ needs.pages.outputs.address }}" }
       - run: python3 tools/trials.py live/live.json "$GITHUB_SHA"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: live-evidence, path: live, if-no-files-found: error }
       - if: failure() || cancelled()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: "diagnostics-${{ github.run_attempt }}-live-evidence", path: live, if-no-files-found: ignore }
