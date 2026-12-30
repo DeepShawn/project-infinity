@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 
 if __package__:
     from .ios_check import screen, live_pid
@@ -77,11 +78,37 @@ def verify(folder, target):
     return state
 
 
+def require_emulator(adb):
+    """Re-read only a failed property query, within its original 45 s budget."""
+    query = (adb, "shell", "getprop", "ro.kernel.qemu")
+    deadline = time.monotonic() + 45
+    for attempt in range(3):
+        try:
+            if not attempt:
+                identity = command(*query)
+            else:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(query, 45)
+                identity = command(*query, timeout=remaining)
+        except subprocess.CalledProcessError as error:
+            if error.returncode != 255 or attempt == 2:
+                raise
+            delay = 0.25 * (attempt + 1)
+            if time.monotonic() + delay >= deadline:
+                raise
+            print("Emulator property query exited 255, checking again", file=sys.stderr)
+            time.sleep(delay)
+            continue
+        if identity.strip() != b"1":
+            raise RuntimeError("Only start a test session on an emulator")
+        return
+
+
 def start_paper(adb, app):
     """The debuggable survey picks its own storage before opening the window."""
     debug_package(app)
-    if command(adb, "shell", "getprop", "ro.kernel.qemu").strip() != b"1":
-        raise RuntimeError("Only start a test session on an emulator")
+    require_emulator(adb)
     command(adb, "shell", "am", "force-stop", app)
     command(adb, "shell", "am", "start", "-W", "-n", activity(app),
             "--ez", "paper", "true", "--ez", "survey", "true")

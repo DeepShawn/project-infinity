@@ -19,6 +19,7 @@ pub(super) struct Survey {
     lesson: bool,
     parallax: bool,
     fix: bool,
+    freight: bool,
     returning: bool,
     armillary: bool,
     documents: bool,
@@ -40,13 +41,15 @@ struct Layout {
 
 impl Survey {
     pub(super) fn open(plan: &Plan) -> Option<Self> {
+        let freight = plan.stop.is_some() && std::env::var_os("INFINITY_FREIGHT_TEST").is_some();
         let lesson = plan.stop.is_some() && std::env::var_os("INFINITY_LESSON_TEST").is_some();
         (plan.stop.is_some() || std::env::var_os("INFINITY_SURVEY").is_some() || std::env::var_os("INFINITY_SELFTEST").is_some() || std::env::args().any(|v| v == "--selftest"))
             .then(|| Self {
                 documents: plan.stop.is_some() && std::env::var_os("INFINITY_DOCUMENT_TEST").is_some(),
                 armillary: plan.stop.is_some() && std::env::var_os("INFINITY_ARMILLARY_TEST").is_some(),
                 lesson,
-                fix: plan.stop.is_some() && std::env::var_os("INFINITY_FIX_TEST").is_some(),
+                freight,
+                fix: freight || plan.stop.is_some() && std::env::var_os("INFINITY_FIX_TEST").is_some(),
                 parallax: plan.stop.is_some() && std::env::var_os("INFINITY_PARALLAX_TEST").is_some(),
                 guide: lesson || plan.stop.is_some() && (std::env::var_os("INFINITY_GUIDE_TEST").is_some()
                     || std::env::var_os("INFINITY_ROOM_GUIDE_TEST").is_some()),
@@ -80,6 +83,9 @@ impl Survey {
             "home" if self.fix => "rooms",
             "atlas" if self.fix => "fix",
             "explore" if self.fix => "back",
+            "chamber" if self.freight => {
+                if app.spot("next").is_some() { "next" } else { "seal-walk" }
+            }
             "fix" if self.fix => {
                 if app.spot("call-mark").is_some() { "call-mark" }
                 else if app.spot("call-pick:0").is_some() { "call-pick:0" }
@@ -200,6 +206,10 @@ impl Survey {
         // The ferry observation contains only the numeric dial, time,
         // navigation and validation fields. It runs in timed checks only.
         let flight = match view {
+            "chamber" if self.freight => {
+                let Some(status) = app.freight_measure() else { return };
+                Some(status)
+            }
             "fix" if self.fix => Some(app.peek()),
             "explore" if self.fix => {
                 let status = app.peek();
@@ -299,7 +309,7 @@ impl Survey {
                         }
                     }
                 }
-                for tag in ["call-pick:1","call-post:0","call-next","call-mail","call-hint","back"] {
+                for tag in ["call-pick:1","call-post:0","call-next","call-mail","call-hint","call-bridge","seal-pick","drop","back"] {
                     if tag != control && let Some([i,j]) = app.spot(tag).and_then(|r|center(r,size,scale)) {
                         log::info!("PROBE hit {view} {tag} {i} {j} {} {}",size.0,size.1);
                     }

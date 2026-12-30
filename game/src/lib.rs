@@ -18,6 +18,7 @@ pub mod dark_star;
 pub mod draft;
 pub mod explore;
 pub mod fix;
+pub mod foldway;
 pub mod harbor;
 pub mod postlight;
 pub mod lab;

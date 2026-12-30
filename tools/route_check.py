@@ -26,6 +26,8 @@ class MeasuredRoute:
     switch: str
     duration: int
     hold: frozenset[str] = frozenset()
+    # Hold until the next observed, settled screen. Release even on failure.
+    until_next: frozenset[str] = frozenset()
 
     def require(self, ok, why):
         if not ok:
@@ -57,6 +59,7 @@ class MeasuredRoute:
         with tempfile.TemporaryDirectory() as data:
             env = dict(os.environ, INFINITY_DATA=data, **{self.switch: "1"})
             app = subprocess.Popen([executable, "--window", str(self.duration), "--out", str(out)], env=env)
+            pressed = False
             try:
                 w = Window(out, app=app)
                 w.xid = command("xdotool", "search", "--sync", "--onlyvisible", "--pid", w.pid).decode().splitlines()[-1]
@@ -68,7 +71,14 @@ class MeasuredRoute:
                     prefix = f"PROBE measure {view} "
                     states[name] = w.wait(name, lambda line: json.loads(line.split(prefix, 1)[1]) if prefix in line else None)
                     target = w.hit(name, view, control)
-                    if name in self.hold:
+                    if pressed:
+                        command("xdotool", "mouseup", "1")
+                        pressed = False
+                    if name in self.until_next:
+                        pressed = True
+                        command("xdotool", "mousemove", "--window", w.xid, target.x, target.y,
+                                "mousedown", "1")
+                    elif name in self.hold:
                         command("xdotool", "mousemove", "--window", w.xid, target.x, target.y,
                                 "mousedown", "1", "sleep", "0.90", "mouseup", "1")
                     else:
@@ -80,6 +90,8 @@ class MeasuredRoute:
                 (out/self.filename).write_text(json.dumps(report, indent=2)+"\n")
                 self.complete(out)
             finally:
+                if pressed:
+                    subprocess.run(["xdotool", "mouseup", "1"], check=False)
                 if app.poll() is None:
                     app.terminate()
                     app.wait(timeout=15)

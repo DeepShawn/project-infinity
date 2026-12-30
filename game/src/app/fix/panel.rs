@@ -568,7 +568,10 @@ impl Station {
             p,
             y + h * 0.27,
             14.5,
-            &format!("第 {} 年  ·  「请来广场」", self.pair.cities[i].decade * inf_life::folk::STEP as usize),
+            &format!(
+                "第 {} 年  ·  「请来广场」",
+                self.pair.cities[i].decade * inf_life::folk::STEP as usize
+            ),
             IVORY,
         );
         r.line(
@@ -582,8 +585,24 @@ impl Station {
             BRASS,
         );
         let end = y + h;
-        if r.control(p, end - 52. * u, 0, 1, id("call-land"), "前往广场", true) {
+        if r.control(p, end - 52. * u, 0, 2, id("call-land"), "前往广场", true) {
             return Act::Go;
+        }
+        let label = if self.delivered {
+            "已送达 · 再走"
+        } else {
+            "折返增重"
+        };
+        if r.control(
+            p,
+            end - 52. * u,
+            1,
+            2,
+            id("call-bridge"),
+            label,
+            !self.delivered,
+        ) {
+            return Act::Bridge;
         }
         if r.control(p, end, 0, 2, id("call-write"), "我要出题", false) {
             return Act::Compose;

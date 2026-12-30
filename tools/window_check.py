@@ -159,8 +159,8 @@ def confirm(folder, android, *, api26=False):
             raise RuntimeError(f"Missing recorded control: {name}")
 
 
-def command(*args):
-    return subprocess.check_output([str(a) for a in args], timeout=45)
+def command(*args, timeout=45):
+    return subprocess.check_output([str(a) for a in args], timeout=timeout)
 
 
 class Window:

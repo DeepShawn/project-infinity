@@ -6,6 +6,7 @@ use super::{Cx, Go, Reply, Screen, explore::Explore, work::Done};
 use crate::{
     courier::{meadow, survey::history_task},
     fix::{Call, Dial, Outcome, Pair, SPAN, Stage, VARIANTS},
+    foldway::Crossings,
     parallax::VISITS,
 };
 use inf_audio::{Cmd, Hit, Kind};
@@ -31,6 +32,7 @@ enum Act {
     Post(usize),
     Hint,
     Go,
+    Bridge,
     Retry,
     From(usize),
     Array(usize),
@@ -46,6 +48,8 @@ struct Ticket {
 }
 struct Station {
     pair: Pair,
+    crossings: Option<Crossings>,
+    delivered: bool,
     call: Call,
     dial: Dial,
     /// Angle of a plane about the chord joining the two cities.
@@ -53,9 +57,11 @@ struct Station {
     tip: u8,
 }
 impl Station {
-    fn new(pair: Pair, call: Call) -> Option<Self> {
+    fn new(pair: Pair, call: Call, h: &inf_life::folk::History) -> Option<Self> {
         let dial = Dial::new(pair.record(call)?);
         Some(Self {
+            crossings: Crossings::at(&pair, h),
+            delivered: false,
             pair,
             call,
             dial,
@@ -68,6 +74,7 @@ impl Station {
             return false;
         };
         self.call = call;
+        self.delivered = false;
         self.dial = Dial::new(w);
         self.tip = 0;
         true
@@ -236,6 +243,17 @@ impl Receiver {
                     "已请求分享链接"
                 });
             }
+            Act::Bridge => {
+                use super::play::{Origin, Play};
+                let s = self.stations[k].as_ref().unwrap();
+                if let Stage::Found(i) = s.dial.stage()
+                    && let Some((level, route)) =
+                        s.crossings.as_ref().and_then(|b| b.bridge(&s.pair, i))
+                {
+                    return Go::Push(Box::new(Play::new(level, Origin::Foldway(route))));
+                }
+                self.notify("无法重建街道，可返回换信。");
+            }
             Act::Go => {
                 let s = self.stations[k].as_ref().unwrap();
                 if let Stage::Found(i) = s.dial.stage() {
@@ -303,6 +321,14 @@ impl Screen for Receiver {
     fn guest_attempt(&self) -> bool {
         self.guest
     }
+    fn back(&mut self, _cx: &mut Cx, reply: &Reply) {
+        if matches!(reply, Reply::Solved)
+            && let Some(s) = self.stations[self.call.site].as_mut()
+            && matches!(s.dial.stage(), Stage::Found(_))
+        {
+            s.delivered = true;
+        }
+    }
     fn done(&mut self, _cx: &mut Cx, id: u64, d: &mut Done) -> bool {
         if self.ticket.as_ref().is_none_or(|t| t.id != id) {
             return false;
@@ -310,7 +336,7 @@ impl Screen for Receiver {
         let t = self.ticket.take().unwrap();
         let s = if let Done::Folk(h, _) = d {
             Pair::find(self.call.site, t.world, t.radius, h)
-                .and_then(|p| Station::new(p, self.call))
+                .and_then(|p| Station::new(p, self.call, h))
         } else {
             None
         };
@@ -348,9 +374,10 @@ impl Screen for Receiver {
             Stage::Found(city) => city as i32,
             _ => -1,
         };
+        let delivered = s.delivered;
         let msg = self.message.as_ref().map_or("", |p| p.0.as_str());
         format!(
-            r#"{{"site":{site},"ready":true,"guest":{guest},"panel":"{:?}","cities":{:?},"four":{times:?},"fraction":{},"time":{},"errors":{:?},"angle":{},"aligned":{},"marked":{},"post":{i},"predictions":{:?},"actual":{},"land":{outcome},"tip":{},"note":{msg:?},"draft":[{},{}]}}"#,
+            r#"{{"site":{site},"ready":true,"guest":{guest},"delivered":{delivered},"panel":"{:?}","cities":{:?},"four":{times:?},"fraction":{},"time":{},"errors":{:?},"angle":{},"aligned":{},"marked":{},"post":{i},"predictions":{:?},"actual":{},"land":{outcome},"tip":{},"note":{msg:?},"draft":[{},{}]}}"#,
             self.page,
             s.pair.names,
             d.time() / SPAN,

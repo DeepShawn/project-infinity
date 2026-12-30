@@ -1,6 +1,7 @@
 """The release gate should reject a blank frame or stale process."""
 from tempfile import TemporaryDirectory
 import unittest
+import subprocess
 from unittest.mock import call, patch
 from pathlib import Path
 
@@ -31,6 +32,50 @@ class Paper(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "emulator"):
             start_paper("adb", "io.github.deepshawn.infinity.debug")
         adb.assert_called_once_with("adb", "shell", "getprop", "ro.kernel.qemu")
+
+    @patch("tools.paper_check.command")
+    def test_only_the_emulator_query_may_be_retried(self, adb):
+        check = ("adb", "shell", "getprop", "ro.kernel.qemu")
+        app = "io.github.deepshawn.infinity.debug"
+        lost = subprocess.CalledProcessError(255, check)
+        adb.side_effect = [lost, lost, b"1\n", b"", b""]
+        start_paper("adb", app)
+        self.assertEqual([c.args for c in adb.call_args_list[:3]], [check] * 3)
+        self.assertLess(adb.call_args_list[1].kwargs["timeout"], 45)
+        self.assertLess(adb.call_args_list[2].kwargs["timeout"],
+                        adb.call_args_list[1].kwargs["timeout"])
+        self.assertEqual([c.args[3] for c in adb.call_args_list[3:]], ["force-stop", "start"])
+
+    @patch("tools.paper_check.command")
+    def test_query_transport_failure_never_substitutes_a_device_identity(self, adb):
+        check = ("adb", "shell", "getprop", "ro.kernel.qemu")
+        app = "io.github.deepshawn.infinity.debug"
+        lost = subprocess.CalledProcessError(255, check)
+        for result, error, n in [([lost, b"0"], RuntimeError, 2),
+                                 ([lost] * 3, subprocess.CalledProcessError, 3),
+                                 ([subprocess.CalledProcessError(1, check)], subprocess.CalledProcessError, 1)]:
+            with self.subTest(n=n):
+                adb.reset_mock()
+                adb.side_effect = result
+                with self.assertRaises(error):
+                    start_paper("adb", app)
+                self.assertEqual([c.args for c in adb.call_args_list], [check] * n)
+
+    @patch("tools.paper_check.command")
+    def test_a_failed_emulator_launch_is_never_reissued(self, adb):
+        app = "io.github.deepshawn.infinity.debug"
+        adb.side_effect = [b"1", b"", subprocess.CalledProcessError(255, "am start")]
+        with self.assertRaises(subprocess.CalledProcessError):
+            start_paper("adb", app)
+        self.assertEqual(adb.call_count, 3)
+
+    @patch("tools.paper_check.time.monotonic", side_effect=[0., 44.95])
+    @patch("tools.paper_check.command")
+    def test_rechecking_respects_the_original_deadline(self, adb, _):
+        adb.side_effect = subprocess.CalledProcessError(255, "getprop")
+        with self.assertRaises(subprocess.CalledProcessError):
+            start_paper("adb", "io.github.deepshawn.infinity.debug")
+        self.assertEqual(adb.call_count, 1)
 
     def test_cpu_window_sampling_uses_actual_buffer_geometry(self):
         row, = readings("[1.2] INFO  " + self.record + "\n")

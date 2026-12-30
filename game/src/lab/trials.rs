@@ -54,6 +54,7 @@ pub const TRIALS: &[Trial] = &[
     Trial { id: "sonar", group: SPACE, name: "听见第四维", about: "在普通空间安放两只听筒。给一扇门的出口转向，能听出八十一个四维位置的差别吗？", run: sonar::trial },
     Trial { id: "aural", group: SPACE, name: "叩门", about: "在换尺的测站拍手，聆听从背后回来的声音。拆开回廊再缝合，对照两种尺度下的到达时间。", run: aural::trial },
     Trial { id: "ruler", group: SPACE, name: "量到无穷", about: "向同一回廊的两端各量一次。改接两间房，检验为什么一间长八米、一间长十四米，却能组成只有十六米的无限回廊。", run: ruler::trial },
+    Trial { id: "foldway", group: SPACE, name: "折返增重", about: "手还在城门这边，方印已经到了另一座城。逐拍比较实际质量和按人的身长推算的质量。", run: foldway::trial },
     Trial { id: "fix", group: TIME, name: "一信两城", about: "一束短讯，四座钟，两个发信地点。多听一座钟就能排除另一座城吗？", run: fix::trial },
     Trial { id: "library", group: TIME, name: "星光藏书", about: "两封信都读懂了，星仪还是消失了。把第二封留到下一次失传后再送到。", run: library::trial },
     Trial { id: "returning", group: TIME, name: "先到的我", about: "同一颗球从同一起点出发。让年长的自己撞开眼前的路，比进门更早抵达终点。", run: returning::trial },
@@ -606,6 +607,7 @@ mod caustic;
 mod parallax;
 mod library;
 mod fix;
+mod foldway;
 mod righting;
 mod lesson;
 mod dark_star;

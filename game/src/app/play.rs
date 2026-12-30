@@ -11,11 +11,12 @@ use std::collections::VecDeque;
 
 /// Where a chamber comes from, which decides what happens after it.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Origin { Stage(usize), /** Guards a law of the universe. */ Law { law: usize, stage: usize }, Maze { seed: u64, run: u32 }, /** Found in the world, or sent by someone. */ Other(String), /** Being built. */ Draft, /** Returning a city imprint. */ Courier, Weft { card: levels::loom::Card, guest: bool } }
+pub enum Origin { Stage(usize), /** Guards a law of the universe. */ Law { law: usize, stage: usize }, Maze { seed: u64, run: u32 }, /** Found in the world, or sent by someone. */ Other(String), /** Being built. */ Draft, /** Returning a city imprint. */ Courier, Foldway(crate::foldway::Route), Weft { card: levels::loom::Card, guest: bool } }
 impl Origin { /** The built-in chamber this is, if it is one. */ pub fn stage(&self) -> Option<usize> { match self { Origin::Stage(i) | Origin::Law { stage: i, .. } => Some(*i), _ => None } } }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sheet { None, Menu, Laws, Meter, Chimes }
 mod meter;
+mod freight;
 mod practice;
 use practice::Practice;
 pub(super) use practice::mark_tap;
@@ -27,6 +28,7 @@ struct Guide { s: Session, deeds: VecDeque<Deed>, acc: f32, start: Level, all: V
 pub struct Play {
     pub s: Session, scene: view::Scene, clock: FixedClock, pub origin: Origin,
     source: Option<Source>, visitor: bool, station: bool, practice: Practice,
+    stride: crate::foldway::Stride,
     stick: Option<(i64, [f32; 2])>, look: [f64; 2], turn: f64, acts: VecDeque<(Act, [i16; 2])>, cmds: Vec<Cmd>,
     sheet: Sheet, meter: meter::Meter, chimes: chimes::Console, fork: bool, back_for: f32, drag: bool,
     tilt: [f32; 2], sensor: bool, basis: u32, zero: Option<[f32; 2]>, twist: bool,
@@ -68,7 +70,7 @@ impl Play {
             Origin::Maze { seed, run } => Some(Source::Maze { seed: *seed, run: *run }),
             _ => None,
         };
-        Play { s, source, practice: Practice::Idle, visitor: false, station: false, scene: Default::default(), clock: FixedClock::new(60.0), origin, stick: None, look: [0.0; 2], turn: 0.0, acts: VecDeque::new(), cmds: vec![], sheet: Sheet::None, meter: meter::Meter::default(), chimes: chimes::Console::default(), fork: false, back_for: 0.0, drag: false, tilt: [0.0; 2], sensor: false, basis: 0, zero: None, twist: false, age: 0.0, over: None, said: None, hint_at: 0.0, guide: None, asked: None, flash: 0.0, shake: 0.0, laws, moved: false, first: true, still: 0.0 }
+        Play { s, source, practice: Practice::Idle, visitor: false, station: false, scene: Default::default(), clock: FixedClock::new(60.0), origin, stride: Default::default(), stick: None, look: [0.0; 2], turn: 0.0, acts: VecDeque::new(), cmds: vec![], sheet: Sheet::None, meter: meter::Meter::default(), chimes: chimes::Console::default(), fork: false, back_for: 0.0, drag: false, tilt: [0.0; 2], sensor: false, basis: 0, zero: None, twist: false, age: 0.0, over: None, said: None, hint_at: 0.0, guide: None, asked: None, flash: 0.0, shake: 0.0, laws, moved: false, first: true, still: 0.0 }
     }
     pub(super) fn station(i: usize) -> Play {
         let mut p = Self::stage(i);
@@ -284,6 +286,10 @@ impl Play {
             p.ui.glow(bx, by, 20.0 * u, of(BRASS, 0.55));
             p.ui.disc(bx, by, 7.0 * u, of(BRASS, 1.0));
         }
+        if let Origin::Foldway(route) = &self.origin
+            && let Some(tap) = freight::controls(&mut p, route, self.s.now(), &mut self.stride) {
+            self.acts.push_back((Act::Tap, tap));
+        }
         // Free fingers: the left thumb walks, the others look.
         let zone = |q: &Pointer| !q.mouse && q.start[0] < w * if tall { 0.5 } else { 0.42 } && q.start[1] > h * if tall { 0.42 } else { 0.25 };
         let free: Vec<Pointer> = p.touch.free().copied().collect();
@@ -480,6 +486,7 @@ impl Play {
             Origin::Maze { .. } => "maze".into(),
             Origin::Weft { .. } => "loom".into(),
             Origin::Courier => "letter".into(),
+            Origin::Foldway(_) => "foldway".into(),
             Origin::Draft | Origin::Other(_) => "paper".into(),
         }
     }
@@ -589,6 +596,7 @@ impl Play {
             Origin::Maze { run, .. } => ("迷宫".into(), format!("已连破 {} 座四维迷宫", run + 1), "下一座"),
             Origin::Other(_) if self.practising() => (level.name.clone(), "练习成功 · 试试自己走一遍".into(), "回到原局"),
             Origin::Other(s) => (level.name.clone(), s.clone(), "离开"),
+            Origin::Foldway(r) => (level.name.clone(), format!("{}签收了方印 · 跨过 {} 千米", r.names[1],r.km), "回到听站"),
             Origin::Courier => (level.name.clone(), "希安收到了你的回信".into(), "收下回信章"),
             Origin::Weft { guest, .. } => (level.name.clone(), "三座长廊，共用一个尽头".into(), if *guest { "收下题笺" } else { "继续创作" }),
             Origin::Draft => (level.name.clone(), "它可以被解开".into(), "继续创作"),
@@ -640,7 +648,8 @@ impl Play {
             p.para(0.5 * w, 0.35 * h + 46.0 * u, w - 60.0 * u, 14.5 * u, 1.75, &intro, Align::Center, of(IVORY, 0.85 * a));
         } else {
             let base = if p.portrait() { 0.70 * h } else { 0.78 * h };
-            if let Some((s, k)) = said { p.caption(0.5 * w, base, 15.0 * u, (w - 70.0 * u).min(460.0 * u), &s, k); }
+            if let Origin::Foldway(route) = &self.origin { freight::hint(&mut p,route,c,self.stride); }
+            else if let Some((s, k)) = said { p.caption(0.5 * w, base, 15.0 * u, (w - 70.0 * u).min(460.0 * u), &s, k); }
             if first { let k = swell(age - 5.0, 0.8, 9.0, 1.0); p.caption(0.5 * w, 0.24 * h, 14.0 * u, w - 60.0 * u, "左侧拖动：行走\n右侧拖动：环视\n轻点：触碰", k); }
         }
         if warn > 0.0 { p.caption(0.5 * w, 0.30 * h, 14.0 * u, w - 80.0 * u, if self.s.now().lives.len() >= self.s.level().lives as usize { "已经没有多余的人生了。重来一次吧。" } else { "先把时间拨回过去。" }, smooth(warn)); }
@@ -699,6 +708,24 @@ impl Screen for Play {
         }
     }
     fn guest_attempt(&self) -> bool { self.visitor }
+    fn freight_measure(&self) -> Option<String> {
+        use crate::foldway::Stride;
+        let Origin::Foldway(route) = &self.origin else { return None };
+        let c = self.s.now();
+        let a = c.me()?;
+        let b = c.bodies.first()?;
+        let weighed = c.sheets[0].kept & 1 != 0;
+        let braking = self.stride == Stride::Braking;
+        // A walking carrier is still between stops. A released parcel
+        // needs time to fall before the scale can issue a receipt.
+        if (!c.done && matches!(self.stride, Stride::Walking | Stride::Leaving))
+            || (a.held.is_none() && a.space == 1 && !weighed) {
+            return None;
+        }
+        Some(format!(
+            r#"{{"street":{},"scale":{},"cargo":{},"mass":{},"limit":{},"held":{},"brake":{},"overPan":{},"weighed":{},"done":{}}}"#,
+            a.space,a.size,b.space,b.mass,route.limit,a.held.is_some(),braking,Stride::over(c,1.1),weighed,c.done))
+    }
     fn acoustic_measure(&self) -> Option<String> {
         (self.sheet == Sheet::Meter).then(|| {
             let c = self.s.now();
@@ -711,11 +738,12 @@ impl Screen for Play {
         }
         Some(super::relay::measure(&self.s, self.visitor, self.sheet==Sheet::Menu, false))
     }
-    fn checkpoint(&self) -> Option<&'static str> { (!self.visitor && !matches!(self.origin, Origin::Draft | Origin::Courier | Origin::Weft { .. })).then_some(self.name()) }
+    fn checkpoint(&self) -> Option<&'static str> { (!self.visitor && !matches!(self.origin, Origin::Draft | Origin::Courier | Origin::Foldway(_) | Origin::Weft { .. })).then_some(self.name()) }
     fn peek(&self) -> String {
         let c = self.s.now();
         let (p, w, held) = self.s.me().map_or((V4::ZERO, 0.0, false), |a| (a.feet, a.frame.c[3].w, a.held.is_some()));
-        format!("{{\"level\":{},\"guide\":{},\"guideTick\":{},\"tick\":{},\"x\":{:.4},\"y\":{:.4},\"z\":{:.4},\"w\":{:.4},\"hidden\":{:.4},\"held\":{},\"lives\":{},\"done\":{},\"outside\":{},\"guest\":{},\"paused\":{},\"meter\":{},\"chime\":{},\"hash\":\"{:016x}\"}}", inf_core::codec::quoted(&c.level.name), self.guide.is_some(), self.guide.as_ref().map_or(0, |g| g.s.now().tick), c.tick, p.x, p.y, p.z, p.w, w, held, c.lives.len(), c.done, self.s.outside.is_some(), self.visitor, matches!(self.sheet, Sheet::Menu | Sheet::Meter | Sheet::Chimes), if self.sheet == Sheet::Meter { self.meter.peek(&self.s) } else { "null".into() }, self.chimes.peek(&self.s,self.sheet==Sheet::Chimes), inf_spacetime::World::hash(c))
+        let cargo = if let Origin::Foldway(r) = &self.origin { freight::peek(r, c, self.stride) } else { String::new() };
+        format!("{{{cargo}\"level\":{},\"guide\":{},\"guideTick\":{},\"tick\":{},\"x\":{:.4},\"y\":{:.4},\"z\":{:.4},\"w\":{:.4},\"hidden\":{:.4},\"held\":{},\"lives\":{},\"done\":{},\"outside\":{},\"guest\":{},\"paused\":{},\"meter\":{},\"chime\":{},\"hash\":\"{:016x}\"}}", inf_core::codec::quoted(&c.level.name), self.guide.is_some(), self.guide.as_ref().map_or(0, |g| g.s.now().tick), c.tick, p.x, p.y, p.z, p.w, w, held, c.lives.len(), c.done, self.s.outside.is_some(), self.visitor, matches!(self.sheet, Sheet::Menu | Sheet::Meter | Sheet::Chimes), if self.sheet == Sheet::Meter { self.meter.peek(&self.s) } else { "null".into() }, self.chimes.peek(&self.s,self.sheet==Sheet::Chimes), inf_spacetime::World::hash(c))
     }
     fn frame(&mut self, cx: &mut Cx) -> Go {
         use super::motion::SPIN;
@@ -817,7 +845,11 @@ impl Screen for Play {
                 // A dial that is held keeps the slice from settling.
                 if turn == 0 && cx.touch.held(id("dial")) { turn = if self.s.now().tick & 1 == 0 { 1 } else { -1 } }
                 let (act, tap) = if over { (Act::None, [0; 2]) } else { self.acts.pop_front().unwrap_or((Act::None, [0; 2])) };
-                let i = Input { walk: if over { [0; 2] } else { walk.map(small) }, look, turn, tilt: self.tilt.map(small), act, tap, cmds: std::mem::take(&mut self.cmds) };
+                let mut input = if over { [0; 2] } else { walk.map(small) };
+                if !over && self.sheet == Sheet::None && matches!(self.origin, Origin::Foldway(_)) {
+                    input = self.stride.next_input(self.s.now(), input);
+                }
+                let i = Input { walk: input, look, turn, tilt: self.tilt.map(small), act, tap, cmds: std::mem::take(&mut self.cmds) };
                 if self.s.now().tick % 60 == 0 { self.still = 0.0 }
                 self.s.step(i);
                 self.hear(cx, &mut acoustic_budget);
@@ -872,7 +904,7 @@ impl Screen for Play {
         let last = self.s.outside.as_ref().map_or(self.s.now().tick, |o| o.from);
         if self.checkpoint().is_some() && self.over.is_none() && last > 120 {
             let mut s = self.s.bookmark();
-            let o = match &self.origin { Origin::Stage(i) => (0u8, *i as u64, String::new()), Origin::Law { law, stage } => (4, *stage as u64, law.to_string()), Origin::Maze { seed, run } => (1, *seed, run.to_string()), Origin::Other(t) => (2, 0, t.clone()), Origin::Draft | Origin::Courier | Origin::Weft { .. } => (3, 0, String::new()) };
+            let o = match &self.origin { Origin::Stage(i) => (0u8, *i as u64, String::new()), Origin::Law { law, stage } => (4, *stage as u64, law.to_string()), Origin::Maze { seed, run } => (1, *seed, run.to_string()), Origin::Other(t) => (2, 0, t.clone()), Origin::Draft | Origin::Courier | Origin::Foldway(_) | Origin::Weft { .. } => (3, 0, String::new()) };
             s.put(b"FROM", &o);
             cx.host.save("visit", Some(&s.encode()));
         }

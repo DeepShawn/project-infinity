@@ -226,7 +226,14 @@ mod tests {
         let source: Vec<_> = SOURCE.lines()
             .filter_map(|row| row.strip_prefix("A\t")?.split('\t').next())
             .collect();
-        assert_eq!(source.len(), 69);
+        // Use the separately maintained player-facing table of contents.
+        // A stale generated index or two swapped chapters both need to fail.
+        const HTML: &str = include_str!("../../../../platforms/web/wiki.html");
+        let values = |tag: &str| {
+            HTML.split(tag).skip(1).map(|s| s.split_once('"').unwrap().0).collect::<Vec<_>>()
+        };
+        assert!(source.len() >= 70);
+        assert_eq!(source, values("<article id=\""));
         assert_eq!(
             articles.iter().map(|&i| b.pages[i].key).collect::<Vec<_>>(),
             source
@@ -247,9 +254,19 @@ mod tests {
                 .filter(|it| matches(it.ink))
                 .count()
         };
-        assert_eq!(count(|i| matches!(i, Ink::Answer(_))), 34);
-        assert_eq!(count(|i| matches!(i, Ink::Hint(_))), 49);
-        assert_eq!(count(|i| matches!(i, Ink::Card(_))), 10);
+        let answers = HTML.matches("<details class=\"answer\">").count();
+        let hints = HTML.matches("<details>").count();
+        assert!(answers >= 35 && hints >= 51);
+        assert_eq!(count(|i| matches!(i, Ink::Answer(_))), answers);
+        assert_eq!(count(|i| matches!(i, Ink::Hint(_))), hints);
+        let mut cards = b.pages.iter().flat_map(|p| p.items.iter()).filter_map(|item| {
+            if let Ink::Card(address) = item.ink { Some(address) } else { None }
+        }).collect::<Vec<_>>();
+        let mut links = values("href=\"./#w=");
+        assert!(cards.len() >= 10);
+        cards.sort_unstable();
+        links.sort_unstable();
+        assert_eq!(cards, links);
         assert_eq!(count(|i| matches!(i, Ink::Link(0))), 0);
     }
 

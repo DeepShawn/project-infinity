@@ -194,7 +194,7 @@ try {
     const articles=await book.locator('article:visible').count()
     const stations=await book.locator('.stations a').count()
     const answers=await book.locator('details.answer[open]').count()
-    assert.ok(articles>=69)
+    assert.ok(articles>=70)
     assert.equal(stations,24)
     assert.equal(answers,0)
     assert.equal(await book.locator('#edition').textContent(),result.build)
@@ -2115,8 +2115,56 @@ try {
     const returned=await read()
     assert.deepEqual([returned.land,returned.marked,returned.post],[1,3,0])
     result.fix={letter,early,blind,split,town,visit,returned}
+    await unreachable('fix')
+
+    // The return address stays live. Walk a single object through its gate by holding
+    // the same on-screen control a player uses. The scale must catch the unbroken hold.
+    await tap('call-bridge')
+    await enter('chamber')
+    await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).freight?.mass===12)
+    const street=await read()
+    const a=street.freight
+    assert.deepEqual([a.from,a.to,a.km,a.homes,a.limit],['奇恒','希比港',6169,[19,130],18])
+    assert.deepEqual([a.street,a.cargo,a.scale,a.weighed,street.held],[0,0,1,false,false])
+    await tap('seal-pick')
+    await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).held)
+    const lift=await read()
+    await picture('offline-foldway-lift')
+    const carry=async predicate=>{
+      const [x,y]=await page.evaluate(()=>{
+        const [l,t,w,h]=window.infinity.game.spot('seal-walk')
+        return [l+w/2,t+h/2]
+      })
+      assert.ok(x>0 && y>0 && x<360 && y<720)
+      await pad.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:1}]})
+      try {
+        await page.waitForFunction(predicate)
+        return await read()
+      } finally {
+        await pad.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+      }
+    }
+    const scale=await carry(()=>JSON.parse(window.infinity.game.peek()).freight?.brake)
+    const b=scale.freight
+    assert.deepEqual([b.street,b.cargo,b.scale,b.mass,b.overPan,b.weighed,scale.held],[1,1,1.25,23.4375,true,false,true])
+    await page.waitForFunction(()=>!JSON.parse(window.infinity.game.peek()).freight.brake)
+    await picture('offline-foldway-scale')
+    await tap('drop')
+    await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).freight?.weighed)
+    const receipt=await read()
+    assert.ok(!receipt.held && !receipt.done)
+    assert.equal(receipt.freight.mass,12*1.25**3)
+    await picture('offline-foldway-receipt')
+    const finish=await carry(()=>JSON.parse(window.infinity.game.peek()).done)
+    assert.ok(finish.freight.weighed && finish.freight.street===1)
+    await picture('offline-foldway-signed')
+    await tap('next')
+    await enter('fix')
+    const home=await read()
+    assert.deepEqual([home.land,home.post,home.marked,home.delivered],[1,0,3,true])
+    result.foldway={street,lift,scale,receipt,finish,home}
   }
-  await unreachable('fix')
+  await unreachable('foldway')
   // The cached build must still be playable after the graphics hardware stops responding.
   {
     const local = new URL(url)
@@ -2200,7 +2248,8 @@ try {
   assert.equal(result.trials.find(t=>t.id==='parallax')?.hash,'4b424907009e4ffe')
   assert.equal(result.trials.find(t=>t.id==='library')?.hash,'c90c8b19acdb3a23')
   assert.equal(result.trials.find(t=>t.id==='fix')?.hash,'06900c230a03bd9d')
-  assert.ok(result.trials.length >= 65 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t=>t.id==='foldway')?.hash,'1db05ee574d86298')
+  assert.ok(result.trials.length >= 66 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])

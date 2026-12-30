@@ -144,9 +144,9 @@ jobs:
       - name: X11 暂停后查本关攻略，夹书签再回到原时刻
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/room_guide_check.py target/release/infinity proof/room-guide
-      - name: X11 一球三史、同刻与先果
+      - name: X11 一球三史与折返增重，独立窗口复测
         if: runner.os == 'Linux'
-        run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/returning_check.py target/release/infinity proof/returning
+        run: bash tools/window-pair.sh target/release/infinity proof returning freight
       - name: X11 引力渡口、返航与静海远渡
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/narrows_check.py target/release/infinity proof/narrows

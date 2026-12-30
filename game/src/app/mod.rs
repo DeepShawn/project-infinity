@@ -163,6 +163,8 @@ pub trait Screen {
     fn optics_measure(&self) -> Option<String> { None }
     /// Numeric meter data only, for an opt-in native run.
     fn acoustic_measure(&self) -> Option<String> { None }
+    /// Stable physical readout at a scale stop in a timed window test.
+    fn freight_measure(&self) -> Option<String> { None }
     /// For drawing tools that need every sample, including corners and
     /// separate strokes that happen between two rendered frames.
     fn pointer(&mut self, _touch: &Touch, _e: &Event) {}
@@ -353,6 +355,7 @@ impl App {
     pub fn handoff_measure(&self) -> Option<String> { self.stack.last()?.handoff_measure() }
     pub fn optics_measure(&self) -> Option<String> { self.stack.last()?.optics_measure() }
     pub fn acoustic_measure(&self) -> Option<String> { self.stack.last()?.acoustic_measure() }
+    pub fn freight_measure(&self) -> Option<String> { self.stack.last()?.freight_measure() }
     pub fn screen(&self) -> &'static str { self.stack.last().map_or("", |s| s.name()) }
     pub fn checkpoint(&self) -> &'static str { self.stack.iter().rev().find_map(|s| s.checkpoint()).unwrap_or("home") }
     /// Opens what someone has shared.
