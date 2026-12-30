@@ -163,6 +163,7 @@ impl Screen for Settings {
         let (motion, lab) = (cx.host.caps().motion, cx.host.caps().lab);
         let (mut wants, mut leave, mut wipe, mut change_tier) = (false, false, false, false);
         let mut go = Go::Stay;
+        let recording = cx.meter.active();
         {
             let mut p = cx.pen();
             let l = Layout::new(p.w, p.h, p.safe, p.u, motion);
@@ -226,6 +227,17 @@ impl Screen for Settings {
                 wipe = erase && !cancel && !back;
                 self.confirm = !(cancel || back || wipe);
             } else {
+                if p.pill(
+                    id("rates"),
+                    sl + w - 107. * u,
+                    st + 13. * u,
+                    94. * u,
+                    34. * u,
+                    if recording { "记录中" } else { "帧率记录" },
+                    recording,
+                ) {
+                    go = Go::Push(Box::<super::rates::Meter>::default())
+                }
                 p.spaced(
                     c,
                     st + 35. * u,

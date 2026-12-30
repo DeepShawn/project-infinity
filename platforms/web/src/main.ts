@@ -1,5 +1,6 @@
 /** Starts the engine and passes on what happens to the page. The game itself is in Rust. */
 import { handbook } from './handbook'
+import { pointerTime } from './pointer-time'
 import init, { Game } from './wasm/infinity.js'
 import { engineModule } from './engine-module'
 import fontUrl from '../../../assets/fonts/opening.otf?url'
@@ -156,9 +157,8 @@ function run(game: Game, page: Page, voice: Sound, view: HTMLCanvasElement, grap
     e.preventDefault()
     if (kind === 0) { voice.wake(); view.setPointerCapture?.(e.pointerId); view.focus({ preventScroll: true }) }
     if (kind === 2) voice.wake()
-    // When the finger was there, and not when the page had time to notice. Some clocks are strange.
-    const now = performance.now()
-    safely(() => game.pointer(kind, e.pointerId, e.clientX, e.clientY, e.pointerType === 'mouse', Math.max(0, e.button), Math.abs(e.timeStamp - now) < 5000 ? e.timeStamp : now))
+    const at = pointerTime(e.timeStamp, performance.now(), performance.timeOrigin)
+    safely(() => game.pointer(kind, e.pointerId, e.clientX, e.clientY, e.pointerType === 'mouse', Math.max(0, e.button), at))
   }
   view.addEventListener('pointerdown', pointer(0))
   view.addEventListener('pointermove', pointer(1))

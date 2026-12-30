@@ -15,6 +15,7 @@ pub(super) struct Survey {
     narrows: bool,
     caustic: bool,
     guide: bool,
+    rates: bool,
     room_guide: bool,
     lesson: bool,
     parallax: bool,
@@ -48,6 +49,7 @@ impl Survey {
                 documents: plan.stop.is_some() && std::env::var_os("INFINITY_DOCUMENT_TEST").is_some(),
                 armillary: plan.stop.is_some() && std::env::var_os("INFINITY_ARMILLARY_TEST").is_some(),
                 lesson,
+                rates: plan.stop.is_some() && std::env::var_os("INFINITY_RATES_TEST").is_some(),
                 freight,
                 fix: freight || plan.stop.is_some() && std::env::var_os("INFINITY_FIX_TEST").is_some(),
                 parallax: plan.stop.is_some() && std::env::var_os("INFINITY_PARALLAX_TEST").is_some(),
@@ -80,6 +82,10 @@ impl Survey {
         crate::simulator::submitted(app.r.presented());
         let view = app.screen();
         let control = match view {
+            "home" if self.rates => "set",
+            "settings" if self.rates => "rates",
+            "rates" if self.rates && app.spot("pace-erase").is_some() => "pace-erase",
+            "rates" if self.rates => "pace-toggle",
             "home" if self.fix => "rooms",
             "atlas" if self.fix => "fix",
             "explore" if self.fix => "back",
@@ -209,6 +215,7 @@ impl Survey {
         // The ferry observation contains only the numeric dial, time,
         // navigation and validation fields. It runs in timed checks only.
         let flight = match view {
+            "rates" if self.rates => Some(app.peek()),
             "seal" if self.freight => {
                 let status = app.peek();
                 if status.contains("\"moving\":true") { return }
@@ -261,7 +268,7 @@ impl Survey {
         if self.last.as_ref() != Some(&next) {
             self.last = Some(next);
             self.since = Some(app.interface_time());
-        } else if self.since.is_some_and(|t| app.interface_time() - t >= 0.8) {
+        } else if self.since.is_some_and(|t| app.interface_time() - t >= if self.rates && view=="home" { 3.8 } else { 0.8 }) {
             // A hit target during a fade, resize or screen change is not
             // evidence the user can see or touch the settled control.
             self.since = None;
@@ -302,6 +309,21 @@ impl Survey {
                     && let Some(pt) = app.spot("close-inbox").and_then(|r| center(r, size, scale))
                 {
                     log::info!("PROBE hit home close-inbox {} {} {} {}", pt[0], pt[1], size.0, size.1);
+                }
+            }
+            if self.rates {
+                // Stay on the actual home screen for several complete seconds.
+                // A frame counter is sampled once per settled control, never
+                // as part of Layout, or the target could never settle.
+                if let Some(status) = &next.flight {
+                    log::info!("PROBE measure {view} {status}");
+                } else {
+                    log::info!("PROBE measure {view} {{\"submitted\":{}}}", app.r.presented());
+                }
+                for tag in ["back","pace-clear","pace-cancel","pace-stall"] {
+                    if tag != control && let Some([i,j]) = app.spot(tag).and_then(|r|center(r,size,scale)) {
+                        log::info!("PROBE hit {view} {tag} {i} {j} {} {}",size.0,size.1);
+                    }
                 }
             }
             if self.fix && let Some(status) = &next.flight {

@@ -16,6 +16,8 @@
 
 **[网页黑屏时](https://deepshawn.github.io/project-infinity/wiki.html#softdraw)**　[用纸上星海开始](https://deepshawn.github.io/project-infinity/?gpu=paper)。不用清空网站数据。仍在原来的浏览器里打开，沙盒恢复后轻点右侧时间杆的圆钮继续。软件绘制采用省电画质，性能测试请看[实验室](https://deepshawn.github.io/project-infinity/lab.html?gpu=paper#film)。
 
+**[帧率记录](https://deepshawn.github.io/project-infinity/wiki.html#rates)**　从首页设置点右上角，开始后退回去玩。回到「记录中」拖图看卡顿发生时的场景和画质。可把逐秒数据存为 CSV，拿同一段操作比较不同画质。默认关闭。
+
 **[四维翻印](https://deepshawn.github.io/project-infinity/wiki.html#seal)**　方印送到了，模子却像另一只手。点「四维翻印」或[直接打开空台](https://deepshawn.github.io/project-infinity/#w=4oieVwE8RA62DAwBSEFORAYBAP8CA_w)。把三颗实珠转进同色空环。先试试只动 XY、YZ，再把珠子转进 W。留心起点和终点之间的白楔。点「出题」，可以把 72 种题目中的任意一种寄给朋友。
 
 **[折返增重](https://deepshawn.github.io/project-infinity/wiki.html#foldway)**　从「谜题 → 一信两城」找到来信的主人，选「折返增重」。两座城市之间有两对门。带着一枚 12 千克的方印走一圈，回来时，手中的印有多重？点「取印」，按住直行，停在秤上方可以决定要不要放下。试试倒退穿过同一扇门。

@@ -27,7 +27,7 @@ export class Game {
   }
   screen(): Promise<string> { return this.page.evaluate(() => (window as Hooks).infinity!.game.screen()) }
   async peek(): Promise<Record<string, number | string | boolean>> { return JSON.parse(await this.page.evaluate(() => (window as Hooks).infinity!.game.peek())) }
-  async stats(): Promise<{ backend: string; gpu: string; width: number; height: number; time: number; transitioning: boolean }> { return JSON.parse(await this.page.evaluate(() => (window as Hooks).infinity!.game.stats())) }
+  async stats(): Promise<{ backend: string; gpu: string; width: number; height: number; time: number; submitted: number; transitioning: boolean }> { return JSON.parse(await this.page.evaluate(() => (window as Hooks).infinity!.game.stats())) }
   frames(): Promise<number> { return this.page.evaluate(() => (window as Hooks).infinity!.frames) }
   /** Where a control is, once it has come to rest: many of them glide into place. */
   async spot(name: string): Promise<{ x: number; y: number; w: number; h: number }> {

@@ -38,6 +38,7 @@ if __package__:
     from .fix_check import complete as confirm_fix
     from .freight_check import complete as confirm_freight
     from .hand_check import complete as confirm_stamp
+    from .rates_check import complete as confirm_rates
     from .lesson_check import complete as confirm_lesson
     from .room_guide_check import complete as confirm_room_guide
     from .twins_check import complete as confirm_twins
@@ -71,6 +72,7 @@ else:
     from fix_check import complete as confirm_fix
     from freight_check import complete as confirm_freight
     from hand_check import complete as confirm_stamp
+    from rates_check import complete as confirm_rates
     from lesson_check import complete as confirm_lesson
     from room_guide_check import complete as confirm_room_guide
     from twins_check import complete as confirm_twins
@@ -212,6 +214,54 @@ def endurance(folder, out, version, sha):
     shutil.copyfile(src, out / "endurance.json")
     shutil.copyfile(src.with_name("summary.md"), out / "endurance.md")
     return ["", f"另附 {len(marks)} 份连续观测样本，前台运行 {run['elapsed']/1000:.1f} 秒。软件渲染视口的结果见 endurance.md 和 endurance.json。"]
+
+
+def visibility(folder, out, version, sha):
+    """Verify tab lifecycle again from the downloaded foreground report."""
+    src = folder / "endurance" / "tabs" / "visibility.json"
+    data = json.loads(src.read_bytes())
+    require(data["schema"] == "infinity-visibility/1" and data["build"] == f"{version} · {sha[:7]}"
+            and data["errors"] == [], "后台实测版本不匹配或浏览器出错")
+    taps = data.get("touches", [])
+    require([t["name"] for t in taps] == ["set", "rates", "pace-toggle", "back", "back", "set", "rates"],
+            "帧率记录触摸路径不完整")
+    last = 0
+    for tap in taps:
+        events = tap["events"]
+        require([e["type"] for e in events] == ["pointerdown", "pointerup"]
+                and all(e["trusted"] is True and e["kind"] == "touch"
+                        and type(e["id"]) is int and e["id"] == events[0]["id"]
+                        and all(type(e[k]) in (int, float) and math.isfinite(e[k]) and e[k] > 0
+                                for k in ("seen", "stamp")) for e in events), "触摸边缘不是同一根手指")
+        down, up = events
+        require(last < down["stamp"] and 0 < up["stamp"]-down["stamp"] < 600
+                and down["seen"] <= up["seen"], "点按时间或先后次序不符")
+        last = up["stamp"]
+    hide, show = data["changes"]
+    start, away, end = (data[k] for k in ("start", "away", "end"))
+    before, left = data["first"]
+    right, after = data["second"]
+    sequence = [start, before, left, hide, away, show, right, after, end]
+    require(hide["trusted"] is True and show["trusted"] is True
+            and [s["state"] for s in sequence] == ["visible"]*3 + ["hidden"]*2 + ["visible"]*4,
+            "浏览器未报告完整的前后台切换")
+    require(all(type(s["submitted"]) is int and s["submitted"] >= 0 and type(s["when"]) in (float, int)
+                and s["when"] >= 0 and math.isfinite(s["when"]) for s in sequence)
+            and all(a["when"] <= b["when"] and a["submitted"] <= b["submitted"]
+                    for a, b in zip(sequence, sequence[1:])), "切页采样次序有误")
+    gap = show["when"]-hide["when"]
+    require(gap >= 7400 and hide["submitted"] == away["submitted"] == show["submitted"], "后台收到新帧或离开过短")
+    for a, b in ((before, left), (right, after)):
+        require(b["submitted"]-a["submitted"] >= 6 and b["when"]-a["when"] >= 1800, "前台提交不足")
+    r = data["record"]
+    require(r["active"] is True and r["bad"] is False and r["scene"] == "home" and r["backend"] == "Gl"
+            and all(type(r[k]) is int for k in ("seconds", "pictures", "peak"))
+            and 3000 <= 1000*r["seconds"] <= end["when"]-start["when"]-gap
+            and 0 < r["peak"] < 1000*gap and 0 < r["pictures"] <= end["submitted"]-start["submitted"],
+            "前台记录与实际提交或离开间隔不符")
+    shutil.copyfile(src, out / "visibility.json")
+    return ["", f"切到 Wiki {gap/1000:.2f} 秒。前后台交界的提交计数均为 {hide['submitted']}，"
+            f"前台共记录 {r['seconds']} 个整秒。详见 visibility.json。"]
 
 
 def listening(folder, out, version, sha):
@@ -866,6 +916,8 @@ def native(folder, out):
             shutil.copyfile(proof / "righting/righting.json", out / "native-righting.json")
             confirm_twins(proof / "twins")
             shutil.copyfile(proof / "twins/twins.json", out / "native-twins.json")
+            confirm_rates(proof / "rates")
+            shutil.copyfile(proof / "rates/rates.json", out / "native-rates.json")
             confirm_stamp(proof / "hand")
             shutil.copyfile(proof / "hand/seal.json", out / "native-seal.json")
             confirm_freight(proof / "freight")
@@ -968,6 +1020,7 @@ def collect(kind, folder, out):
     summary += (web if kind == "web" else native)(folder, out)
     if kind == "web":
         summary += endurance(folder, out, v, sha)
+        summary += visibility(folder, out, v, sha)
         summary += listening(folder, out, v, sha)
         summary += round_trip(folder, out)
         summary += reexport(folder, out)

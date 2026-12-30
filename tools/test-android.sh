@@ -50,6 +50,8 @@ collect() {
         timeout 10 "$adb" shell dumpsys activity lastanr >"$out/lastanr.txt" || true
         timeout 10 "$adb" shell dumpsys window displays >"$out/displays.txt" || true
         timeout 10 "$adb" shell dumpsys activity activities >"$out/activities.txt" || true
+        timeout 10 "$adb" shell dumpsys power >"$out/power.txt" || true
+        timeout 10 "$adb" shell dumpsys window windows >"$out/windows.txt" || true
     fi
     if [[ $api != 26 ]]; then
         timeout 15 "$adb" exec-out run-as "$app" tar c -C files selftest >"$out/selftest.tar" &&

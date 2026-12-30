@@ -194,7 +194,7 @@ try {
     const articles=await book.locator('article:visible').count()
     const stations=await book.locator('.stations a').count()
     const answers=await book.locator('details.answer[open]').count()
-    assert.ok(articles>=71)
+    assert.ok(articles>=72)
     assert.equal(stations,24)
     assert.equal(answers,0)
     assert.equal(await book.locator('#edition').textContent(),result.build)
@@ -208,6 +208,56 @@ try {
     await page.getByRole('button',{name:'返回游戏'}).tap()
     await page.waitForFunction(n=>window.infinity.frames>n,opened[0])
     result.wiki={match,articles,stations,answers,bookmark,opened,read,resumed:await stamp()}
+  }
+  // Sample a real offline interval. Only actual submissions on the home
+  // screen contribute. Check the total against a separate renderer counter.
+  {
+    const stats=()=>page.evaluate(()=>JSON.parse(window.infinity.game.stats()))
+    const meter=()=>page.evaluate(()=>JSON.parse(window.infinity.game.peek()))
+    const expectControl=async (screen,id)=>{
+      await enter(screen)
+      await page.waitForFunction(k=>!JSON.parse(window.infinity.game.stats()).transitioning &&
+        !!window.infinity.game.spot(k),id)
+    }
+    const openMeter=async()=>{
+      await tap('set')
+      await expectControl('settings','rates')
+      await tap('rates')
+      await expectControl('rates','pace-toggle')
+    }
+    await openMeter()
+    const start=await meter()
+    assert.deepEqual([start.active,start.seconds,start.bad],[false,0,false])
+    await tap('pace-toggle')
+    await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).active===true)
+    await tap('back')
+    await expectControl('settings','back')
+    const before=await stats()
+    await tap('back')
+    await expectControl('home','set')
+    const marker=await stats()
+    await page.waitForFunction(s=>JSON.parse(window.infinity.game.stats()).time>=s,marker.time+2.7)
+    await openMeter()
+    const after=await stats()
+    const reading=await meter()
+    assert.ok(reading.seconds>=2 && reading.pictures>0 && reading.pictures<=after.submitted-before.submitted)
+    assert.equal(reading.scene,'home')
+    assert.equal(reading.backend,marker.backend)
+    assert.ok(reading.peak>0 && reading.slow<=reading.pictures)
+    await picture('offline-rates')
+    await tap('pace-toggle')
+    await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).active===false)
+    await tap('pace-clear')
+    await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).confirm===true)
+    await tap('pace-erase')
+    await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).seconds===0)
+    const cleared=await meter()
+    assert.deepEqual(cleared,start)
+    result.rates={start,before:before.submitted,after:after.submitted,reading,cleared}
+    await tap('back')
+    await expectControl('settings','back')
+    await tap('back')
+    await expectControl('home','wiki')
   }
   // Follow the installed reader's actual link without replacing the game.
   // A subscriber can reconstruct the two paths from this evidence alone.

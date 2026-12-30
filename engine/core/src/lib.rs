@@ -5,6 +5,7 @@
 //! * no `f64::sin` and friends: transcendental functions go through [`math::m`], which is `libm`
 //!   on every target, so a simulation gives the same bits on WASM, x86-64 and AArch64.
 
+pub mod cadence;
 pub mod clock;
 pub mod codec;
 pub mod hash;

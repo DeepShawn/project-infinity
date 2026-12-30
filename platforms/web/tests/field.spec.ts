@@ -57,6 +57,62 @@ async function close(g:Game) {
   await expect(g.page.locator(dialog)).toHaveCount(0)
 }
 
+test('随手查 · 松手在浏览器队列里耽搁五秒仍是轻点',async({page,browserName},info)=>{
+  test.skip(browserName!=='chromium','通过 Chromium 调试协议暂停事件派发')
+  const g=new Game(page,info)
+  await page.goto('./?gpu=paper')
+  await g.ready()
+  expect((await g.stats()).backend).toBe('Canvas2D')
+  await g.tap('armillary')
+  await g.reaches('armillary')
+  const r=await g.spot('orbit-back')
+  const c=await page.context().newCDPSession(page)
+  try {
+    await c.send('Debugger.enable')
+    const record=await page.evaluateHandle(()=>{
+      const log:{type:string,id:number,when:number,handled:number,trusted:boolean}[]=[]
+      const stamp=(e:PointerEvent)=>log.push({
+        type:e.type,id:e.pointerId,when:e.timeStamp,handled:performance.now(),trusted:e.isTrusted,
+      })
+      window.addEventListener('pointerdown',stamp,{capture:true,once:true})
+      // Pause after physical release and before the game's handler. This
+      // keeps the renderer idle and leaves the event and its clock intact.
+      window.addEventListener('pointerup',e=>{
+        debugger
+        stamp(e)
+      },{capture:true,once:true})
+      return log
+    })
+    const resumed=new Promise<boolean>(resolve=>{
+      c.once('Debugger.paused',()=>{
+        setTimeout(()=>void c.send('Debugger.resume').then(()=>resolve(true),()=>resolve(false)),5300)
+      })
+    })
+    const press=c.send('Input.dispatchTouchEvent',{type:'touchStart',timestamp:Date.now()/1000,
+      touchPoints:[{id:1,x:r.x+r.w/2,y:r.y+r.h/2}]})
+    const release=new Promise<void>(resolve=>setTimeout(resolve,90)).then(async()=>{
+      await c.send('Input.dispatchTouchEvent',{type:'touchEnd',timestamp:Date.now()/1000,touchPoints:[]})
+    })
+    await Promise.all([press,release])
+    expect(await resumed).toBe(true)
+    const events=await record.jsonValue()
+    await record.dispose()
+    console.log('delayed pointerup',JSON.stringify(events),'screen',await g.screen(),'readers',await page.locator(dialog).count())
+    expect(events.map(e=>e.type)).toEqual(['pointerdown','pointerup'])
+    const a=events[0]!,b=events[1]!
+    expect(a.trusted&&b.trusted&&a.id===b.id).toBe(true)
+    expect(a.handled-a.when).toBeLessThan(5000)
+    expect(b.handled-b.when).toBeGreaterThan(5000)
+    expect(b.when-a.when).toBeGreaterThan(0)
+    expect(b.when-a.when).toBeLessThan(600)
+    await expect(page.locator(dialog)).toHaveCount(0,{timeout:3000})
+    await g.reaches('home')
+    g.clean()
+  } finally {
+    await c.detach()
+  }
+})
+
 test('随手查 · 长按暂停先读醒来，短按仍进暂停菜单 @layout @gpu',async({page},info)=>{
   const g=await new Game(page,info).open()
   await g.tap('rooms')

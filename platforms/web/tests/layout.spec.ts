@@ -25,7 +25,7 @@ async function controls(g: Game, names: string[]) {
     }
   }
 }
-const settings = ['back', 'wipe', 'lab', 'tier:0', 'tier:1', 'tier:2', 'tier:3', 'tier:4', 'snd', 'mus', 'sen', 'buz', 'flp', 'clm']
+const settings = ['back', 'rates', 'wipe', 'lab', 'tier:0', 'tier:1', 'tier:2', 'tier:3', 'tier:4', 'snd', 'mus', 'sen', 'buz', 'flp', 'clm']
 
 const inside = async (g: Game, names: string[]) => {
   const { width, height } = g.page.viewportSize()!

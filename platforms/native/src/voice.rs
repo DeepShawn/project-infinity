@@ -21,6 +21,14 @@ impl BookPause {
 
 #[derive(Default)]
 pub struct Voice { book: Arc<BookPause>, queue: Arc<Mutex<Vec<Cmd>>>, stream: Option<cpal::Stream>, broken: Arc<AtomicBool>, /** What lasts, to begin with after a change of the device. */ last: Vec<Cmd>, pub name: String }
+// CPAL reports these from a continuing stream. In particular AAudio checks
+// its x-run counter on the render callback before handing us the next block.
+// Reopening the device here would restart the synth during a frame stall.
+fn note_stream_error(broken: &AtomicBool, kind: cpal::ErrorKind) {
+    if !matches!(kind, cpal::ErrorKind::Xrun | cpal::ErrorKind::RealtimeDenied) {
+        broken.store(true, Ordering::Relaxed);
+    }
+}
 impl Voice {
     pub fn reading(&self, active: bool) { self.book.0.store(active, Ordering::Relaxed); }
     pub fn send(&mut self, cmds: Vec<Cmd>) {
@@ -59,7 +67,10 @@ impl Voice {
             book.render(&mut synth, b);
             for (f, s) in b.chunks_exact(2).enumerate() { for k in 0..wide { put(f * wide + k, if wide == 1 { 0.5 * (s[0] + s[1]) } else if k < 2 { s[k] } else { 0.0 }) } }
         };
-        let fail = move |x: cpal::Error| { log::warn!("声音中断：{x}"); broken.store(true, Ordering::Relaxed) };
+        let fail = move |x: cpal::Error| {
+            note_stream_error(&broken, x.kind());
+            if x.kind() != cpal::ErrorKind::Xrun { log::warn!("声音设备报告：{x}") }
+        };
         let k = c.config();
         let s = match c.sample_format() {
             SampleFormat::F32 => device.build_output_stream(k, move |d: &mut [f32], _: &cpal::OutputCallbackInfo| { let n = d.len(); fill(n, Box::new(|i, v| d[i] = v)) }, fail, None),
@@ -76,6 +87,22 @@ impl Voice {
 mod tests {
     use super::*;
     use inf_audio::{Hit, Kind};
+
+    #[test]
+    fn a_late_audio_buffer_does_not_replace_the_device_or_erase_a_loss() {
+        use cpal::ErrorKind::*;
+        let voice = Voice::default();
+        for k in [Xrun, RealtimeDenied, Xrun] {
+            note_stream_error(&voice.broken, k);
+            assert!(!voice.lost());
+        }
+        for k in [DeviceNotAvailable, StreamInvalidated, BackendError] {
+            note_stream_error(&voice.broken, k);
+            note_stream_error(&voice.broken, Xrun);
+            assert!(voice.lost());
+            voice.broken.store(false, Ordering::Relaxed);
+        }
+    }
 
     #[test]
     fn reading_returns_silence_without_spending_a_sound_sample() {

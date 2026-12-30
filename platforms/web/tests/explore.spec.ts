@@ -245,6 +245,44 @@ test('编年：拖动一万两千年，给一座城一个征兆，历史从那�
 type Pedigree = {ready:boolean;questions:number;index:number;found:boolean;feedback:string;angle:number;age:number;slots:number[];mass:number[];leg:number[];vertices:number[];help:boolean}
 type Body = {beast:[number,number]|null;pet:Beast|null;me:(Me & {mass:number;leg:number;source:number[];ancestral:boolean})|null;oldShape:boolean}
 
+// The returning arrow also opens the Wiki after a long hold. Stamp the
+// two inputs when the driver actually sends them, without waiting for a
+// busy renderer to finish drawing the preceding frame. Inspect the events
+// Chromium delivered before accepting a return to the present-day body.
+async function leaveAncestor(g:Game) {
+  const page=g.page
+  const r=await g.spot('back')
+  const c=await page.context().newCDPSession(page)
+  const log=await page.evaluateHandle(()=>{
+    const events:{type:string,time:number,seen:number,real:boolean,id:number}[]=[]
+    const record=(e:PointerEvent)=>{
+      events.push({type:e.type,time:e.timeStamp,seen:performance.now(),real:e.isTrusted,id:e.pointerId})
+    }
+    for(const k of ['pointerdown','pointerup','pointercancel'] as const)
+      document.addEventListener(k,record,{once:true,capture:true})
+    return events
+  })
+  try {
+    const start=Date.now()
+    const press=c.send('Input.dispatchTouchEvent',{type:'touchStart',timestamp:start/1000,
+      touchPoints:[{id:1,x:r.x+r.w/2,y:r.y+r.h/2}]})
+    const release=new Promise<void>(resolve=>setTimeout(resolve,90)).then(async()=>{
+      await c.send('Input.dispatchTouchEvent',{type:'touchEnd',timestamp:Date.now()/1000,touchPoints:[]})
+    })
+    await Promise.all([press,release])
+    const events=await log.jsonValue()
+    console.log('kin navigation',JSON.stringify(events))
+    expect(events.map(e=>e.type)).toEqual(['pointerdown','pointerup'])
+    expect(events.every(e=>e.real&&e.id===events[0]!.id)).toBe(true)
+    const duration=events[1]!.time-events[0]!.time
+    expect(duration).toBeGreaterThan(0)
+    expect(duration).toBeLessThan(600)
+  } finally {
+    await c.detach()
+    await log.dispose()
+  }
+}
+
 test('一身两祖：沿两个参数的来源找第一次重逢，带回真实身体 @gpu @expedition',async({page,browserName},info)=>{
   test.slow()
   const g=new Game(page,info)
@@ -350,9 +388,12 @@ test('一身两祖：沿两个参数的来源找第一次重逢，带回真实�
     expect(Math.hypot(walked.at[0]-rider.at[0],walked.at[1]-rider.at[1])).toBeGreaterThan(1)
     expect(walked.source).toEqual(rider.source)
   }
-  await g.tap('back')
+  if(offline)await leaveAncestor(g)
+  else await g.tap('back')
   await expect.poll(async()=> (await visit()).me).toBeNull()
+  await expect(page.locator('dialog.handbook')).toHaveCount(0)
   await expect.poll(async()=> (await visit()).oldShape).toBe(false)
+  if(offline)await g.capture('returned-body')
   console.log('kin',found.age,found.slots,'mass',rider.mass,'leg',rider.leg)
   g.clean()
 })

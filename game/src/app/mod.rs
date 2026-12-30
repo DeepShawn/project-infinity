@@ -34,6 +34,7 @@ pub mod beast;
 pub mod ride;
 pub mod explore;
 mod governor;
+mod rates;
 mod field;
 #[cfg(not(target_arch = "wasm32"))]
 mod guide;
@@ -188,7 +189,7 @@ pub trait Screen {
 /// What a screen works with during a frame.
 pub struct Cx<'a> {
     pub r: &'a mut Display, pub touch: &'a mut Touch, pub sound: &'a mut Vec<Cmd>, pub host: &'a mut dyn Host, pub profile: &'a mut Profile,
-    pub dt: f32, pub time: f64, pub w: f32, pub h: f32, pub safe: [f32; 4], pub u: f32, /** 0 clear … 1 covered, between screens. */ pub veil: f32, pub gov: &'a mut Governor,
+    pub dt: f32, pub time: f64, pub w: f32, pub h: f32, pub safe: [f32; 4], pub u: f32, /** 0 clear … 1 covered, between screens. */ pub veil: f32, pub gov: &'a mut Governor, meter: &'a mut rates::Diary,
     field: bool, draw: bool, out: Option<&'a wgpu::TextureView>, next_task: &'a mut u64, dirty: &'a mut bool, shown: bool, ask: Option<ask::Ask>, film: Option<String>,
 }
 impl Cx<'_> {
@@ -236,7 +237,7 @@ pub struct App {
     stack: Vec<Box<dyn Screen>>, next: Option<Go>, veil: f32,
     #[cfg(not(target_arch = "wasm32"))]
     interface_seconds: f64,
-    time: f64, size: [f32; 3], safe: [f32; 4], pub gov: Governor, task: u64, dirty: bool, kept: f32, answers: Vec<Event>, started: bool, hidden: bool,
+    time: f64, size: [f32; 3], safe: [f32; 4], pub gov: Governor, meter: rates::Diary, task: u64, dirty: bool, kept: f32, answers: Vec<Event>, started: bool, hidden: bool,
     /// A file sent by another app may arrive during a fade. Keep just the
     /// latest preview until the active screen has settled.
     incoming: Option<Box<dyn Screen>>,
@@ -269,7 +270,7 @@ impl App {
         r.tools().1.fallback = Some(Box::new(|c, px| Some(dotted(c, px))));
         let (w, h) = r.extent();
         let home = home::Home::new(profile.seed);
-        Ok(App { r, host, touch: Touch::default(), profile, sound: vec![], stack: vec![Box::new(home)], next: None, veil: 1.0, time: 0.0,
+        Ok(App { r, host, meter: rates::Diary::default(), touch: Touch::default(), profile, sound: vec![], stack: vec![Box::new(home)], next: None, veil: 1.0, time: 0.0,
             #[cfg(not(target_arch = "wasm32"))]
             interface_seconds: 0.,
             size: [w as f32, h as f32, 1.0], safe: [0.0; 4], gov, task: 0, dirty: false, kept: 0.0, answers: vec![], incoming: None, started: false, hidden: false, out: None, ask: None, film: None, debt: 0.0, unseen: 0.0, pace: [0.0; 3], cost: 0.0 })
@@ -322,6 +323,7 @@ impl App {
     pub fn memory_warning(&mut self) {
         self.host.cancel_import();
         self.gov.memory_warning();
+        self.meter.warning();
         self.r.trim();
         self.r.set_quality(self.gov.quality());
     }
@@ -340,6 +342,7 @@ impl App {
     /// the owner of the document, never a playback position in its place.
     /// A journey preview already saved its previous owner on entry.
     fn preserve(&mut self) {
+        self.meter.suspend(self.host.as_mut());
         let mut stack = std::mem::take(&mut self.stack);
         let mut cx = self.cx(0.0, false);
         for s in stack.iter_mut().rev() {
@@ -446,7 +449,7 @@ impl App {
     fn cx(&mut self, dt: f32, draw: bool) -> Cx<'_> {
         let [w, h, _] = self.size;
         let u = (w.min(h) / 390.0).clamp(0.82, 1.45);
-        Cx { r: &mut self.r, touch: &mut self.touch, sound: &mut self.sound, host: self.host.as_mut(), profile: &mut self.profile, dt, time: self.time, w, h, safe: self.safe, u, veil: self.veil, gov: &mut self.gov, field: false, draw, out: self.out.as_ref(), next_task: &mut self.task, dirty: &mut self.dirty, shown: false, ask: None, film: None }
+        Cx { r: &mut self.r, touch: &mut self.touch, sound: &mut self.sound, host: self.host.as_mut(), profile: &mut self.profile, dt, time: self.time, w, h, safe: self.safe, u, veil: self.veil, gov: &mut self.gov, meter: &mut self.meter, field: false, draw, out: self.out.as_ref(), next_task: &mut self.task, dirty: &mut self.dirty, shown: false, ask: None, film: None }
     }
     /// Reacts to touches right away, without drawing: some things a browser allows only while it
     /// is handling a touch.
@@ -475,7 +478,12 @@ impl App {
         let mut owed = self.pace.into_iter().fold(0.7, f32::min) - 0.1;
         while owed > 0.02 && self.cost < 0.04 { self.step(owed.min(0.1)); owed -= 0.1 }
         self.cost *= 0.98;
+        let before = self.meter.active().then(|| self.r.presented());
         self.run(past.clamp(0.0, 0.1), true);
+        if let Some(n) = before {
+            let screen = self.screen();
+            self.meter.finish(self.host.as_mut(), &self.r, &self.gov, screen, n)
+        }
         self.kept += dt;
         if !reading { self.profile.played += dt as f64; }
         if self.kept > if self.dirty { 1.0 } else { 45.0 } { self.kept = 0.0; self.remember() }

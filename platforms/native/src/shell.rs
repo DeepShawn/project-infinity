@@ -2,6 +2,8 @@
 
 mod survey;
 mod panel;
+#[cfg(any(test, target_os = "android"))]
+mod surface_clock;
 
 use crate::{files::Files, host::{self, Local, Mail, Wishes, post}, os, voice::Voice};
 use inf_game::app::{App, Event, Key, Power};
@@ -75,6 +77,8 @@ pub struct Shell {
     survey: Option<survey::Survey>,
     panel: Option<panel::Screen>,
     surface_errors: u8,
+    #[cfg(target_os = "android")]
+    surface_clock: surface_clock::SurfaceClock,
     losses: u8,
     power: Power,
     files: Rc<RefCell<Files>>, voice: Rc<RefCell<Voice>>, wishes: Rc<RefCell<Wishes>>, trust: Trust,
@@ -90,6 +94,8 @@ impl Shell {
         Shell {
             survey: survey::Survey::open(&plan),
             panel: None, surface_errors: 0, losses: 0,
+            #[cfg(target_os = "android")]
+            surface_clock: Default::default(),
             power: Power::Normal,
             files: Rc::new(RefCell::new(files)), voice: Rc::default(), wishes: Rc::default(), trust, window: None, instance: None, app: None, kind: "", last: None, submitted: None, from: Instant::now(), frames: 0, slow: 0.0, mouse: [0.0; 2], buttons: 0,
             keys: HashSet::new(), mods: ModifiersState::empty(), awake: false, again: None, safe: [0.0; 4], writes: false, deaf: 0.0, plan, failed: None,
@@ -205,6 +211,44 @@ impl Shell {
         a.event(e);
         if up { a.react() }
     }
+    /// Never create a surface outside the lifetime of ANativeWindow. On
+    /// some devices a usable size arrives after the first redraw request.
+    #[cfg(target_os = "android")]
+    fn prepare_android(&mut self, el: &ActiveEventLoop) -> bool {
+        use surface_clock::Next;
+        let Some(w) = &self.window else { return false };
+        let size = Self::size(w);
+        let was_empty = self.surface_clock.retry_at().is_some();
+        match self.surface_clock.check(size, Instant::now()) {
+            Next::Ignore => false,
+            Next::CheckAt(t) => {
+                if !was_empty { log::info!("等待安卓窗口获得尺寸：{size:?}"); }
+                self.wake(false);
+                el.set_control_flow(ControlFlow::WaitUntil(t));
+                false
+            }
+            Next::Activate => {
+                log::info!("安卓窗口已就绪：{size:?}");
+                self.start_surface(el);
+                false
+            }
+            Next::Draw => true,
+        }
+    }
+    fn start_surface(&mut self, el: &ActiveEventLoop) {
+        let window = self.window.clone().expect("a window");
+        let (w, h) = Self::size(&window);
+        if let (Some(a), Some(i)) = (&mut self.app, &self.instance) && let Some(r) = a.r.hardware_mut() && r.gpu.surface.is_none() && let Err(e) = i.create_surface(window.clone()).map_err(|e| e.to_string()).and_then(|s| r.gpu.attach(s, w, h)) {
+            log::warn!("旧的图形设备不能用于新的窗口：{e}");
+            self.again = Some(a.checkpoint());
+            self.app = None;
+        }
+        if self.app.is_none() { self.build(el) }
+        self.fit();
+        self.wake(true);
+        el.set_control_flow(ControlFlow::Poll);
+        window.request_redraw();
+    }
     fn draw(&mut self, el: &ActiveEventLoop) {
         let Some(window) = self.window.clone() else { return };
         let (w, h) = Self::size(&window);
@@ -308,33 +352,39 @@ impl ApplicationHandler for Shell {
             { use winit::platform::ios::{ScreenEdge, WindowAttributesExtIOS}; a = a.with_prefers_status_bar_hidden(true).with_prefers_home_indicator_hidden(true).with_preferred_screen_edges_deferring_system_gestures(ScreenEdge::ALL) }
             match el.create_window(a) { Ok(w) => self.window = Some(Arc::new(w)), Err(e) => { self.failed = Some(e.to_string()); el.exit(); return } }
         }
-        let window = self.window.clone().expect("a window");
-        let (w, h) = Self::size(&window);
-        if let (Some(a), Some(i)) = (&mut self.app, &self.instance) && let Some(r) = a.r.hardware_mut() && r.gpu.surface.is_none() && let Err(e) = i.create_surface(window.clone()).map_err(|e| e.to_string()).and_then(|s| r.gpu.attach(s, w, h)) {
-            log::warn!("旧的图形设备不能用于新的窗口：{e}");
-            self.again = Some(a.checkpoint());
-            self.app = None;
+        #[cfg(target_os = "android")]
+        {
+            self.surface_clock.resume();
+            self.prepare_android(el);
         }
-        if self.app.is_none() { self.build(el) }
-        self.fit();
-        self.wake(true);
-        el.set_control_flow(ControlFlow::Poll);
-        window.request_redraw();
+        #[cfg(not(target_os = "android"))]
+        self.start_surface(el);
     }
     fn suspended(&mut self, el: &ActiveEventLoop) {
+        #[cfg(target_os = "android")]
+        {
+            self.surface_clock.suspend();
+            log::info!("安卓窗口开始释放");
+        }
         self.wake(false);
-        // Android destroys the window after this.
         if cfg!(target_os = "android") {
             self.panel = None;
             self.surface_errors = 0;
+            if let Some(r) = self.app.as_mut().and_then(|a| a.r.hardware_mut()) { r.gpu.detach() }
+            log::info!("安卓窗口已释放");
         }
-        if cfg!(target_os = "android") && let Some(r) = self.app.as_mut().and_then(|a| a.r.hardware_mut()) { r.gpu.detach() }
         el.set_control_flow(ControlFlow::Wait);
     }
     fn exiting(&mut self, _: &ActiveEventLoop) { self.wake(false); self.files.borrow().flush() }
     fn memory_warning(&mut self, _: &ActiveEventLoop) { log::warn!("系统内存不足"); if let Some(a) = &mut self.app { a.memory_warning() } }
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         if self.failed.is_some() { return }
+        #[cfg(target_os = "android")]
+        if let Some(t) = self.surface_clock.retry_at() {
+            if Instant::now() >= t { self.prepare_android(el); }
+            else { el.set_control_flow(ControlFlow::WaitUntil(t)); }
+            return;
+        }
         if self.awake {
             // Sleep the event loop, not the renderer thread. Actual input
             // still wakes it between pictures, even on a hot phone.
@@ -355,8 +405,17 @@ impl ApplicationHandler for Shell {
         let k = self.window.as_ref().map_or(1.0, |w| w.scale_factor()) as f32;
         let at = |p: winit::dpi::PhysicalPosition<f64>| [p.x as f32 / k, p.y as f32 / k];
         match e {
-            WindowEvent::RedrawRequested => { if self.awake { el.set_control_flow(ControlFlow::Poll) } self.draw(el) }
-            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => self.fit(),
+            WindowEvent::RedrawRequested => {
+                #[cfg(target_os = "android")]
+                if !self.prepare_android(el) { return }
+                if self.awake { el.set_control_flow(ControlFlow::Poll) }
+                self.draw(el)
+            }
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                #[cfg(target_os = "android")]
+                if !self.prepare_android(el) { return }
+                self.fit();
+            }
             WindowEvent::CloseRequested | WindowEvent::Destroyed => el.exit(),
             WindowEvent::Focused(false) => self.release(),
             WindowEvent::Occluded(hidden) if cfg!(target_os = "ios") => self.wake(!hidden),
