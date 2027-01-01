@@ -2,12 +2,12 @@
 from copy import deepcopy
 import json
 from pathlib import Path
-from subprocess import CalledProcessError
+from subprocess import CalledProcessError, TimeoutExpired
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
-from tools.android_pair import LOCAL, confirm, debug_package, single_package
+from tools.android_pair import LOCAL, confirm, debug_package, install, single_package
 from tools.window_check import activity, android_pid, application, healthy
 
 
@@ -74,3 +74,84 @@ class PairedBuilds(TestCase):
             altered[group][name] = wrong
             with self.subTest(group=group, name=name), self.assertRaises(ValueError):
                 confirm(altered)
+
+    def install_pair(self, answers, check):
+        with patch("tools.android_pair.sha", side_effect=["a"*64, "d"*64]), \
+             patch("tools.android_pair.subprocess.check_output", check):
+            check.side_effect = answers
+            return install(Path("adb"), self.report, Path("standby.apk"), Path("public.apk"))
+
+    @patch("tools.android_pair.time.sleep")
+    def test_uid_rechecks_only_the_original_package_after_a_failed_read(self, sleep):
+        uid = ["shell", "run-as", LOCAL, "id", "-u"]
+        lost = CalledProcessError(255, uid)
+        prefix = ["1", "", "Success", "10101", "", "Success"]
+        finish = ["10101", "10102", "infinity-local-" + "a"*16, ""]
+        check = Mock()
+        start = iter(range(32))
+        with patch("tools.android_pair.time.monotonic", side_effect=start):
+            self.assertEqual(self.install_pair(prefix + [lost, lost] + finish, check), self.name)
+        self.assertEqual(sleep.call_count, 2)
+        args = [call.args[0][1:] for call in check.call_args_list]
+        self.assertEqual(args[6:9], [uid]*3)
+        self.assertEqual(args[9], ["shell", "run-as", self.name, "id", "-u"])
+        self.assertEqual(sum(cmd[0] == "install" for cmd in args), 2)
+        self.assertEqual(sum("touch" in cmd for cmd in args), 1)
+        budgets = [c.kwargs["timeout"] for c in check.call_args_list[6:9]]
+        self.assertTrue(120 >= budgets[0] > budgets[1] > budgets[2] > 0)
+        self.assertEqual(confirm(self.report), self.name)
+
+    @patch("tools.android_pair.time.sleep")
+    def test_missing_uid_fails_closed(self, sleep):
+        prefix = ["1", "", "Success"]
+        for status, count in [(1, 1), (255, 3)]:
+            check = Mock()
+            lost = CalledProcessError(status, ["id"])
+            with self.subTest(status=status), self.assertRaises(CalledProcessError):
+                self.install_pair(prefix + [lost]*count, check)
+            self.assertEqual(check.call_count, len(prefix) + count)
+        for output in ("", "0", "10101\n10102"):
+            check = Mock()
+            with self.subTest(uid=output), self.assertRaises(ValueError):
+                self.install_pair(prefix + [output], check)
+            self.assertEqual(check.call_count, len(prefix)+1)
+
+    def test_install_and_marker_writes_are_never_repeated(self):
+        for prefix in (["1", ""], ["1", "", "Success", "10101"],
+                       ["1", "", "Success", "10101", ""]):
+            check = Mock()
+            with self.subTest(call=len(prefix)), self.assertRaises(CalledProcessError):
+                self.install_pair(prefix + [CalledProcessError(255, ["write"])], check)
+            self.assertEqual(check.call_count, len(prefix)+1)
+
+    @patch("tools.android_pair.time.sleep")
+    def test_uid_deadline_includes_both_the_read_and_delay(self, sleep):
+        for times in ([1, 1, 120.9], [1, 1, 3, 122]):
+            check = Mock()
+            with self.subTest(times=times), patch("tools.android_pair.time.monotonic", side_effect=times), \
+                 self.assertRaises(TimeoutExpired):
+                self.install_pair(["1", "", "Success", CalledProcessError(255, ["id"])], check)
+            self.assertEqual(check.call_count, 4)
+
+    @patch("tools.android_pair.time.sleep")
+    def test_only_failed_directory_queries_repeat_and_the_marker_must_still_be_private(self, sleep):
+        prefix = ["1", "", "Success", "10101", "", "Success", "10101", "10102"]
+        lost = CalledProcessError(255, ["ls"])
+        marker = "infinity-local-" + "a"*16
+        for index, package in [(0, LOCAL), (1, self.name)]:
+            check = Mock()
+            reads = [marker, ""]
+            reads.insert(index, lost)
+            self.assertEqual(self.install_pair(prefix + reads, check), self.name)
+            i = len(prefix) + index
+            for c in check.call_args_list[i:i+2]:
+                self.assertEqual(c.args[0][1:], ["shell", "run-as", package, "ls", "-1"])
+            self.assertEqual(check.call_count, len(prefix) + 3)
+            self.assertEqual(sum("touch" in c.args[0] for c in check.call_args_list), 1)
+        for wrong in (["", ""], [marker, marker]):
+            with self.assertRaisesRegex(ValueError, "lost or merged storage"):
+                self.install_pair(prefix + [lost] + wrong, Mock())
+        check = Mock()
+        with self.assertRaises(CalledProcessError):
+            self.install_pair(prefix + [marker, lost, lost, lost], check)
+        self.assertEqual(check.call_count, len(prefix) + 4)

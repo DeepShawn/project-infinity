@@ -35,6 +35,49 @@ impl Area {
     }
 }
 impl Letter {
+    fn journey(&self, p: &mut Pen, mut main: Area) -> Act {
+        let w = &self.wind;
+        let u = main.u;
+        main.y += main.h * 0.5 - 68. * u;
+        main = main.pad(14. * u);
+        main.line(p, 8., 22., "收到一幅画", IVORY);
+        main.line(
+            p,
+            42.,
+            15.,
+            &format!(
+                "{}  ·  金 {}  青 {}",
+                w.street().name,
+                w.mass() - w.blue(),
+                w.blue()
+            ),
+            BRASS,
+        );
+        main.line(
+            p,
+            79.,
+            14.,
+            &format!("墨点入城  ·  {} / {TURN} 拍", w.time()),
+            IVORY,
+        );
+        // This is the actual flux crossing each interval, prior to the lock.
+        let step = main.w.min(320. * u) / MARKS as f32;
+        let data = w.read().paper;
+        let grav = data.iter().copied().max().unwrap_or(0).max(1) as f32;
+        for (i, n) in data.into_iter().enumerate() {
+            let h = (1. + 25. * n as f32 / grav) * u;
+            p.ui.rect(
+                main.x + main.w * 0.5 + (i as f32 - 3.95) * step,
+                main.y + 117. * u - h,
+                0.9 * step,
+                h,
+                0.,
+                of(BRASS, 0.85),
+            )
+        }
+        main.line(p, 157., 14., "对齐两排读数，让墨点带你找回这幅画", IVORY);
+        Act::Stay
+    }
     pub(super) fn panel(&mut self, p: &mut Pen) -> Act {
         let [x, y, r, b] = p.safe;
         let (w, h) = (p.w - x - r, p.h - y - b);
@@ -65,16 +108,34 @@ impl Letter {
             return Act::Back;
         }
         let draw = phase == Phase::Draw;
-        if p.pill(
-            id("wind-head"),
-            x + w - 70. * u,
-            y + 6. * u,
-            62. * u,
-            40. * u,
-            if draw { "换城" } else { "重写" },
-            false,
-        ) {
-            a = if draw { Act::Other } else { Act::Reset };
+        if self.received && phase == Phase::Outward {
+            return self.journey(p, main);
+        }
+        let split = self.wind.solved() && self.wind.blue() > 0;
+        if !self.sealed()
+            && p.pill(
+                id("wind-head"),
+                x + w - 70. * u,
+                y + 6. * u,
+                62. * u,
+                40. * u,
+                if draw {
+                    "换城"
+                } else if split {
+                    ["分色", "看青", "合画"][self.view as usize]
+                } else {
+                    "重写"
+                },
+                false,
+            )
+        {
+            a = if draw {
+                Act::Other
+            } else if split {
+                Act::Layers
+            } else {
+                Act::Reset
+            };
         }
         let span = (w - 16. * u).min(500. * u);
         let foot = Area {
@@ -144,11 +205,20 @@ impl Letter {
             }
         };
         let sub = match phase {
+            Phase::Draw if wind.adding() && wind.blue() == 0 => {
+                "在金色原画上添青笔，画好后点「寄画」"
+            }
+            Phase::Draw if wind.adding() => "「清青」只擦掉青笔，金色原画会保留",
             Phase::Draw if count == 0 => "横穿一边会从另一边出现",
             Phase::Draw => "在信纸上添一笔，送出后试着找回原样",
             Phase::Lock if self.matches() == MARKS => "两排读数吻合，试着让墨点沿原路回来",
             Phase::Lock => "金色是离纸数，蓝色是入城数。对齐上下两排",
-            Phase::Result if wind.solved() => "原信回来了，连每颗墨点的方向都一样",
+            Phase::Result if split => [
+                "点「分色」看金笔，再点看青笔",
+                "金笔 · 先寄的画",
+                "青笔 · 后添的画",
+            ][self.view as usize],
+            Phase::Result if wind.solved() => "原信回来了。添上青笔，寄回另一座城",
             Phase::Result => "点「再试」把这次回信倒回门口",
             Phase::Return => "对照原稿，同时核对位置和方向",
             Phase::Retry => "让散开的字迹再走一次刚才的路",
@@ -170,13 +240,23 @@ impl Letter {
         };
         match phase {
             Phase::Draw => {
-                if key(p, 0, 3, "wind-wipe", "清空", false) {
+                if key(
+                    p,
+                    0,
+                    4,
+                    "wind-wipe",
+                    if wind.adding() { "清青" } else { "清空" },
+                    false,
+                ) {
                     a = Act::Wipe
                 }
-                if key(p, 1, 3, "wind-sign", "样字", false) {
+                if key(p, 1, 4, "wind-sign", "样字", false) {
                     a = Act::Sign
                 }
-                if key(p, 2, 3, "wind-send", "送出", count != 0) || go {
+                if key(p, 2, 4, "wind-post", "寄画", wind.adding() && wind.ready()) {
+                    a = Act::Post
+                }
+                if key(p, 3, 4, "wind-send", "送出", wind.ready() && !wind.adding()) || go {
                     a = Act::Send
                 }
             }
@@ -192,15 +272,40 @@ impl Letter {
                 }
             }
             Phase::Result if wind.solved() => {
-                if key(p, 0, 1, "wind-reset", "再写一封", true) || go {
+                if key(
+                    p,
+                    0,
+                    2,
+                    "wind-reset",
+                    if self.received && split {
+                        "另起一封"
+                    } else {
+                        "重写"
+                    },
+                    false,
+                ) {
+                    a = Act::Reset
+                }
+                if key(
+                    p,
+                    1,
+                    2,
+                    if split { "wind-post" } else { "wind-add" },
+                    if split { "寄画" } else { "添青笔" },
+                    true,
+                ) {
+                    a = if split { Act::Post } else { Act::Answer }
+                }
+                if go {
                     a = Act::Reset
                 }
             }
             Phase::Result => {
-                if key(p, 0, 2, "wind-reset", "改写原信", false) {
+                if !self.received && key(p, 0, 2, "wind-reset", "改写原信", false) {
                     a = Act::Reset
                 }
-                if key(p, 1, 2, "wind-retry", "再试", true) || go {
+                let n = if self.received { 1 } else { 2 };
+                if key(p, n - 1, n, "wind-retry", "再试", true) || go {
                     a = Act::Retry
                 }
             }

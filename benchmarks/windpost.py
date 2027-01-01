@@ -112,7 +112,12 @@ class Model:
         self.gather(list(self.scatter(True)))
 
 
-def cities(lines):
+def cities(lines, reply=False):
+    if reply:
+        if __package__:
+            from .correspondence import Correspondence
+        else:
+            from correspondence import Correspondence
     rows = iter(lines)
 
     def get(tag, count):
@@ -131,12 +136,18 @@ def cities(lines):
         require(blocked == {PAGE+i for i, bit in enumerate(mask) if bit == 49}, "town raster")
         true_mark = int(seed) % (N-1) + 1
         ports = {m: permutation(blocked, m) for m in [0, true_mark]}
-        t, good, total, first = get(b'T', 4)
+        if reply:
+            message, = get(b'P', 1)
+            model = Correspondence(message, int(k), int(n))
+        t, good, total, first, *paint = get(b'T', 4+reply)
         start = [v-33 for v in first]
         mass = sum(v.bit_count() for v in start)
         require(int(t) == 0 and len(start) == SITES and all(0 <= v < 64 for v in start)
                 and int(good) == mass == int(total) and mass > 0 and not any(start[PAGE:]), "paper")
-        model = Model(start)
+        if reply:
+            require(model.measure(first, paint[0]) == mass, "incorrect opening")
+        else:
+            model = Model(start)
         results = []
         through = 0
         for leg, (stage, aperture) in enumerate([(b'Outward', true_mark), (b'Return', 0),
@@ -148,16 +159,20 @@ def cities(lines):
                     model.backward(ports[aperture])
                 else:
                     model.forward(ports[aperture], leg == 0)
-                tick, held, amount, cells = get(b'T', 4)
+                tick, held, amount, cells, *paint = get(b'T', 4+reply)
                 require(int(tick) == model.tick and int(amount) == mass, "time or mass")
-                values = bytearray(b'!'*SITES)
-                count_here, hit = 0, 0
-                for i, bits in model.state.items():
-                    values[i] += bits
-                    hit += (bits & start[i]).bit_count()
-                    count_here += bits.bit_count()
-                require(count_here == mass and int(held) == hit, "particle count or overlap")
-                require(cells == values, f"velocity mismatch in city {serial} leg {leg} tick {model.tick}")
+                if reply:
+                    hit = model.measure(cells, paint[0])
+                    require(int(held) == hit, "colour-sensitive counter")
+                else:
+                    values = bytearray(b'!'*SITES)
+                    count_here, hit = 0, 0
+                    for i, bits in model.state.items():
+                        values[i] += bits
+                        hit += (bits & start[i]).bit_count()
+                        count_here += bits.bit_count()
+                    require(count_here == mass and int(held) == hit, "particle count or overlap")
+                    require(cells == values, f"velocity mismatch in city {serial} leg {leg} tick {model.tick}")
             totals = list(map(int, get(b'F', 16)))
             require(totals == model.a + model.b, "gate meters")
             if leg == 0:
@@ -169,9 +184,12 @@ def cities(lines):
         report.append(dict(city=name.decode(), years=int(year), homes=int(homes), walls=len(blocked),
                            particles=mass, gate=true_mark, crossings=through,
                            north=model.a, south=model.b, lost=mass-results[1], restored=results[3]))
+        if reply:
+            report[-1].update(model.report())
     require(next(rows, None) is None, "spare trace")
     return dict(frames=6*(4*T+1), slots_per_frame=SITES*6, towns=report)
 
 
 if __name__ == '__main__':
-    print(json.dumps(cities(sys.stdin.buffer), ensure_ascii=False, indent=2))
+    require(sys.argv[1:] in ([], ["--reply"]), "unknown argument")
+    print(json.dumps(cities(sys.stdin.buffer, bool(sys.argv[1:])), ensure_ascii=False, indent=2))

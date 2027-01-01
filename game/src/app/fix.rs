@@ -8,6 +8,7 @@ use crate::{
     fix::{Call, Dial, Outcome, Pair, SPAN, Stage, VARIANTS},
     foldway::Crossings,
     parallax::VISITS,
+    windpost::airmail::Postcard,
 };
 use inf_audio::{Cmd, Hit, Kind};
 use inf_renderer::Look;
@@ -113,6 +114,7 @@ pub(super) struct Receiver {
     failed: bool,
     page: Page,
     draft: Call,
+    post: Option<Postcard>,
     message: Option<(String, f32)>,
 }
 impl Receiver {
@@ -121,6 +123,11 @@ impl Receiver {
     }
     pub(super) fn letter(call: Call) -> Self {
         Self::open(call, true)
+    }
+    pub(super) fn picture(card: Postcard) -> Self {
+        let mut box_ = Self::letter(card.call());
+        box_.post = Some(card);
+        box_
     }
     fn open(call: Call, guest: bool) -> Self {
         Self {
@@ -131,6 +138,7 @@ impl Receiver {
             failed: false,
             page: Page::Desk,
             draft: call,
+            post: None,
             message: None,
         }
     }
@@ -364,6 +372,18 @@ impl Screen for Receiver {
     }
     fn frame(&mut self, cx: &mut Cx) -> Go {
         self.prepare(cx);
+        if self.post.is_some()
+            && let Some(s) = &self.stations[self.call.site]
+            && let Some(card) = self.post.as_ref()
+        {
+            if let Some(street) = &s.crossings
+                && let Some(w) = card.unfold(crate::windpost::Street::pair(&s.pair, street))
+            {
+                return Go::Swap(Box::new(super::windpost::Letter::inbound(w)));
+            }
+            self.stations[self.call.site] = None;
+            self.failed = true;
+        }
         if let Some((_, seconds)) = &mut self.message {
             *seconds -= cx.dt;
             if *seconds <= 0. {

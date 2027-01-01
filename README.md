@@ -16,6 +16,8 @@
 
 **[网页黑屏时](https://deepshawn.github.io/project-infinity/wiki.html#softdraw)**　[用纸上星海开始](https://deepshawn.github.io/project-infinity/?gpu=paper)。不用清空网站数据。仍在原来的浏览器里打开，沙盒恢复后轻点右侧时间杆的圆钮继续。软件绘制采用省电画质，性能测试请看[实验室](https://deepshawn.github.io/project-infinity/lab.html?gpu=paper#film)。
 
+**[寄画接笔](https://deepshawn.github.io/project-infinity/wiki.html#airmail)**　把一半月亮画在信纸上。点「寄画」，等对方找回月亮，再画上另一半寄回来。一个人也可以轮流用两支笔。
+
 **[风写回信](https://deepshawn.github.io/project-infinity/wiki.html#windpost)**　从「谜题 → 一信两城 → 换信」借来一张纸。写一个字，让风带着它穿过整座城。试试把下面一排数字挪到和上排一样的位置，再点「回信」。
 
 **[星河溯源](https://deepshawn.github.io/project-infinity/wiki.html#infall)**　轻触首页星点，等落点出现，点「星河溯源」。一片物质正汇进星团，另一片悄悄离开。拨一拨时间，找它们恰好各有六束穿过球面的那一刻。也许它从未发生过。试着证明你的猜想。

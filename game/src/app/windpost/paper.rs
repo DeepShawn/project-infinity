@@ -132,7 +132,7 @@ impl Sheet {
             }
         }
     }
-    fn ink(self, p: &mut Pen, pigment: [f32; 3], cells: &[u8]) {
+    fn ink(self, p: &mut Pen, paper: [f32; 3], cells: &[u8], dye: Option<&[u8]>, view: u8) {
         const AXES: [[f32; 2]; 6] = [
             [1., 0.],
             [0.5, DH],
@@ -141,12 +141,26 @@ impl Sheet {
             [-0.5, -DH],
             [0.5, -DH],
         ];
-        for (i, &b) in cells.iter().enumerate() {
+        for (i, &both) in cells.iter().enumerate() {
+            let blue = dye.map_or(0, |m| m[i]);
+            let b = match view {
+                1 => both & !blue,
+                2 => blue,
+                _ => both,
+            };
             if b == 0 {
                 continue;
             }
             let [x, y] = self.xy(i);
             let n = b.count_ones() as f32;
+            let key = blue & b;
+            let pigment = if dye.is_none() {
+                paper
+            } else if key == b {
+                WATER
+            } else {
+                HONEY
+            };
             let h = self.dx;
             let r = (h * (0.15 + 0.073 * n)).max(0.64);
             if n > 1. {
@@ -163,7 +177,19 @@ impl Sheet {
                     of(pigment, 0.48),
                 );
             }
-            p.ui.disc(x, y, r, of(mix(pigment, IVORY, 0.09 * n), 0.98));
+            if key != 0 && key != b {
+                // Where both inks are present the dot has a gold rim and a
+                // blue core, with area proportional to the number of slots.
+                p.ui.disc(x, y, r, of(HONEY, 1.));
+                p.ui.disc(
+                    x,
+                    y,
+                    r * (key.count_ones() as f32 / n).sqrt(),
+                    of(WATER, 1.),
+                );
+            } else {
+                p.ui.disc(x, y, r, of(mix(pigment, IVORY, 0.09 * n), 0.98));
+            }
         }
     }
 }
@@ -179,7 +205,17 @@ pub(super) fn pages(s: &mut Letter, p: &mut Pen, areas: [Area; 2]) {
     for (i, m) in pair.into_iter().enumerate() {
         let a = areas[i];
         let c = if i == 0 { HONEY } else { WATER };
-        let label = if i == 0 {
+        let label = if i == 0 && s.view == 1 {
+            format!("金笔   ·   {} 颗", w.mass() - w.blue())
+        } else if i == 0 && s.view == 2 {
+            format!("青笔   ·   {} 颗", w.blue())
+        } else if i == 0
+            && (w.blue() != 0 || w.adding())
+            && matches!(w.phase(), Phase::Draw | Phase::Result)
+            && town == 0
+        {
+            format!("金笔 {} 颗   ·   青笔 {} 颗", w.mass() - w.blue(), w.blue())
+        } else if i == 0 {
             format!("信纸   ·   {} 颗", w.mass() - town)
         } else {
             format!("{}   ·   {town} 颗", w.street().name)
@@ -190,7 +226,11 @@ pub(super) fn pages(s: &mut Letter, p: &mut Pen, areas: [Area; 2]) {
             m.buildings(p, &w.street().solid)
         }
         if let Some(b) = cells.get(i * PAGE..(i + 1) * PAGE) {
-            m.ink(p, c, b)
+            let dye = w
+                .dye()
+                .and_then(|d| d.get(i * PAGE..(i + 1) * PAGE))
+                .filter(|_| w.blue() != 0 || w.adding());
+            m.ink(p, c, b, dye, s.view)
         }
     }
 }

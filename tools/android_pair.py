@@ -6,11 +6,13 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 from zipfile import ZipFile
 
 LOCAL = "io.github.deepshawn.infinity.debug"
 RUN = re.compile(re.escape(LOCAL) + r"\.r[1-9][0-9]{0,18}a[1-9][0-9]{0,5}")
 SHA = re.compile("[0-9a-f]{64}")
+UID = re.compile("[1-9][0-9]{4,}")
 
 
 def require(ok, message):
@@ -73,6 +75,33 @@ def validate(pair):
     return product["package"]
 
 
+def read_identity(adb, package, field):
+    """Repeat only the read that failed, without extending its 120 second budget."""
+    # Explicitly limit retries to these two read-only operations. Never
+    # repeat an install, write, launcher intent, or a different command.
+    args = {"uid": ["id", "-u"], "files": ["ls", "-1"]}[field]
+    query = [adb, "shell", "run-as", debug_package(package), *args]
+    deadline = time.monotonic() + 120
+    for attempt in range(3):
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise subprocess.TimeoutExpired(query, 120)
+        try:
+            result = subprocess.check_output(query, text=True, timeout=left).strip()
+        except subprocess.CalledProcessError as error:
+            if error.returncode != 255 or attempt == 2:
+                raise
+            delay = 0.25 * (attempt + 1)
+            if time.monotonic() + delay >= deadline:
+                raise subprocess.TimeoutExpired(query, 120) from error
+            print(f"{field} query for {package} exited 255, rechecking the same package", file=sys.stderr)
+            time.sleep(delay)
+            continue
+        if field == "uid":
+            require(UID.fullmatch(result), "invalid install UID")
+        return result
+
+
 def install(adb, pair, original, product):
     """Use a new emulator. No uninstall, overwrite or copy of the old sandbox."""
     current = validate(pair)
@@ -82,20 +111,18 @@ def install(adb, pair, original, product):
     def run(*args):
         return subprocess.check_output([adb, *args], text=True, timeout=120).strip()
 
-    def sandbox(package, *args):
-        return run("shell", "run-as", package, *args)
-
     require(any(run("shell", "getprop", k) == "1" for k in ("ro.kernel.qemu", "ro.boot.qemu")),
             "requires an emulator")
     require(not run("shell", "pm", "list", "packages", LOCAL), "requires a clean AVD")
     require("Success" in run("install", original), "install local build")
     marker = "infinity-local-" + pair["local"]["sha256"][:16]
-    before = sandbox(LOCAL, "id", "-u")
-    sandbox(LOCAL, "touch", marker)
+    before = read_identity(adb, LOCAL, "uid")
+    run("shell", "run-as", LOCAL, "touch", marker)
     require("Success" in run("install", product), "install build alongside")
-    state = dict(old=before, retained=sandbox(LOCAL, "id", "-u"), new=sandbox(current, "id", "-u"),
-                 marker=marker in sandbox(LOCAL, "ls", "-1").splitlines(),
-                 copied=marker in sandbox(current, "ls", "-1").splitlines())
+    state = dict(old=before, retained=read_identity(adb, LOCAL, "uid"),
+                 new=read_identity(adb, current, "uid"),
+                 marker=marker in read_identity(adb, LOCAL, "files").splitlines(),
+                 copied=marker in read_identity(adb, current, "files").splitlines())
     pair["install"] = state
     confirm(pair)
     return current
@@ -104,7 +131,7 @@ def install(adb, pair, original, product):
 def confirm(pair):
     package = validate(pair)
     state = pair["install"]
-    require(all(re.fullmatch(r"[1-9][0-9]{4,}", state[k]) for k in ("old", "retained", "new"))
+    require(all(UID.fullmatch(state[k]) for k in ("old", "retained", "new"))
             and state["old"] == state["retained"] != state["new"]
             and state["marker"] is True and state["copied"] is False, "lost or merged storage")
     return package

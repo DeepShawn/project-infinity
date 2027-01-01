@@ -105,6 +105,7 @@ impl Receiver {
         let title = match self.page {
             Page::Mail => "换一封求救信".to_string(),
             Page::Compose => "寄出一道题".to_string(),
+            Page::Desk if self.post.is_some() => "寄画接笔 · 来信".to_string(),
             Page::Desk if self.guest => "一信两城 · 来信".to_string(),
             Page::Desk => format!("一信两城 · {}", site + 1),
         };

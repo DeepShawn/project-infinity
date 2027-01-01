@@ -140,3 +140,84 @@ fn no_per_tick_storage_and_serialised_gas_can_retrace_a_changing_seam() {
     assert_eq!(other.cells()[..PAGE], stroke);
     assert_eq!(tally(&other.cells()[PAGE..]), 0);
 }
+
+#[test]
+fn all_729_mixtures_keep_their_colour_in_both_senses() {
+    for handed in [true, false] {
+        let mut count = 0;
+        for b in 0..=BITS {
+            for dye in 0..=BITS {
+                if dye & !b != 0 {
+                    continue;
+                }
+                count += 1;
+                let after = collision(b, handed);
+                let stain = carry(b, dye, handed);
+                assert_eq!(stain & !after, 0);
+                assert_eq!(stain.count_ones(), dye.count_ones());
+                assert_eq!(carry(after, stain, !handed), dye);
+            }
+        }
+        assert_eq!(count, 729);
+    }
+    assert_eq!(carry(21, 1, true), 2);
+    assert_eq!(carry(21, 1, false), 32);
+    assert_eq!(carry(63, 1, true), 1);
+    assert_eq!(carry(9, 1, true), 2);
+}
+
+#[test]
+fn colour_is_passive_and_follows_the_particles_through_all_the_doors() {
+    let ink: Vec<_> = (0..PAGE).map(|k| ((k * 13 + k / 7) % 64) as u8).collect();
+    let dye: Vec<_> = ink
+        .iter()
+        .enumerate()
+        .map(|(i, &b)| b & ((i * 7 + i / 5 + 1) % 64) as u8)
+        .collect();
+    let walls: Vec<_> = (0..PAGE).map(|k| k % 17 == 3 || k % 31 == 30).collect();
+    for gate in 0..MARKS {
+        let mut plain = Gas::new(&ink, &walls).unwrap();
+        let mut g = Gas::tinted(&ink, &dye, &walls).unwrap();
+        let original = g.clone();
+        for _ in 0..37 {
+            assert_eq!(g.advance(gate), plain.advance(gate));
+            assert_eq!(g.cells(), plain.cells());
+            let label = g.labels().unwrap();
+            assert_eq!(tally(label), tally(&dye));
+            assert!(label.iter().zip(g.cells()).all(|(&v, &b)| v & !b == 0));
+        }
+        let midpoint = g.clone();
+        for _ in 0..37 {
+            assert!(g.back((gate + 1) % MARKS));
+        }
+        assert_ne!(g.labels(), original.labels());
+        assert_eq!(tally(g.labels().unwrap()), tally(&dye));
+        for _ in 0..37 {
+            g.advance((gate + 1) % MARKS).unwrap();
+        }
+        assert_eq!(g.cells(), midpoint.cells());
+        assert_eq!(g.labels(), midpoint.labels());
+        for _ in 0..37 {
+            assert!(g.back(gate));
+        }
+        assert_eq!(g.cells(), original.cells());
+        assert_eq!(g.labels(), original.labels());
+        assert_eq!(g.returned(&ink, &dye), Some(tally(&ink)));
+    }
+}
+
+#[test]
+fn a_correct_count_on_a_miscoloured_page_cannot_win() {
+    let empty = vec![0; PAGE];
+    let walls = vec![false; PAGE];
+    let ink = vec![3; PAGE];
+    let first = vec![1; PAGE];
+    let second = vec![2; PAGE];
+    assert!(Gas::tinted(&empty, &first, &walls).is_none());
+    assert!(Gas::tinted(&ink, &second[1..], &walls).is_none());
+    let g = Gas::tinted(&ink, &first, &walls).unwrap();
+    assert_eq!(g.overlap(&ink), Some(2 * PAGE as u32));
+    assert_eq!(g.returned(&ink, &second), Some(0));
+    assert_eq!(g.returned(&empty, &first), None);
+    assert_eq!(g.returned(&ink, &second[1..]), None);
+}

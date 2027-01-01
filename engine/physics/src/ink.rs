@@ -21,23 +21,35 @@ pub struct Gas {
     lattice: Box<[u8]>,
     other: Box<[u8]>,
     wall: Box<[bool]>,
+    paint: Option<Paint>,
     tick: u32,
 }
 
+#[derive(Clone)]
+struct Paint {
+    labels: Box<[u8]>,
+    other: Box<[u8]>,
+}
+
+/// A dye bit belongs to a moving particle. It follows the permutation of
+/// the whole site, even if its own subset would not collide on its own.
+/// An alternating triple must turn in the same sense as the opposing pairs.
 #[inline]
-fn collision(b: u8, right: bool) -> u8 {
-    match b {
-        0b010101 | 0b101010 => b ^ BITS,
-        // Opposing particles, or opposing holes.
-        9 | 18 | 36 | 54 | 45 | 27 => {
+fn carry(occupied: u8, subset: u8, right: bool) -> u8 {
+    match occupied {
+        21 | 42 | 9 | 18 | 36 | 54 | 45 | 27 => {
             if right {
-                (b << 1 | b >> 5) & BITS
+                (subset << 1 | subset >> 5) & BITS
             } else {
-                (b << 5 | b >> 1) & BITS
+                (subset << 5 | subset >> 1) & BITS
             }
         }
-        _ => b,
+        _ => subset,
     }
+}
+#[inline]
+fn collision(b: u8, right: bool) -> u8 {
+    carry(b, b, right)
 }
 
 // Odd rows start half a column to the right. Row zero is at the top.
@@ -82,8 +94,45 @@ impl Gas {
             lattice,
             other: vec![0; SIZE].into_boxed_slice(),
             wall,
+            paint: None,
             tick: 0,
         })
+    }
+    /// The second ink is a subset of occupied directions, never an extra
+    /// velocity field. It cannot affect flux or collision decisions.
+    pub fn tinted(ink: &[u8], second: &[u8], walls: &[bool]) -> Option<Self> {
+        if second.len() != PAGE || ink.iter().zip(second).any(|(&a, &b)| b & !a != 0) {
+            return None;
+        }
+        let mut g = Self::new(ink, walls)?;
+        let mut labels = vec![0; SIZE].into_boxed_slice();
+        labels[..PAGE].copy_from_slice(second);
+        g.paint = Some(Paint {
+            labels,
+            other: vec![0; SIZE].into_boxed_slice(),
+        });
+        Some(g)
+    }
+    pub fn labels(&self) -> Option<&[u8]> {
+        self.paint.as_ref().map(|p| p.labels.as_ref())
+    }
+    /// Occupied slots that have retained their original owner.
+    pub fn returned(&self, ink: &[u8], second: &[u8]) -> Option<u32> {
+        let labels = self.labels()?;
+        if ink.len() != PAGE
+            || second.len() != PAGE
+            || ink
+                .iter()
+                .zip(second)
+                .any(|(&b, &v)| b > BITS || v & !b != 0)
+        {
+            return None;
+        }
+        Some(
+            (0..PAGE)
+                .map(|i| (self.lattice[i] & ink[i] & !(second[i] ^ labels[i])).count_ones())
+                .sum(),
+        )
     }
     pub fn cells(&self) -> &[u8] {
         &self.lattice
@@ -124,12 +173,22 @@ impl Gas {
     }
     fn propagate<const UNDO: bool>(&mut self, mark: usize, record: &mut Passing) {
         self.other.fill(0);
+        if let Some(p) = &mut self.paint {
+            p.other.fill(0);
+        }
         let shift = mark * STEP;
         let time = self.tick as usize;
         for (i, &b) in self.lattice.iter().enumerate() {
             if b == 0 {
                 continue;
             }
+            let colour = self.paint.as_ref().map_or(0, |p| {
+                if UNDO {
+                    p.labels[i]
+                } else {
+                    carry(b, p.labels[i], (i ^ time) & 1 == 0)
+                }
+            });
             let mut bits = if UNDO {
                 b
             } else {
@@ -140,25 +199,38 @@ impl Gas {
                 bits &= bits - 1;
                 let d = if UNDO { (k + 3) % 6 } else { k };
                 let (j, x) = edge(i, d, shift);
-                if j == SIZE || self.wall[j] {
-                    self.other[i] |= 1 << ((k + 3) % 6);
+                let (site, slot) = if j == SIZE || self.wall[j] {
+                    (i, (k + 3) % 6)
                 } else {
-                    self.other[j] |= 1 << k;
                     if !UNDO && i < PAGE && j >= PAGE {
                         record.paper[x / STEP] += 1;
                         record.street[j % WIDTH / STEP] += 1;
                     }
+                    (j, k)
+                };
+                self.other[site] |= 1 << slot;
+                if colour & (1 << k) != 0
+                    && let Some(p) = &mut self.paint
+                {
+                    p.other[site] |= 1 << slot
                 }
             }
         }
         if UNDO {
             for (i, b) in self.other.iter_mut().enumerate() {
                 if *b != 0 {
-                    *b = collision(*b, (i ^ time) & 1 != 0);
+                    let right = (i ^ time) & 1 != 0;
+                    if let Some(p) = &mut self.paint {
+                        p.other[i] = carry(*b, p.other[i], right);
+                    }
+                    *b = collision(*b, right);
                 }
             }
         }
         std::mem::swap(&mut self.lattice, &mut self.other);
+        if let Some(p) = &mut self.paint {
+            std::mem::swap(&mut p.labels, &mut p.other);
+        }
     }
 }
 

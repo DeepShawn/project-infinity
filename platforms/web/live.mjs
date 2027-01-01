@@ -194,7 +194,7 @@ try {
     const articles=await book.locator('article:visible').count()
     const stations=await book.locator('.stations a').count()
     const answers=await book.locator('details.answer[open]').count()
-    assert.ok(articles>=76)
+    assert.ok(articles>=77)
     assert.equal(stations,24)
     assert.equal(answers,0)
     assert.equal(await book.locator('#edition').textContent(),result.build)
@@ -2256,6 +2256,48 @@ try {
       const receipt=await read()
       assert.ok(receipt.hit===1026 && receipt.town===0 && receipt.time===0 && receipt.trials===2)
       await picture('offline-wind-home')
+      // The second nib shares every drawn cell with the first one. Take
+      // the actual lock reading, never pass the gate number to the engine.
+      await tap('wind-add')
+      await ready('wind-wipe')
+      const blank=await read()
+      assert.ok(blank.adding && blank.blue===0 && blank.ink===1026 && !blank.ready
+        && blank.city==='希比港' && blank.state===sheet.state)
+      await tap('wind-sign')
+      await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).blue===1026)
+      const two=await read()
+      assert.ok(two.ready && two.ink===2052 && two.dye!==sheet.dye)
+      await tap('wind-post')
+      await ready('ink-file')
+      assert.deepEqual(await read(),{...two,cover:true})
+      await picture('offline-ink-envelope')
+      await tap('back')
+      await ready('wind-send')
+      await tap('wind-send')
+      await ready('wind-invert')
+      const shared=await read()
+      assert.ok(shared.town>0 && shared.ink===2052 && shared.dye!==two.dye)
+      const align=shared.south.findIndex((_,i,a)=>shared.north.every((v,j)=>a[(i+j)%8]===v))
+      assert.equal(align,2)
+      for(let i=0;i<align;i++){
+        await tap('wind-left')
+        await page.waitForFunction(step=>JSON.parse(window.infinity.game.peek()).shift===step,i+1)
+      }
+      await unreachable('airmail')
+      await tap('wind-invert')
+      await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).solved)
+      const together=await read()
+      assert.ok(together.hit===2052 && together.dye===two.dye && together.state===two.state)
+      const views=[]
+      for(const [index,label] of ['gold','blue','both'].entries()){
+        await tap('wind-head')
+        const view=(index+1)%3
+        await page.waitForFunction(v=>JSON.parse(window.infinity.game.peek()).view===v,view)
+        views.push(await read())
+        assert.deepEqual(views.at(-1),{...together,view})
+        await picture('offline-ink-'+label)
+      }
+      result.airmail={blank,two,shared,together,views}
       await tap('back')
       await enter('fix')
       await ready('call-wind')
@@ -2548,7 +2590,8 @@ try {
   assert.equal(result.trials.find(t=>t.id==='dayfall')?.hash,'6f7830c2aba89e2c')
   assert.equal(result.trials.find(t=>t.id==='infall')?.hash,'b5eee45d76ecf3f7')
   assert.equal(result.trials.find(t=>t.id==='windpost')?.hash,'9f3bc582b2be8e61')
-  assert.ok(result.trials.length >= 71 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t=>t.id==='airmail')?.hash,'e517e339a6ec9bb5')
+  assert.ok(result.trials.length >= 72 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])

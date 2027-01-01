@@ -44,8 +44,8 @@ class Reader:
         raise ValueError("星印复算 整数过长")
 
 
-def unpack(body):
-    check(9 < len(body) <= LIMIT and body.startswith(HEADER), "容器头")
+def unpack(body, *, header=HEADER):
+    check(9 < len(body) <= LIMIT and body.startswith(header), "容器头")
     checksum, = struct.unpack_from("<I", body, 5)
     check(checksum == zlib.crc32(body[9:]), "校验值")
     stream = Reader(body[9:])

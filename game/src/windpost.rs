@@ -1,5 +1,6 @@
 //! Send a drawing into a street as a gas. The journey back contains no
 //! replay data: each tick really undoes one permutation of velocity slots.
+pub mod airmail;
 use crate::{fix::Pair, foldway::Crossings};
 use inf_core::V3;
 use inf_life::town::Town;
@@ -13,6 +14,7 @@ pub const TURN: u32 = 120;
 pub const PITCH: f64 = 2.5;
 
 pub struct Street {
+    site: usize,
     pub name: String,
     pub year: u32,
     pub homes: usize,
@@ -25,6 +27,7 @@ impl Street {
         std::array::from_fn(|i| {
             let t = &c.cities[i];
             Self {
+                site: p.site,
                 name: p.names[i].clone(),
                 year: p.cities[i].decade as u32 * 10,
                 homes: t.homes,
@@ -82,6 +85,9 @@ pub struct Wind {
     side: usize,
     stage: Phase,
     drawing: Vec<u8>,
+    second: Vec<u8>,
+    blue: u32,
+    add: bool,
     mass: u32,
     gate: usize,
     gas: Gas,
@@ -97,6 +103,9 @@ impl Wind {
             side: 0,
             stage: Phase::Draw,
             drawing,
+            second: vec![0; PAGE],
+            blue: 0,
+            add: false,
             mass: 0,
             gate: 0,
             gas,
@@ -140,6 +149,10 @@ impl Wind {
     pub fn recovered(&self) -> u32 {
         if self.stage == Phase::Draw {
             self.mass
+        } else if self.blue > 0 {
+            self.gas
+                .returned(&self.drawing, &self.second)
+                .expect("two valid layers")
         } else {
             self.gas.overlap(&self.drawing).expect("legal drawing")
         }
@@ -159,9 +172,20 @@ impl Wind {
         self.gate = 0;
         self.receipts = Passing::default();
         self.trials = 0;
-        self.gas = Gas::new(&self.drawing, &self.street().solid).expect("prepared city")
+        self.gas = if self.blue == 0 {
+            Gas::new(&self.drawing, &self.street().solid)
+        } else {
+            Gas::tinted(&self.drawing, &self.second, &self.street().solid)
+        }
+        .expect("prepared city")
     }
     pub fn clear(&mut self) {
+        if self.add {
+            self.reset_blue();
+            return;
+        }
+        self.second.fill(0);
+        self.blue = 0;
         self.drawing.fill(0);
         self.mass = 0;
         self.reset()
@@ -204,20 +228,14 @@ impl Wind {
             let [x, y] = [0, 1].map(|j| (start[j] * (n - k) + end[j] * k + n / 2) / n);
             for r in y.saturating_sub(1)..=(y + 1).min(ROWS - 1) {
                 for c in x.saturating_sub(1)..=(x + 1).min(WIDTH - 1) {
-                    let b = &mut self.drawing[c + r * WIDTH];
-                    if *b == 0 {
-                        // Every point has three occupied channels and at
-                        // least one southbound component after collision.
-                        *b = [21, 42, 7, 14][(r * 7 + c * 3 + c / 3) % 4];
-                        self.mass += 3;
-                    }
+                    self.dot(c + r * WIDTH, self.add);
                 }
             }
         }
         true
     }
     pub fn send(&mut self) -> bool {
-        if self.stage != Phase::Draw || self.mass == 0 {
+        if self.stage != Phase::Draw || !self.ready() {
             return false;
         }
         self.reset();

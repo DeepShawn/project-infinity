@@ -49,6 +49,7 @@ API=26 tools/test-android.sh platforms/android/app/build/outputs/apk/debug/app-x
 - 本地默认使用 `io.github.deepshawn.infinity.debug`。CI 通过环境变量 `INFINITY_DEBUG_SLOT` 为 Debug 追加 `.r<run_id>a<run_attempt>`，启动器名称显示版本、构建序号及尝试次数。两次托管构建可以使用不同的调试证书。Release 包名和签名流程保持不变。
 - 原生工作流从同一份引擎生成两份 x86_64 Debug APK。一份用独立的 `ANDROID_USER_HOME` 和本地包名，另一份从公开的 Android 产物取得。检查器通过 aapt2、apksigner 及 APK 内的库逐一核对身份、签名和二进制内容。仅供实验的 `android-standby` 保留七天，里面包含 `original.apk` 与 `pair.json`。
 - 在专用的空白模拟器上解压该目录，再给上方的测试命令传 `INFINITY_PAIR_DIR=/path/to/standby`。测试对两包分别执行一次安装，在旧包的私有目录留下标记，复查旧 UID、标记仍在、新 UID 不同且新应用没有该标记。随后在新包上运行实际窗口测试。重建模拟器会清空其数据，只在测试环境使用。两包同装不代表跨包自动迁移。
+- 对模拟器中的调试包，只有两条只读命令在退出码为 255 时允许重读，即 `run-as … id -u` 及 `run-as … ls -1`。每次只能重读同一包的同一条命令，最多再读两次，三次共用原来 120 秒的时限。每次重读都写日志。UID 必须是本次读出的有效数字。其他退出码、超时、旧标记消失或出现在新包中都使测试失败。不得重复安装、写标记或使用上次结果代替当前读数。
 
 ### 发行凭据
 

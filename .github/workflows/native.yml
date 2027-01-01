@@ -120,9 +120,9 @@ jobs:
       - name: X11 逆潮与双灯求救
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/undertow_check.py target/release/infinity proof/undertow
-      - name: X11 第七星与四次补拍
+      - name: X11 第七星与寄画接笔，独立窗口复测
         if: runner.os == 'Linux'
-        run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/meridian_check.py target/release/infinity proof/meridian
+        run: bash tools/window-pair.sh target/release/infinity proof meridian airmail
       - name: X11 暗星天平与帧率记录，独立窗口复测
         if: runner.os == 'Linux'
         run: bash tools/window-pair.sh target/release/infinity proof dark rates
