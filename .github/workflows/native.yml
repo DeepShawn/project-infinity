@@ -117,9 +117,11 @@ jobs:
       - name: X11 叩门单听、转向与盲听寻址
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tools/acoustic_check.py target/release/infinity proof/ears
-      - name: X11 逆潮与画中迷城，独立窗口复测
+      - name: X11 逆潮、画中迷城与画中追影，独立窗口复测
         if: runner.os == 'Linux'
-        run: bash tools/window-pair.sh target/release/infinity proof undertow inkwalk
+        run: |
+          bash tools/window-pair.sh target/release/infinity proof undertow inkwalk
+          python3 -B benchmarks/inkshadow_replay.py proof/inkwalk/inkwalk.json
       - name: X11 第七星与寄画接笔，独立窗口复测
         if: runner.os == 'Linux'
         run: bash tools/window-pair.sh target/release/infinity proof meridian airmail

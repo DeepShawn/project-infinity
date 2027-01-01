@@ -159,6 +159,19 @@ impl Gallery {
         let x1 = l + w;
         let mid = (x0 + x1) * 0.5;
         if last {
+            if done
+                && (p.pill(
+                    id("walk-shadow"),
+                    mid - 89. * u,
+                    edge - 132. * u,
+                    178. * u,
+                    45. * u,
+                    "画中追影",
+                    true,
+                ) || p.touch.struck(Key::Space))
+            {
+                return Act::Chase;
+            }
             if p.pill(
                 id("walk-again"),
                 mid - 129. * u,

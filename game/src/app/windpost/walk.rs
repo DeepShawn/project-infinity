@@ -1,6 +1,7 @@
 //! A walk through the posted picture. Map marks follow the actor's
 //! continuous coordinates, including the part of a crossing between floors.
 mod atlas;
+mod chase;
 mod controls;
 mod mural;
 use crate::{
@@ -13,7 +14,7 @@ use crate::{
     view,
     windpost::{
         airmail::Postcard,
-        walk::{Map, Move, Walker},
+        walk::{Map, Move, Walker, shadow::Trail},
     },
 };
 use inf_audio::Kind;
@@ -26,6 +27,7 @@ enum Act {
     None,
     Leave,
     Again,
+    Chase,
     Hint,
     Pause,
     Step(Move),
@@ -54,6 +56,7 @@ pub(super) struct Gallery {
     scene: view::Scene,
     clock: FixedClock,
     player: Walker,
+    trail: Trail,
     seen: u32,
     landed: u64,
     paused: bool,
@@ -75,6 +78,7 @@ impl Gallery {
             print: mural::Print::new(&map),
             map,
             player: Walker::default(),
+            trail: Trail::default(),
             clock,
             scene: Default::default(),
             seen: 1,
@@ -91,6 +95,7 @@ impl Gallery {
         self.session = Session::new(self.map.level());
         self.clock.reset();
         self.player = Walker::default();
+        self.trail = Trail::default();
         self.seen = 1;
         self.landed = 0;
         self.paused = false;
@@ -110,6 +115,13 @@ impl Gallery {
         match act {
             Act::Leave => return Go::Pop(Reply::Left),
             Act::Again => self.restart(),
+            Act::Chase if self.won() => {
+                if let Some(pursuit) =
+                    chase::Pursuit::open(&self.map, &self.trail, &self.print, self.guest)
+                {
+                    return Go::Push(Box::new(pursuit));
+                }
+            }
             Act::Pause if !self.won() => {
                 self.aim = [0.; 2];
                 self.paused = !self.paused;
@@ -176,6 +188,8 @@ impl Gallery {
                 .player
                 .measure(&self.map, body, self.session.now().done)
         {
+            // Save only positions that the room's physics actually reached.
+            self.trail.land(self.player.at());
             self.landed = self.session.now().tick;
             self.seen |= 1u32 << number(self.player.at());
             if dir == Some(Move::Across) {

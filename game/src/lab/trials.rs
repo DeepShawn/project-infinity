@@ -59,6 +59,7 @@ pub const TRIALS: &[Trial] = &[
     Trial { id: "foldway", group: SPACE, name: "折返增重", about: "手还在城门这边，方印已经到了另一座城。逐拍比较实际质量和按人的身长推算的质量。", run: foldway::trial },
     Trial { id: "flutter", group: TIME, name: "引力蝴蝶", about: "向外推两颗星，让第三颗星的两条未来相隔一个直径。只差万分之一，结论会变吗？", run: flutter::trial },
     Trial { id: "inkwalk", group: SPACE, name: "画中迷城", about: "把两幅样字变成两层街道。金笔的两岸被截断了，沿第四个方向换到青笔再走回来。", run: inkwalk::trial },
+    Trial { id: "inkshadow", group: TIME, name: "画中追影", about: "在原路上多走一次折返。错过第一束光后，回到最后能赶上的一拍。两个人接光时，平面距离为零，隔着一层纸。", run: inkshadow::trial },
     Trial { id: "airmail", group: TIME, name: "寄画接笔", about: "从第一封画信里找回金色的样字，添上青笔再寄回。看两种颜色如何同格相碰，各自回到原画。", run: airmail::trial },
     Trial { id: "windpost", group: TIME, name: "风写回信", about: "把样字吹进奇恒。第 240 拍送错门，先逆转这次失误，再从正确的门回来，墨点连方向也能还原吗？", run: windpost::trial },
     Trial { id: "fix", group: TIME, name: "一信两城", about: "一束短讯，四座钟，两个发信地点。多听一座钟就能排除另一座城吗？", run: fix::trial },
@@ -617,6 +618,7 @@ mod fix;
 mod windpost;
 mod airmail;
 mod inkwalk;
+mod inkshadow;
 mod foldway;
 mod seal;
 mod flutter;

@@ -46,7 +46,8 @@ page.on('request', (r) => {
 await mkdir(out, { recursive: true })
 const picture = async (name) => {
   // A control is laid out before the transition has fully uncovered it.
-  if (['past','home','filter','offline','offline-route','offline-guest','offline-crystal','offline-impression'].includes(name)) {
+  if (['past','home','filter','offline','offline-route','offline-guest','offline-crystal','offline-impression',
+    'offline-shadow-start','offline-shadow-paired','offline-shadow-finish'].includes(name)) {
     const t = await page.evaluate(() => JSON.parse(window.infinity.game.stats()).time)
     const ready = name === 'home' ? Math.max(3.5, t + 1.2) : t + 0.75
     await page.waitForFunction(at => JSON.parse(window.infinity.game.stats()).time >= at, ready)
@@ -194,7 +195,7 @@ try {
     const articles=await book.locator('article:visible').count()
     const stations=await book.locator('.stations a').count()
     const answers=await book.locator('details.answer[open]').count()
-    assert.ok(articles>=78)
+    assert.ok(articles>=79)
     assert.equal(stations,24)
     assert.equal(answers,0)
     assert.equal(await book.locator('#edition').textContent(),result.build)
@@ -2338,6 +2339,53 @@ try {
       }
       await ready('walk-return')
       await picture('offline-inkwalk-end')
+      await tap('walk-shadow')
+      await enter('inkshadow')
+      await ready('shadow-wait')
+      await unreachable('inkshadow')
+      const stamps=[await read()]
+      const change=[0,4,8,9,9,25,26,27,31,31,31]
+      assert.deepEqual(stamps[0].old,signature)
+      assert.deepEqual(stamps[0].live,[0])
+      assert.deepEqual(stamps[0].stars,[[4,9],[10,31]])
+      await picture('offline-shadow-start')
+      // Make it too late, then make a different move on the same beat.
+      for(const beat of [1,2]){
+        await tap('shadow-wait')
+        await page.waitForFunction(n=>JSON.parse(window.infinity.game.peek()).beat===n,beat)
+      }
+      const missed=await read()
+      assert.equal(missed.possible,false)
+      assert.deepEqual(missed.live,[0,0,0])
+      await tap('shadow-help')
+      await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).beat===1)
+      const saved=await read()
+      assert.ok(saved.possible)
+      assert.deepEqual(saved.live,missed.live)
+      await tap('shadow-undo')
+      await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).beat===0)
+      for(let i=1;i<change.length;i++){
+        const next=change[i],wait=next===change[i-1]
+        if(!wait)assert.equal((stamps[i-1].open>>>next)&1,1)
+        await tap(wait?'shadow-wait':'shadow-t'+next)
+        await page.waitForFunction(n=>JSON.parse(window.infinity.game.peek()).beat===n,i)
+        const q=await read()
+        assert.deepEqual(q.live,change.slice(0,i+1))
+        assert.deepEqual(q.old,signature)
+        assert.ok(q.here===next && q.shadow===signature[i] && q.possible && !q.denied)
+        assert.equal(q.caught,i<4?0:i===10?2:1)
+        assert.equal(q.solved,i===10)
+        if(i===4||i===10){
+          assert.equal(q.here^q.shadow,16)
+          await picture(i===4?'offline-shadow-paired':'offline-shadow-finish')
+        }
+        stamps.push(q)
+      }
+      result.inkshadow={stamps,missed,saved}
+      await tap('shadow-wait')
+      await enter('inkwalk')
+      await ready('walk-return')
+      assert.deepEqual(await read(),trail.at(-1))
       await tap('walk-return')
       await enter('windpost')
       await ready('wind-walk')
@@ -2637,7 +2685,8 @@ try {
   assert.equal(result.trials.find(t=>t.id==='windpost')?.hash,'9f3bc582b2be8e61')
   assert.equal(result.trials.find(t=>t.id==='airmail')?.hash,'e517e339a6ec9bb5')
   assert.equal(result.trials.find(t=>t.id==='inkwalk')?.hash,'68004ff3f5b70584')
-  assert.ok(result.trials.length >= 73 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t=>t.id==='inkshadow')?.hash,'95d4276e93466312')
+  assert.ok(result.trials.length >= 74 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])

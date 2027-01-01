@@ -19,7 +19,7 @@ const DOT: f64 = 0.014;
 /// Consecutive dots on a row share a single line. A checkerboard takes
 /// at most 24 × 44 lines. Form them once, not at every redraw.
 pub(super) struct Print {
-    rows: [Vec<[u8; 3]>; 2],
+    pub(super) rows: [Vec<[u8; 3]>; 2],
 }
 impl Print {
     pub(super) fn new(map: &Map) -> Self {

@@ -35,7 +35,18 @@ ROUTE = [
 ORDER = ["n", "n", "e", "cross", "e", "e", "s", "cross", "n", "n"]
 ROUTE += [(f"step-{i}", "inkwalk", "walk-"+d) for i, d in enumerate(ORDER)]
 ROUTE += [
-    ("end", "inkwalk", "walk-return"),
+    ("end", "inkwalk", "walk-shadow"),
+    ("shadow-start", "inkshadow", "shadow-wait"),
+    ("shadow-wait", "inkshadow", "shadow-wait"),
+    ("shadow-late", "inkshadow", "shadow-help"),
+    ("shadow-recover", "inkshadow", "shadow-undo"),
+    ("shadow-again", "inkshadow", "shadow-help"),
+]
+PLACES = ["t4", "t8", "t9", "wait", "t25", "t26", "t27", "t31", "wait", "wait"]
+ROUTE += [(f"shadow-{i}", "inkshadow", "shadow-"+d) for i, d in enumerate(PLACES)]
+ROUTE += [
+    ("paired", "inkshadow", "shadow-wait"),
+    ("outside", "inkwalk", "walk-return"),
     ("seen", "windpost", "back"),
     ("menu", "fix", "back"),
     ("again", "fix", "back"),
@@ -45,6 +56,36 @@ ROUTE += [
 def require(condition, message):
     if not condition:
         raise ValueError("Inside the picture: " + message)
+
+
+def verify_chase(states, path):
+    file = BASE.parents[1] / "inkshadow-0.52.0" / "appointments.json"
+    ref = json.loads(file.read_bytes())["signatures"][0]
+    require(states["end"] == states["outside"], "changed old walk")
+    old, stars, live = ref["echo"], ref["meetings"], ref["hints"]
+    require(old == path and len(live) == len(PLACES)+1, "wrong reference")
+    q = states["shadow-start"]
+    require(q["old"] == path and q["stars"] == stars and q["live"] == [0], "start")
+    require(states["shadow-wait"] == dict(q, beat=1, shadow=old[1], live=[0, 0]), "first wait")
+    late = dict(q, beat=2, shadow=old[2], live=[0, 0, 0], possible=False)
+    require(states["shadow-late"] == late, "missed deadline")
+    require(ref["recovery"] == 1 and states["shadow-recover"] == dict(
+        states["shadow-wait"], live=late["live"]), "last viable beat")
+    require(states["shadow-again"] == dict(q, live=late["live"]), "rewind")
+    caught = 0
+    for t, k in enumerate(live):
+        v = states["paired" if t == len(PLACES) else f"shadow-{t}"]
+        require(v["old"] == old and v["stars"] == stars and not v["omitted"], "history")
+        require(v["beat"] == t and v["here"] == k and v["shadow"] == old[t], "clock")
+        require(v["live"] == (late["live"] if not t else live[:t+1]), "fork")
+        if t and live[t-1] != k:
+            require(states[f"shadow-{t-1}"]["open"] >> k & 1, "closed street")
+        if [t, k] in stars:
+            require(k ^ old[t] == 16, "not on opposite sheets")
+            caught += 1
+        require(v["caught"] == caught and v["solved"] == (caught == 2), "stamp")
+        require(v["possible"] and not v["denied"] and v["hint"] == (-1 if t else live[1]), "hint")
+    require(caught == 2, "missing light")
 
 
 def verify(states):
@@ -86,6 +127,7 @@ def verify(states):
         require(q["left"] == 2 - across, "wells remaining")
         require(q["well"] == ("折返" if i in (4, 8) else "换层"), "well caption")
         require(q["solved"] == (k == 15), "finish")
+    verify_chase(states, path)
 
 
 case = MeasuredRoute(ENTRY, ROUTE, verify, "inkwalk.json", "INFINITY_FIX_TEST", 148)

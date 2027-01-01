@@ -1,7 +1,7 @@
 use super::*;
 use crate::{chamber::Input, session::Session};
 use inf_core::Codec;
-fn sample(k: usize) -> Map {
+pub(super) fn sample(k: usize) -> Map {
     let mut picture = vec![0u8; PAGE];
     match k {
         0 => picture.fill(3),

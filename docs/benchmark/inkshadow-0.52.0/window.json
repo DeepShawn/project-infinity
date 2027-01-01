@@ -1,0 +1,15 @@
+[
+  {"beat":0,"here":0,"shadow":0,"old":[0,4,8,9,25,26,27,23,7,11,15],"live":[0],"omitted":0,"stars":[[4,9],[10,31]],"caught":0,"possible":true,"open":16,"hint":-1,"denied":false,"solved":false},
+  {"beat":2,"here":0,"shadow":8,"old":[0,4,8,9,25,26,27,23,7,11,15],"live":[0,0,0],"omitted":0,"stars":[[4,9],[10,31]],"caught":0,"possible":false,"open":16,"hint":-1,"denied":false,"solved":false},
+  {"beat":1,"here":0,"shadow":4,"old":[0,4,8,9,25,26,27,23,7,11,15],"live":[0,0,0],"omitted":0,"stars":[[4,9],[10,31]],"caught":0,"possible":true,"open":16,"hint":-1,"denied":false,"solved":false},
+  {"beat":1,"here":4,"shadow":4,"old":[0,4,8,9,25,26,27,23,7,11,15],"live":[0,4],"omitted":0,"stars":[[4,9],[10,31]],"caught":0,"possible":true,"open":289,"hint":-1,"denied":false,"solved":false},
+  {"beat":2,"here":8,"shadow":8,"old":[0,4,8,9,25,26,27,23,7,11,15],"live":[0,4,8],"omitted":0,"stars":[[4,9],[10,31]],"caught":0,"possible":true,"open":4624,"hint":-1,"denied":false,"solved":false},
+  {"beat":3,"here":9,"shadow":9,"old":[0,4,8,9,25,26,27,23,7,11,15],"live":[0,4,8,9],"omitted":0,"stars":[[4,9],[10,31]],"caught":0,"possible":true,"open":33562880,"hint":-1,"denied":false,"solved":false},
+  {"beat":4,"here":9,"shadow":25,"old":[0,4,8,9,25,26,27,23,7,11,15],"live":[0,4,8,9,9],"omitted":0,"stars":[[4,9],[10,31]],"caught":1,"possible":true,"open":33562880,"hint":-1,"denied":false,"solved":false},
+  {"beat":5,"here":25,"shadow":26,"old":[0,4,8,9,25,26,27,23,7,11,15],"live":[0,4,8,9,9,25],"omitted":0,"stars":[[4,9],[10,31]],"caught":1,"possible":true,"open":620757504,"hint":-1,"denied":false,"solved":false},
+  {"beat":6,"here":26,"shadow":27,"old":[0,4,8,9,25,26,27,23,7,11,15],"live":[0,4,8,9,9,25,26],"omitted":0,"stars":[[4,9],[10,31]],"caught":1,"possible":true,"open":1241513984,"hint":-1,"denied":false,"solved":false},
+  {"beat":7,"here":27,"shadow":23,"old":[0,4,8,9,25,26,27,23,7,11,15],"live":[0,4,8,9,9,25,26,27],"omitted":0,"stars":[[4,9],[10,31]],"caught":1,"possible":true,"open":2222981120,"hint":-1,"denied":false,"solved":false},
+  {"beat":8,"here":31,"shadow":7,"old":[0,4,8,9,25,26,27,23,7,11,15],"live":[0,4,8,9,9,25,26,27,31],"omitted":0,"stars":[[4,9],[10,31]],"caught":1,"possible":true,"open":134217728,"hint":-1,"denied":false,"solved":false},
+  {"beat":9,"here":31,"shadow":11,"old":[0,4,8,9,25,26,27,23,7,11,15],"live":[0,4,8,9,9,25,26,27,31,31],"omitted":0,"stars":[[4,9],[10,31]],"caught":1,"possible":true,"open":134217728,"hint":-1,"denied":false,"solved":false},
+  {"beat":10,"here":31,"shadow":15,"old":[0,4,8,9,25,26,27,23,7,11,15],"live":[0,4,8,9,9,25,26,27,31,31,31],"omitted":0,"stars":[[4,9],[10,31]],"caught":2,"possible":true,"open":134217728,"hint":-1,"denied":false,"solved":true}
+]

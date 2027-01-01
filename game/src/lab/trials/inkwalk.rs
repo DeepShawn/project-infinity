@@ -14,7 +14,7 @@ use crate::{
 };
 use inf_physics::ink::MARKS;
 
-fn sample() -> Option<Map> {
+pub(super) fn sample() -> Option<Map> {
     let (world, history, _) = VISITS[0].reconstruct()?;
     let p = world.here.land.as_ref()?;
     let pair = Pair::find(0, p.seed, p.radius, &history)?;

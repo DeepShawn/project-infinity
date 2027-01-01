@@ -1,6 +1,7 @@
 //! The two nib masks create the rooms and the seams. Walking still uses
 //! the ordinary fixed-step chamber. This code never sets a player's pose.
 mod pilot;
+pub mod shadow;
 #[cfg(test)]
 mod tests;
 use super::airmail::Postcard;

@@ -1,5 +1,6 @@
 import {expect,test} from '@playwright/test'
 import {Game} from './game'
+import {chase} from './inkshadow'
 import {begin,check,read,solve,top,article} from './letter'
 
 const steps=['walk-n','walk-e','walk-s','walk-w','walk-cross']
@@ -30,7 +31,7 @@ async function visit(g:Game){
   const start=await stand(g,{cell:[0,0,0],landed:0,trace:1,hint:-1,steps:0,shortest:10,shafts:[9,7]})
   return {start,receipt,desk}
 }
-test('画中迷城 · 手绘两层，走过两口井再回到信纸 @gpu @layout',async({page},info)=>{
+test('画中迷城 · 手绘两层，走过两口井再回到信纸 @gpu @layout',async({page,browserName},info)=>{
   test.slow()
   const g=await new Game(page,info).open()
   const {start,receipt,desk}=await visit(g)
@@ -79,6 +80,8 @@ test('画中迷城 · 手绘两层，走过两口井再回到信纸 @gpu @layout
   for(const i of [3,7])expect(samples.some(([step,y])=>step===i&&y!>0.2&&y!<2.1)).toBe(true)
   await g.fits(['back','walk-return','walk-again'])
   await g.capture('end')
+  await chase(g,info.project.name,browserName)
+  expect(await stand(g,{solved:true})).toEqual(prev)
   await g.tap('walk-return')
   await g.reaches('windpost')
   expect(await read(g)).toEqual(receipt)
@@ -170,6 +173,8 @@ test('画中迷城 · 从玩家 Wiki 收到流星来信，十四步走回原画'
     if(d===4)await g.capture('comet-cross-'+now.crossed)
   }
   expect(now).toMatchObject({cell:[3,3,0],crossed:2,left:0})
+  await chase(g,info.project.name,browserName,true)
+  expect(await stand(g,{solved:true})).toEqual(now)
   await g.tap('walk-return')
   await g.reaches('windpost')
   expect(await read(g)).toEqual(receipt)
