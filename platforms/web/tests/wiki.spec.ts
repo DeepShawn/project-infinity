@@ -16,7 +16,13 @@ test('玩家 Wiki · 按星盘找路，保留谜底，查词后能继续读 @lay
   await expect(page.locator('#q')).toBeVisible()
   await expect(page.locator('h1')).toHaveText('从第一颗星出发')
   const count = await page.locator('article').count()
-  expect(count).toBeGreaterThanOrEqual(79)
+  expect(count).toBeGreaterThanOrEqual(80)
+  await expect(page.locator('#inkshadow a[href="#duet"]')).toHaveText('画中寄影')
+  await expect(page.locator('#duet .path')).toHaveText('画中追影 → 寄影 → 只寄题')
+  await expect(page.locator('#duet details[open]')).toHaveCount(0)
+  await expect(page.locator('#duet .answer')).toContainText('第 10 拍')
+  await expect(page.locator('#duet a[href^="./#w="]')).toHaveCount(2)
+  await expect(page.locator('#duet .answer a')).toBeHidden()
   await expect(page.locator('#offline')).toContainText('外圈每亮一格，表示一段引擎已解压并通过校验')
   await expect(page.locator('#airmail a[href="#inkwalk"]')).toHaveText('画中迷城')
   await expect(page.locator('#inkwalk .path')).toHaveText('谜题 → 一信两城 → 换信 → 风写回信 → 进画')
@@ -209,4 +215,46 @@ test('玩家 Wiki · 首页离线查阅，再进游戏 @layout @gpu', async ({pa
   await expect.poll(()=>g.peek()).toMatchObject({guest:true,test:true,lost:3})
   await expect(page.locator('dialog.handbook')).toHaveCount(0)
   g.clean()
+})
+
+test('玩家 Wiki · 画中寄影，先解题，再接手回信', async ({page},info)=>{
+  test.slow()
+  const g=await new Game(page,info).open()
+  const reader=page.frameLocator('dialog.handbook iframe')
+  const article=reader.locator('#duet')
+  const find=async()=>{
+    await g.tap('wiki')
+    await reader.locator('#q').fill('影码')
+    await expect(article).toBeVisible()
+    await expect(article.locator('details[open]')).toHaveCount(0)
+    await expect(article.getByText('打开双星回信',{exact:false})).toBeHidden()
+  }
+  await find()
+  await article.getByRole('link',{name:/接下双星/}).click()
+  await g.reaches('inkshadow')
+  const sample={beat:0,stars:[[4,9],[10,31]],old:[0,4,8,9,25,26,27,23,7,11,15]}
+  await expect.poll(()=>g.peek()).toMatchObject({...sample,mail:'challenge',live:[0]})
+  await g.tap('back')
+  await g.reaches('home')
+  await find()
+  await article.locator('.answer summary').click()
+  await article.getByRole('link',{name:/打开双星回信/}).click()
+  await g.reaches('inkshadow')
+  const route=[0,4,8,9,9,25,26,27,31,31,31]
+  await expect.poll(()=>g.peek()).toMatchObject({...sample,mail:'reply',live:route})
+  for(let i=1;i<=4;i++){
+    await g.tap('reply-next')
+    await expect.poll(()=>g.peek()).toMatchObject({beat:i,here:route[i]})
+  }
+  await g.tap('reply-take')
+  await expect.poll(()=>g.peek()).toMatchObject({beat:4,caught:1,mail:'fork',live:route.slice(0,5)})
+  for(const tile of ['wait','wait','t25','t26','t27','t31']){
+    await g.tap('shadow-'+tile)
+  }
+  await expect.poll(()=>g.peek()).toMatchObject({
+    beat:10,caught:2,solved:true,apart:5,friend:31,live:[0,4,8,9,9,9,9,25,26,27,31],old:sample.old})
+  await g.capture('both-solutions')
+  await g.tap('shadow-reset')
+  await expect.poll(()=>g.peek()).toMatchObject({...sample,mail:'reply',live:route})
+  expect(g.errors).toEqual([])
 })

@@ -1,6 +1,7 @@
 import {expect,test} from '@playwright/test'
 import {Game} from './game'
 import {chase} from './inkshadow'
+import {trade} from './duet'
 import {begin,check,read,solve,top,article} from './letter'
 
 const steps=['walk-n','walk-e','walk-s','walk-w','walk-cross']
@@ -178,5 +179,17 @@ test('画中迷城 · 从玩家 Wiki 收到流星来信，十四步走回原画'
   await g.tap('walk-return')
   await g.reaches('windpost')
   expect(await read(g)).toEqual(receipt)
+  g.clean()
+})
+
+test('画中迷城 · 画中寄影，朋友从第四拍接手换一种解法 @gpu @layout',async({page},info)=>{
+  test.slow()
+  const g=await new Game(page,info).open()
+  await visit(g)
+  for(const [i,d] of [0,0,1,4,1,1,2,4,0,0].entries()) {
+    await g.tap(steps[d]!)
+    await stand(g,{steps:i+1,moving:-1,blocked:false,denied:false,solved:i===9})
+  }
+  await trade(g,example)
   g.clean()
 })

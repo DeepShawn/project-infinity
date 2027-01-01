@@ -2,6 +2,7 @@
 //! continuous coordinates, including the part of a crossing between floors.
 mod atlas;
 mod chase;
+pub(in crate::app) use chase::receive;
 mod controls;
 mod mural;
 use crate::{

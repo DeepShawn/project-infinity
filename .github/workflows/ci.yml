@@ -54,6 +54,7 @@ jobs:
           cargo run --locked --quiet -p inf-game --example windpost | python3 benchmarks/windpost.py | diff -u docs/benchmark/windpost-0.48.0/echoes.json -
           cargo run --locked --quiet -p inf-game --example windpost -- --reply | python3 benchmarks/windpost.py --reply | diff -u docs/benchmark/airmail-0.49.0/pigments.json -
           cargo run --locked --quiet -p inf-game --example inkwalk -- --shadow | python3 benchmarks/inkshadow.py | diff -u docs/benchmark/inkshadow-0.52.0/appointments.json -
+          cargo run --locked --quiet -p inf-game --example inkwalk -- --duet | python3 -B benchmarks/duet.py | diff -u docs/benchmark/duet-0.54.0/forks.json -
           cargo run --locked --quiet -p inf-game --example inkwalk | python3 benchmarks/inkwalk.py | diff -u docs/benchmark/inkwalk-0.50.0/layouts.json -
           cargo run --locked --quiet -p inf-game --example seal | python3 benchmarks/seal.py
           cargo run --locked --quiet -p inf-game --example fix | python3 benchmarks/fix.py | diff -u docs/benchmark/fix-0.41.0/oracle.json -
@@ -503,6 +504,7 @@ jobs:
         run: |
           node platforms/web/live.mjs "$SITE" "$GITHUB_SHA" live
           python3 -B benchmarks/inkshadow_replay.py live/live.json
+          python3 -B benchmarks/duet.py live/shadow.infinity live/reply.infinity
           node -e 'const {backend, gpu} = require("./live/live.json").device; console.log(backend, gpu); if (backend !== "Gl" || !/llvmpipe/i.test(gpu)) process.exit(1)'
         env: { SITE: "${{ needs.pages.outputs.address }}" }
       - run: python3 tools/trials.py live/live.json "$GITHUB_SHA"

@@ -1,0 +1,50 @@
+{
+  "letters": 2316,
+  "cases": 1158,
+  "positions": 22673,
+  "attempts": 725536,
+  "viable": 55804,
+  "forks": 13385,
+  "largestFile": 577,
+  "example": {
+    "red": [
+      0,
+      4,
+      8,
+      9,
+      25,
+      26,
+      27,
+      23,
+      7,
+      11,
+      15
+    ],
+    "white": [
+      0,
+      4,
+      8,
+      9,
+      9,
+      25,
+      26,
+      27,
+      31,
+      31,
+      31
+    ],
+    "contacts": [
+      [
+        4,
+        9
+      ],
+      [
+        10,
+        31
+      ]
+    ],
+    "ink": "edd59bc60a003551c36684fb7d15a5cf50d365c4619b1b18c3a08771b3727489",
+    "puzzleCode": "4oieVwFhptyupAQKAURVRVSdBAEKAJMBARP8AwAAwP8PAAAAAPD_DwAA8P8_BRcJ__8AAP___wAABQcFA8D_A_8FKiEA_w_w_wD8DwAAwD8A8D_8DwDwDwAAwA8AwP__AwDADwAFEAL__wUgAAUMAvw_BwwBAwYQAQAHDAL8PwcMAAcwAAcMAAZIAT8FVAAFYAAFDAY_APwP8D8GbAX_AP8DwAaEAQYA_8__AAAGnAEEAPz_Pwe5AQAOzAEBAAa6AQAF5AEAjgEBCgQICRkaGxcHCw8",
+    "replyCode": "4oieVwHN74FdrgQLAURVRVSnBAEKCgCSAQET_AMAAMD_DwAAAADw_w8AAPD_PwUXCf__AAD___8AAAUHBQPA_wP_BSohAP8P8P8A_A8AAMA_APA__A8A8A8AAMAPAMD__wMAwA8ABRAC__8FIAAFDAL8PwcMAQMGEAEABwwC_D8HDAAHMAAHDAAGSAE_BVQABWAABQwGPwD8D_A_BmwF_wD_A8AGhAEGAP_P_wAABpwBBAD8_z8HuQEADswBAQAGugEABeQBAI4BARQECAkZGhsXBwsPBAgJCRkaGx8fHw"
+  }
+}

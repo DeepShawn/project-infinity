@@ -47,7 +47,8 @@ await mkdir(out, { recursive: true })
 const picture = async (name) => {
   // A control is laid out before the transition has fully uncovered it.
   if (['past','home','filter','offline','offline-route','offline-guest','offline-crystal','offline-impression',
-    'offline-shadow-start','offline-shadow-paired','offline-shadow-finish'].includes(name)) {
+    'offline-shadow-start','offline-shadow-paired','offline-shadow-finish',
+    'offline-duet-post','offline-duet-reply','offline-duet-fork'].includes(name)) {
     const t = await page.evaluate(() => JSON.parse(window.infinity.game.stats()).time)
     const ready = name === 'home' ? Math.max(3.5, t + 1.2) : t + 0.75
     await page.waitForFunction(at => JSON.parse(window.infinity.game.stats()).time >= at, ready)
@@ -195,7 +196,7 @@ try {
     const articles=await book.locator('article:visible').count()
     const stations=await book.locator('.stations a').count()
     const answers=await book.locator('details.answer[open]').count()
-    assert.ok(articles>=79)
+    assert.ok(articles>=80)
     assert.equal(stations,24)
     assert.equal(answers,0)
     assert.equal(await book.locator('#edition').textContent(),result.build)
@@ -2207,6 +2208,8 @@ try {
     const book=page.frameLocator('dialog.handbook iframe')
     await book.locator('#q').fill('求救码')
     assert.equal(await book.locator('#fix .answer[open]').count(),0)
+    const published=await book.locator('#duet a[href^="./#w="]').evaluateAll(list=>list.map(a=>a.getAttribute('href')))
+    assert.equal(published.length,2)
     const link=book.locator('#fix a[href^="./#w="]')
     assert.equal(await link.getAttribute('href'),'./#w=4oieVwEsxK1fCgoBQ0FMTAQBAAAB')
     await link.tap()
@@ -2382,6 +2385,37 @@ try {
         stamps.push(q)
       }
       result.inkshadow={stamps,missed,saved}
+      // A question must not leak the white route. Send both versions
+      // without leaving the solved board, and match the published cards.
+      const post=async include=>{
+        await tap('shadow-post')
+        await enter('shadowpost')
+        await ready('duet-ask')
+        assert.deepEqual(await read(),{canReply:true,include:false,requested:false})
+        if(include){
+          await tap('duet-reply')
+          await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).include===true)
+          await picture('offline-duet-post')
+        }
+        const pending=page.waitForEvent('download')
+        await tap('duet-file')
+        const file=await pending
+        const name=include?'reply.infinity':'shadow.infinity'
+        assert.equal(file.suggestedFilename(),name)
+        const data=await readFile(await file.path())
+        assert.ok(data.length<=640)
+        await writeFile(join(out,name),data)
+        await tap('back')
+        await enter('inkshadow')
+        await ready('shadow-wait')
+        assert.deepEqual(await read(),stamps.at(-1))
+        return data.toString('base64url')
+      }
+      const reply=await post(true)
+      const question=await post(false)
+      assert.notEqual(question,reply)
+      assert.deepEqual([question,reply].map(s=>'./#w='+s),published)
+      result.duet={question,reply}
       await tap('shadow-wait')
       await enter('inkwalk')
       await ready('walk-return')
@@ -2544,6 +2578,53 @@ try {
     result.seal={blank,side,mirror,bridge,stopped,turns,again}
   }
   await unreachable('seal')
+  // Handing the solution to an offline recipient must work after a cold launch.
+  {
+    const link=new URL(url)
+    link.hash='w='+result.duet.reply
+    await page.goto('about:blank')
+    const response=await page.goto(link.href,{waitUntil:'domcontentloaded'})
+    assert.equal(response?.fromServiceWorker(),true)
+    await enter('inkshadow')
+    const read=()=>page.evaluate(()=>JSON.parse(window.infinity.game.peek()))
+    const beat=async n=>page.waitForFunction(t=>JSON.parse(window.infinity.game.peek()).beat===t,n)
+    await page.waitForFunction(()=>!!window.infinity.game.spot('reply-take'))
+    const start=await read()
+    const solution=result.inkshadow.stamps.at(-1)
+    assert.equal(start.mail,'reply')
+    assert.equal(start.beat,0)
+    assert.deepEqual(start.old,solution.old)
+    assert.deepEqual(start.live,solution.live)
+    for(let i=1;i<=4;i++){
+      await tap('reply-next')
+      await beat(i)
+    }
+    await picture('offline-duet-reply')
+    await tap('reply-take')
+    await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).mail==='fork')
+    const before=await read()
+    assert.deepEqual(before.live,solution.live.slice(0,5))
+    assert.equal(before.caught,1)
+    const delayed=[...before.live,9,9,25,26,27,31]
+    for(let i=5;i<delayed.length;i++){
+      await tap(delayed[i-1]===delayed[i]?'shadow-wait':'shadow-t'+delayed[i])
+      await beat(i)
+      const p=await read()
+      assert.deepEqual(p.live,delayed.slice(0,i+1))
+      assert.equal(p.friend,solution.live[i])
+      assert.equal(p.apart,p.live.filter((k,j)=>k!==solution.live[j]).length)
+      assert.ok(p.possible && p.shadow===start.old[i] && p.old.length===11)
+    }
+    const changed=await read()
+    assert.ok(changed.solved && changed.caught===2 && changed.apart===5)
+    assert.deepEqual(changed.old,start.old)
+    await picture('offline-duet-fork')
+    await tap('shadow-reset')
+    await beat(0)
+    assert.deepEqual(await read(),start)
+    Object.assign(result.duet,{before,changed,start})
+    await unreachable('duet')
+  }
   // Redraw both timelines in the offline build. A temporary practice
   // world may return to the current sandbox without replacing its history.
   {
@@ -2686,7 +2767,8 @@ try {
   assert.equal(result.trials.find(t=>t.id==='airmail')?.hash,'e517e339a6ec9bb5')
   assert.equal(result.trials.find(t=>t.id==='inkwalk')?.hash,'68004ff3f5b70584')
   assert.equal(result.trials.find(t=>t.id==='inkshadow')?.hash,'95d4276e93466312')
-  assert.ok(result.trials.length >= 74 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t=>t.id==='duet')?.hash,'e19ba3ec33f5fc3b')
+  assert.ok(result.trials.length >= 75 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])

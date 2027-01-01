@@ -82,7 +82,19 @@ impl Layout {
 impl Pursuit {
     fn status(&self) -> String {
         let g = &self.game;
+        if self.mail.reading {
+            return if g.next().is_none() {
+                "两束光都接住了  ·  拖动拍线再看".into()
+            } else if g.live().get(g.beat() + 1) == Some(&g.here()) {
+                "下一拍原地等  ·  点接手改走自己的路".into()
+            } else {
+                "白点是朋友的路  ·  拖拍线或点下一拍".into()
+            };
+        }
         let Some(star) = g.next() else {
+            if self.mail.friend(g.beat()).is_some() {
+                return format!("一起接光  ·  共有 {} 拍走法不同", self.mail.apart(g));
+            }
             return "隔纸相逢  ·  两束光都接住了".into();
         };
         if !g.possible() {
@@ -106,6 +118,9 @@ impl Pursuit {
                 return "点另一张纸上的亮圈，穿井换层".into();
             }
             return "沿白线，点亮起的那一格".into();
+        }
+        if self.mail.friend(g.beat()).is_some_and(|i| i != g.here()) {
+            return format!("菱形是朋友  ·  还剩 {} 拍接光", star.beat - g.beat());
         }
         if g.here() == star.tile {
             return format!("已到星上  ·  再等 {} 拍", star.beat - g.beat());
@@ -153,11 +168,32 @@ impl Pursuit {
         {
             return Act::Reset;
         }
-        let title = format!("画中追影   ·   {} / {} 拍", g.beat(), g.stars()[1].beat);
+        let right = p.w - r - 120. * u;
+        if p.pill(
+            id("shadow-post"),
+            right,
+            y - 20. * u,
+            68. * u,
+            40. * u,
+            "寄影",
+            false,
+        ) || p.touch.struck(Key::F)
+        {
+            return Act::Post;
+        }
+        let title = format!(
+            "{}  ·  {} / {} 拍",
+            self.mail.title(),
+            g.beat(),
+            g.stars()[1].beat
+        );
+        let left = l + 51. * u;
+        let size = 17. * u * ((right - left - 8. * u) / p.width(&title, 17. * u).max(1.)).min(1.);
+        let align = mid.min(right - 4. * u - p.width(&title, size) * 0.5);
         p.text(
-            mid,
-            y + 6. * u,
-            17. * u,
+            align,
+            y + 0.36 * size,
+            size,
             &title,
             Align::Center,
             of(IVORY, 1.),
@@ -169,7 +205,12 @@ impl Pursuit {
         };
         let [x, y] = legend;
         let step = if k.compact { 39. } else { 55. } * u;
-        for (i, (name, c)) in [("白点 · 你", IVORY), ("红环 · 影", CORAL)]
+        let white = if self.mail.reading {
+            "白点 · 友"
+        } else {
+            "白点 · 你"
+        };
+        for (i, (name, c)) in [(white, IVORY), ("红环 · 影", CORAL)]
             .into_iter()
             .enumerate()
         {
@@ -200,6 +241,9 @@ impl Pursuit {
         p.ui.line(x, y, x + w, y, 1.25 * u, of(IVORY, 0.28));
         p.ui.line(x, y, edge(game.live().len() - 1), y, 2. * u, of(AQUA, 0.56));
         for t in 0..=game.stars()[1].beat {
+            if t <= game.beat() && self.mail.friend(t).is_some_and(|a| a != game.live()[t]) {
+                self.gem(p, edge(t), y - 14.5 * u, (3.25 * u).min(0.4 * unit));
+            }
             p.ui.disc(
                 edge(t),
                 y,
@@ -292,23 +336,49 @@ impl Pursuit {
         } else {
             "提示"
         };
-        let options = [
-            ("shadow-undo", "退一拍", Act::Rewind, Key::Z, false),
-            (
-                "shadow-wait",
-                if done { "回到画中" } else { "等一拍" },
-                if done { Act::Back } else { Act::Step(g.here()) },
-                Key::Space,
-                done || !rescue,
-            ),
-            (
-                "shadow-help",
-                if done { "再追一次" } else { tip },
-                if done { Act::Reset } else { Act::Hint },
-                Key::H,
-                rescue || self.marked,
-            ),
-        ];
+        let options = if self.mail.reading {
+            [
+                ("reply-prev", "上一拍", Act::Rewind, Key::Z, false),
+                (
+                    "reply-next",
+                    if done { "重看" } else { "下一拍" },
+                    Act::Seek(if done { 0 } else { g.beat() + 1 }),
+                    Key::Space,
+                    true,
+                ),
+                (
+                    "reply-take",
+                    if done { "我来追" } else { "接手" },
+                    Act::Take,
+                    Key::H,
+                    false,
+                ),
+            ]
+        } else {
+            [
+                ("shadow-undo", "退一拍", Act::Rewind, Key::Z, false),
+                (
+                    "shadow-wait",
+                    if !done {
+                        "等一拍"
+                    } else if self.mail.incoming {
+                        "返回"
+                    } else {
+                        "回到画中"
+                    },
+                    if done { Act::Back } else { Act::Step(g.here()) },
+                    Key::Space,
+                    done || !rescue,
+                ),
+                (
+                    "shadow-help",
+                    if done { "再追一次" } else { tip },
+                    if done { Act::Take } else { Act::Hint },
+                    Key::H,
+                    rescue || self.marked,
+                ),
+            ]
+        };
         for (i, (key, text, action, shortcut, lit)) in options.into_iter().enumerate() {
             let (x, at, bw) = if k.compact {
                 (mid - w * 0.5, y - 50. * u * (2 - i) as f32, w)

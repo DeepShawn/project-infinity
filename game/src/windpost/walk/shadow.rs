@@ -1,5 +1,6 @@
 //! A second trip through a woven maze, synchronised by landings rather
 //! than wall time. The old trail is immutable. Only the new one can fork.
+pub mod duet;
 use super::{Map, Move};
 use inf_dimension::maze::{Cell, weave::tile_cell};
 
@@ -247,6 +248,27 @@ impl Chase {
     pub fn reset(&mut self) {
         self.cursor = 0;
         self.live.truncate(1);
+    }
+    /// Keep only the part of a received reply up to its displayed beat.
+    /// A takeover on the final beat starts a new attempt from the entrance.
+    pub fn take_over(&mut self) {
+        if self.next().is_none() {
+            self.reset()
+        } else {
+            self.live.truncate(self.cursor + 1)
+        }
+    }
+    /// Replay landings, never import a clock, score or pass flag.
+    pub fn read_answer(&mut self, moves: &[u8]) -> bool {
+        self.reset();
+        if moves.len() > LIMIT
+            || !moves.iter().all(|&tile| self.step(tile))
+            || self.next().is_some()
+        {
+            self.reset();
+            return false;
+        }
+        self.seek(0)
     }
     pub fn can_step(&self) -> bool {
         self.next().is_some_and(|m| self.cursor < m.beat)

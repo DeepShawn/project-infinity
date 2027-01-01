@@ -45,7 +45,12 @@ ROUTE += [
 PLACES = ["t4", "t8", "t9", "wait", "t25", "t26", "t27", "t31", "wait", "wait"]
 ROUTE += [(f"shadow-{i}", "inkshadow", "shadow-"+d) for i, d in enumerate(PLACES)]
 ROUTE += [
-    ("paired", "inkshadow", "shadow-wait"),
+    ("paired", "inkshadow", "shadow-post"),
+    ("letter", "shadowpost", "duet-reply"),
+    ("answer", "shadowpost", "back"),
+    ("safe", "inkshadow", "shadow-post"),
+    ("again-alone", "shadowpost", "back"),
+    ("retained", "inkshadow", "shadow-wait"),
     ("outside", "inkwalk", "walk-return"),
     ("seen", "windpost", "back"),
     ("menu", "fix", "back"),
@@ -62,6 +67,10 @@ def verify_chase(states, path):
     file = BASE.parents[1] / "inkshadow-0.52.0" / "appointments.json"
     ref = json.loads(file.read_bytes())["signatures"][0]
     require(states["end"] == states["outside"], "changed old walk")
+    short = dict(canReply=True, include=False, requested=False)
+    require(short == states["letter"] == states["again-alone"], "reply leaked")
+    require(states["answer"] == dict(short, include=True), "opt in")
+    require(states["paired"] == states["safe"] == states["retained"], "changed replay")
     old, stars, live = ref["echo"], ref["meetings"], ref["hints"]
     require(old == path and len(live) == len(PLACES)+1, "wrong reference")
     q = states["shadow-start"]

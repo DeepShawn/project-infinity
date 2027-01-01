@@ -56,6 +56,7 @@ const PAGES: &[(&str, &str)] = &[
     ("windpost", "windpost"),
     ("inkwalk", "inkwalk"),
     ("inkshadow", "inkshadow"),
+    ("shadowpost", "duet"),
     ("studio", "paper"),
     ("settings", "phone"),
     ("rates", "rates"),

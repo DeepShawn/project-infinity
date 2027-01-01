@@ -210,6 +210,23 @@ impl Pursuit {
             current = [x, y];
         }
     }
+    pub(super) fn gem(&self, p: &mut Pen, x: f32, y: f32, r: f32) {
+        p.ui.glow(x, y, r * 2.8, of(IRIS, 0.3));
+        let corners = [[x, y - r], [x + r, y], [x, y + r], [x - r, y], [x, y - r]];
+        for (i, pair) in corners.windows(2).enumerate() {
+            let c = of(if i == 3 { IVORY } else { IRIS }, 1.);
+            // At 320 px the gem spans just a few pixels. Keep the three
+            // coloured facets violet even next to the central highlight.
+            let core = if i == 3 { IVORY } else { [0.86, 0.73, 1.] };
+            p.ui.facet([x, y], pair[0], pair[1], of(core, 1.), c);
+        }
+        if r > 4. {
+            for pair in corners.windows(2) {
+                let [[a, b], [c, d]] = [pair[0], pair[1]];
+                p.ui.line(a, b, c, d, r * 0.22, of(NIGHT, 0.94));
+            }
+        }
+    }
     fn pawn(&self, p: &mut Pen, k: Layout, who: usize) {
         let current = self.positions()[who];
         let [x, y] = k.point(current);
@@ -244,10 +261,14 @@ impl Pursuit {
         let [x, y] = k.point(i);
         let s = k.side / 4.;
         let tint = pair(i);
-        let open = g.can_step() && g.links(g.here()) & (1 << i) != 0;
+        let open = !self.mail.reading && g.can_step() && g.links(g.here()) & (1 << i) != 0;
         let well = g.links(i) & (1 << (i ^ 16)) != 0;
         let target = g.stars()[(i / 16) as usize].tile == i;
-        let hint = self.marked && g.hint() == Some(i);
+        let hint = if self.mail.reading {
+            g.live().get(g.beat() + 1) == Some(&i)
+        } else {
+            self.marked && g.hint() == Some(i)
+        };
         let act = g.next().is_some_and(|m| m.tile == i);
         p.ui.disc(x, y, s * 0.085, of(NIGHT, 0.97));
         p.ui.disc(x, y, s * 0.046, of(tint, 0.86));
@@ -317,6 +338,9 @@ impl Pursuit {
         let tile = k.side / 4.;
         for i in 0u8..32 {
             self.marker(p, k, i);
+            if self.mail.reading {
+                continue;
+            }
             let [x, y] = k.point(i);
             let key = id(KEYS[i as usize]);
             p.touch.area(key, x - tile / 2., y - tile / 2., tile, tile);
@@ -326,6 +350,17 @@ impl Pursuit {
         }
         self.pawn(p, k, 1);
         self.pawn(p, k, 0);
+        // Keep the diamond in a corner of its own cell. The red ring
+        // can share this tile with the original white route.
+        if let Some(friend) = self.mail.friend(t)
+            && friend != g.here()
+        {
+            let [x, y] = k.point(friend);
+            self.gem(p, x + tile * 0.27, y - tile * 0.27, tile * 0.156);
+        }
+        if self.mail.reading {
+            return Act::Idle;
+        }
         for (delta, keys) in [
             (4, [Key::Up, Key::W]),
             (-4, [Key::Down, Key::S]),

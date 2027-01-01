@@ -325,6 +325,30 @@ mod tests {
     }
 
     #[test]
+    fn only_the_folded_duet_answer_contains_the_other_players_route() {
+        use crate::windpost::walk::shadow::duet::Duet;
+        use inf_core::save::Save;
+
+        let book=Book::new();
+        let page=&book.pages[book.find("duet")];
+        let answer=page.items.iter().find_map(|item| match item.ink {
+            Ink::Answer(i) => Some(&book.pages[i]), _ => None
+        }).unwrap();
+        assert_eq!(answer.key,"answer");
+        let cards=|n:&book::Page| n.items.iter().filter_map(|entry| match entry.ink {
+            Ink::Card(code)=>Some(Duet::read(&Save::from_code(code,&[]).unwrap()).unwrap()),
+            _=>None
+        }).collect::<Vec<_>>();
+        let (intro,solution)=(cards(page),cards(answer));
+        assert_eq!((intro.len(),solution.len()),(1,1));
+        assert!(!intro[0].answered && solution[0].answered);
+        assert_eq!(intro[0].game.echo().feet(),solution[0].game.echo().feet());
+        assert_eq!(intro[0].map.picture,solution[0].map.picture);
+        assert_eq!(intro[0].game.live(),[0]);
+        assert_eq!(solution[0].game.live(),[0,4,8,9,9,25,26,27,31,31,31]);
+    }
+
+    #[test]
     fn every_card_decodes_to_the_screen_for_its_article() {
         let b = Book::new();
         let mut routes = vec![];
@@ -348,6 +372,8 @@ mod tests {
                 ("fix", "fix"),
                 // The receiver reconstructs the city before it can open the painted letter.
                 ("inkwalk", "fix"),
+                ("duet", "inkshadow"),
+                ("answer", "inkshadow"),
                 ("seal", "seal"),
                 ("cast", "imprint"),
                 ("reef", "reef"),

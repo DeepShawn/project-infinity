@@ -14,6 +14,10 @@ use inf_renderer::Align;
 
 fn open(save: &Save, tier: usize, file: bool) -> Option<Box<dyn Screen>> {
     match save.kind {
+        Kind2::World if save.raw(crate::windpost::walk::shadow::duet::KEY).is_some() => {
+            let message = crate::windpost::walk::shadow::duet::Duet::read(save)?;
+            Some(super::windpost::receive(message))
+        }
         Kind2::World if save.raw(crate::windpost::airmail::KEY).is_some() => {
             let card = crate::windpost::airmail::Postcard::read(save)?;
             Some(Box::new(super::fix::Receiver::picture(card)))

@@ -2,6 +2,8 @@
 
 Rust 工作区定义唯一一份模拟、输入语义、关卡和存档。各平台都调用 `game::app::App`。网页用 wasm-bindgen 连接 Wasm 和浏览器。桌面与手机原生壳由 `platforms/native` 编译，通过 winit 与操作系统交互。Windows 直接运行可执行文件。Android 的 NativeActivity 加载动态库。iOS 的 Objective-C 入口链接静态库。
 
+[画中寄影](duet.md)把一张画和一到两段脚步装进同一封信，在收件人的设备上重新计算接光时刻，允许从回信的任意一拍接手。
+
 [轻装启程](stow.md)只改变 Web 引擎的传输布局。浏览器在把分段交给编译器前恢复原始 Wasm 的字节顺序。
 
 ## 从设备到画面

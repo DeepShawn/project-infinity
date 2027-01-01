@@ -2,6 +2,9 @@
 //! but only their new moves are editable. All tile choices are made here
 //! through the same Chase as the independent walk and lab trials.
 mod board;
+mod mail;
+use mail::Mail;
+pub(in crate::app) use mail::receive;
 mod panel;
 use crate::{
     app::{
@@ -17,6 +20,7 @@ use crate::{
 use inf_audio::Kind;
 use inf_renderer::{Align, Look};
 
+const IRIS: [f32; 3] = [0.71, 0.43, 1.];
 const CORAL: [f32; 3] = [1., 0.52, 0.42];
 const AQUA: [f32; 3] = [0.44, 0.84, 0.88];
 const GOLD: [f32; 3] = [0.98, 0.76, 0.39];
@@ -31,6 +35,8 @@ enum Act {
     Rewind,
     Step(u8),
     Seek(usize),
+    Post,
+    Take,
 }
 #[derive(Clone, Copy)]
 struct Layout {
@@ -49,6 +55,7 @@ struct Layout {
 pub(super) struct Pursuit {
     guest: bool,
     game: Chase,
+    mail: Mail,
     // Solid horizontal spans of each original nib, cached at entry.
     strokes: [Vec<[u8; 3]>; 2],
     marked: bool,
@@ -66,6 +73,7 @@ impl Pursuit {
         Some(Self {
             guest,
             game: Chase::new(map, trail)?,
+            mail: Mail::new(map.picture.clone()),
             strokes: print.rows.clone(),
             marked: false,
             deny: 0.,
@@ -85,7 +93,24 @@ impl Pursuit {
         match action {
             Act::Idle => return Go::Stay,
             Act::Back => return Go::Pop(Reply::Left),
-            Act::Reset => c.reset(),
+            Act::Post => {
+                self.mail.open(c);
+                return Go::Stay;
+            }
+            Act::Take => {
+                c.take_over();
+                self.mail.reading = false;
+            }
+            Act::Reset => {
+                self.mail.reading = self
+                    .mail
+                    .answer
+                    .as_ref()
+                    .is_some_and(|steps| c.read_answer(steps));
+                if !self.mail.reading {
+                    c.reset();
+                }
+            }
             Act::Rewind => {
                 c.seek(time.saturating_sub(1));
             }
@@ -141,12 +166,21 @@ impl Pursuit {
 
 impl Screen for Pursuit {
     fn name(&self) -> &'static str {
-        "inkshadow"
+        if self.mail.opened() {
+            "shadowpost"
+        } else {
+            "inkshadow"
+        }
     }
     fn guest_attempt(&self) -> bool {
         self.guest
     }
     fn frame(&mut self, cx: &mut Cx) -> Go {
+        if self.mail.opened() {
+            self.mail.frame(cx, &self.game);
+            cx.show(&[], Look::default(), false);
+            return Go::Stay;
+        }
         self.deny = (self.deny - cx.dt).max(0.);
         self.pulse = if cx.profile.calm {
             0.
@@ -169,9 +203,18 @@ impl Screen for Pursuit {
         } else {
             -1
         };
+        if let Some(info) = self.mail.summary() {
+            return info;
+        }
         let star = g.stars().map(|s| [s.beat, s.tile as usize]);
+        let source = self.mail.origin();
+        let branch = if let Some(friend) = self.mail.friend(g.beat()) {
+            format!(r#","friend":{friend},"apart":{}"#, self.mail.apart(g))
+        } else {
+            String::new()
+        };
         format!(
-            r#"{{"beat":{},"here":{},"shadow":{},"old":{:?},"live":{:?},"omitted":{},"stars":{star:?},"caught":{},"possible":{},"open":{},"hint":{hint},"denied":{},"solved":{}}}"#,
+            r#"{{"beat":{},"here":{},"shadow":{},"old":{:?},"live":{:?},"omitted":{},"stars":{star:?},"caught":{},"possible":{},"open":{},"hint":{hint},"denied":{},"solved":{}{source}{branch}}}"#,
             g.beat(),
             g.here(),
             g.shadow(),

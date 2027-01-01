@@ -4,6 +4,7 @@ mod envelope;
 mod panel;
 mod paper;
 mod walk;
+pub(super) use walk::receive;
 use super::{Cx, Go, Reply, Screen};
 use crate::windpost::{Phase, Street, TURN, Wind};
 use inf_audio::Kind;

@@ -22,7 +22,18 @@ class Guide(TestCase):
                 owner = row[1]
             if row[0] == "W":
                 sections.append(owner)
-        self.assertCountEqual(sections, ["twins", "righting", "mail", "land", "parallax", "library", "fix", "inkwalk", "seal", "cast", "reef", "loom"])
+        self.assertEqual(sections, [
+            "twins", "righting", "mail",
+            "land", "parallax", "library", "fix", "inkwalk",
+            "duet", "duet", "seal", "cast", "reef", "loom",
+        ])
+        # The invitation must be playable without opening the answer.
+        # The second address contains the other player's choices.
+        start = next(i for i, r in enumerate(rows) if r[:2] == ["A", "duet"])
+        duet = [r[0] for r in rows[start + 1:]]
+        duet = duet[:duet.index("A")]
+        self.assertEqual([kind for kind in duet if kind in ("W", "!")], ["W", "!", "W"])
+        self.assertLess(duet.index("W", duet.index("!") + 1), duet.index("E", duet.index("!")))
         self.assertEqual(len(set(cards)), len(cards))
         self.assertEqual([r[1] for r in rows if r[0] == "W"], cards)
         stations = [r[1] for r in rows if r[0] == "L" and re.match(r"^\d\d　", r[2])]

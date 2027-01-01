@@ -16,6 +16,8 @@
 
 **[网页黑屏时](https://deepshawn.github.io/project-infinity/wiki.html#softdraw)**　[用纸上星海开始](https://deepshawn.github.io/project-infinity/?gpu=paper)。不用清空网站数据。仍在原来的浏览器里打开，沙盒恢复后轻点右侧时间杆的圆钮继续。软件绘制采用省电画质，性能测试请看[实验室](https://deepshawn.github.io/project-infinity/lab.html?gpu=paper#film)。
 
+**[画中寄影](https://deepshawn.github.io/project-infinity/wiki.html#duet)**　把一条红环脚步寄给朋友，等对方用白点接住两束光。打开回信，从第一束光接手，试试比紫菱晚两拍换层。也可以一个人玩 Wiki 里的示例。[信里有什么](docs/architecture/duet.md) · [独立核对两条路](docs/benchmark/duet-0.54.0/README.md)
+
 **[画中追影](https://deepshawn.github.io/project-infinity/wiki.html#inkshadow)**　打开[流星来信](https://deepshawn.github.io/project-infinity/wiki.html#inkwalk)，完成一次「画中迷城」。在出口点「画中追影」，让刚才的自己带路。你能隔着两层纸，和自己的影子接住两束光吗？
 
 **[地表裁剪](https://deepshawn.github.io/project-infinity/lab.html#film)**　选一档画质，点「开始放映」。比较地面和两生街的分区数，看看转身时有多少地形可以省去绘制。[怎么看](https://deepshawn.github.io/project-infinity/wiki.html#rates)

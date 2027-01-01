@@ -63,11 +63,13 @@ fn drawing(id: usize) -> Postcard {
     Postcard::read(&save).unwrap()
 }
 
+#[path = "inkwalk/duet.rs"]
+mod duet;
 #[path = "inkwalk/shadow.rs"]
 mod shadow;
 
 fn main() {
-    let chase = std::env::args().nth(1).as_deref() == Some("--shadow");
+    let mode = std::env::args().nth(1);
     for id in 0..386 {
         let card = if id == 385 { sample() } else { drawing(id) };
         let map = Map::from_letter(&card).unwrap();
@@ -75,7 +77,11 @@ fn main() {
         for b in card.save().raw(KEY).unwrap() {
             write!(line, "{b:02x}").unwrap();
         }
-        if chase {
+        if mode.as_deref() == Some("--duet") {
+            duet::report(&map, &line);
+            continue;
+        }
+        if mode.as_deref() == Some("--shadow") {
             shadow::report(&map, &line);
             continue;
         }
