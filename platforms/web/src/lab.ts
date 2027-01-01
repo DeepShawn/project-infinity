@@ -216,7 +216,7 @@ function paceTable(views: View[]): void {
   head.append(make('th', '', '每秒几张'), ...TIERS.map((n) => make('th', '', n)))
   t.replaceChildren(head, ...views.map((v, i) => {
     const r = make('tr')
-    r.append(make('td', '', v.name), ...TIERS.map((_, k) => { const p = paces.get(`${i} ${k}`), d = make('td', '', p ? p.fps.toFixed(p.fps < 10 ? 1 : 0) : '—'); if (p) d.append(make('small', '', `P95 ${p.slow.toFixed(0)} 毫秒`)); if (p?.backend==='Canvas2D') d.append(make('small','','纸上星海 · 省电')); if (p?.terrain) d.append(make('small', '', `地块 ${p.terrainDrawn}/${p.terrain}`)); if (p?.lensBytes) d.append(make('small', '', '透镜 ' + copySize(p))); return d }))
+    r.append(make('td', '', v.name), ...TIERS.map((_, k) => { const p = paces.get(`${i} ${k}`), d = make('td', '', p ? p.fps.toFixed(p.fps < 10 ? 1 : 0) : '—'); if (p) d.append(make('small', '', `P95 ${p.slow.toFixed(0)} 毫秒`)); if (p?.backend==='Canvas2D') d.append(make('small','','纸上星海 · 省电')); if (p?.terrain) d.append(make('small', '', `地块 ${p.terrainDrawn}/${p.terrain}`)); if (p?.pieceLimit) d.append(make('small', '', `分区 ${p.pieces}/${p.pieceLimit}`)); if (p?.lensBytes) d.append(make('small', '', '透镜 ' + copySize(p))); return d }))
     return r
   }))
 }
@@ -298,7 +298,10 @@ function report(): void {
       const use = p.lensIdle ? '已闲置 ' + p.lensIdle + ' 帧' : '使用中'
       l.push(v.name + ' · ' + label + ' · 末帧透镜副本 ' + copySize(p) + '（' + p.lensWidth + ' × ' + p.lensHeight + '），' + use + '。只计纹理像素。')
     }
-    if (p?.terrain) l.push(`${v.name} · ${label} · 末帧从 ${p.terrain} 块候选地形中提交 ${p.terrainDrawn} 块。`)
+    if (p?.terrain) {
+      const index = p.backend==='Canvas2D' ? '按距离选网格步长' : `提交 ${p.terrainIndices} 个地形索引`
+      l.push(`${v.name} · ${label} · 末帧从 ${p.terrain} 块候选地形中提交 ${p.terrainDrawn} 块。分区保留 ${p.pieces}/${p.pieceLimit}，${index}。`)
+    }
   }
   if (marks.length) l.push(`耐久 ${marks.at(-1)!.minute.toFixed(1)} 分钟：${$('wear').textContent}`)
   $('words').textContent = l.join('\n')

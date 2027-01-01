@@ -155,6 +155,10 @@ jobs:
             test "$(grep -c '^Clash pressure chart .* different pixels ' "terrain-$api.log")" = 2
             grep -q '^Clash atlas restored 3 times without advancing the clock$' "terrain-$api.log"
           done
+          cargo test --locked -p inf-renderer --lib paper_uses_only_quarters_with_identical_pixels \
+            -- --nocapture | tee terrain-paper.log
+          python3 -B benchmarks/quarters.py terrain-vulkan.log terrain-gl.log terrain-paper.log \
+            | tee terrain-quarters.log
       # Failed attempts keep their logs without competing with a later
       # successful receipt under the same artifact name.
       - if: matrix.terrain
@@ -332,6 +336,8 @@ jobs:
           # focus override otherwise keeps both pages in the foreground.
           INFINITY_TEST_NO_SANDBOX=1 xvfb-run -a -s "-screen 0 1280x1200x24" \
             node visibility.mjs http://localhost:4176/project-infinity/ test-results/endurance/tabs
+          # Check the excluded geometry in a separate page after the timing runs.
+          node frame-cost.mjs http://localhost:4176/project-infinity/ test-results/endurance/terrain 3,4 8 0 coverage 64
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: web-endurance, path: platforms/web/test-results/endurance, if-no-files-found: error }
       - if: failure() || cancelled()

@@ -454,6 +454,30 @@ test('地表路标 · 城镇与金色引力目标都能单独点击 @layout @gpu
   expect(core!.x+core!.w).toBeLessThanOrEqual(ruler!.x)
   expect(core!.y).toBeGreaterThan(road!.y+road!.h)
   await info.attach('bearing.json',{body:JSON.stringify(group),contentType:'application/json'})
+  // Sample a completed frame at each end. The laboratory and both GPU
+  // paths report indices in groups of 16² quads and two outer skirts.
+  const terrain = async (name: string) => {
+    const handle = await page.waitForFunction(() => {
+      const game=(window as unknown as {infinity:{game:{stats():string}}}).infinity.game
+      const s=JSON.parse(game.stats())
+      if(s.transitioning || !(s.terrainDrawn>0)) return null
+      return {backend:s.backend,tiles:s.terrain,drawn:s.terrainDrawn,
+        total:s.pieceLimit,kept:s.pieces,indices:s.terrainIndices}
+    },undefined,{timeout:60_000})
+    const s=await handle.jsonValue()
+    await handle.dispose()
+    if(!s)throw Error('地形读数缺失 '+name)
+    expect(s.backend).toBe(g.webgpu?'BrowserWebGpu':'Gl')
+    expect(s.total%4).toBe(0)
+    expect(s.total).toBeLessThanOrEqual(4*s.tiles)
+    expect(s.kept).toBeLessThanOrEqual(s.total)
+    expect(s.kept).toBeGreaterThanOrEqual(s.drawn)
+    expect(s.kept).toBeLessThanOrEqual(4*s.drawn)
+    expect(s.indices).toBe(s.kept*1728)
+    console.log('Terrain',name,JSON.stringify(s))
+    await info.attach(name+'.json',{body:JSON.stringify(s),contentType:'application/json'})
+  }
+  await terrain('origin')
   await g.capture('junction')
   // Alternate the physical targets across layouts, including a narrow
   // phone on the formerly obstructed route.
@@ -486,6 +510,7 @@ test('地表路标 · 城镇与金色引力目标都能单独点击 @layout @gpu
   await expect.poll(()=>g.peek(),{timeout:150_000}).toMatchObject({
     flying:false,following:false,landing:false,feet:true,solid:true,
   })
+  await terrain('arrival')
   if(follow){
     // The interactive rings include an instruction beneath them. A diamond
     // with a square hit area still points along the route.

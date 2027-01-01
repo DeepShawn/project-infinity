@@ -282,6 +282,7 @@ impl Paper {
         self.scene.size(w as usize, h as usize);
         self.scene.clear([4, 6, 13]);
         self.land.submitted = (0, 0);
+        self.land.quarters = (0, 0);
         self.stats = (0, 0);
         if !self.lens.image.is_empty() {
             self.lens.idle += 1;

@@ -218,10 +218,12 @@ impl Game {
         let cached = r.cached();
         let (sky, charts) = r.atlas_size();
         let (candidates, drawn) = r.land().terrain_counts();
+        let indices = r.land().indices_submitted();
+        let (kept, tested) = r.land().quarter_counts();
         let (lens_bytes, lens_idle) = r.lens_copy();
         let (lens_w, lens_h) = r.lens_size();
         let q = r.quality();
-        format!(r#"{{"backend":{},"gpu":{},"tier":{},"choice":{},"scale":{:.3},"depth":{},"views":{},"warnings":{},"limited":{},"webs":{},"galaxies":{},"skySide":{sky},"chartLayers":{charts},"submitted":{},"characters":{},"terrain":{candidates},"terrainDrawn":{drawn},"lensWidth":{lens_w},"lensHeight":{lens_h},"lensBytes":{lens_bytes},"lensIdle":{lens_idle},"ms":{:.2},"time":{:.3},"transitioning":{},"width":{},"height":{}}}"#,
+        format!(r#"{{"backend":{},"gpu":{},"tier":{},"choice":{},"scale":{:.3},"depth":{},"views":{},"warnings":{},"limited":{},"webs":{},"galaxies":{},"skySide":{sky},"chartLayers":{charts},"submitted":{},"characters":{},"terrain":{candidates},"terrainDrawn":{drawn},"terrainIndices":{indices},"pieces":{kept},"pieceLimit":{tested},"lensWidth":{lens_w},"lensHeight":{lens_h},"lensBytes":{lens_bytes},"lensIdle":{lens_idle},"ms":{:.2},"time":{:.3},"transitioning":{},"width":{},"height":{}}}"#,
             quoted(r.names().0), quoted(r.names().1),
             g.tier, g.choice(), q.scale, q.depth, q.views,
             g.warnings, g.constrained(), cached.0, cached.1, r.presented(), r.text().character_count(),

@@ -1,19 +1,21 @@
 // Reproducible measurements of the real game in Chromium. The draw tracer
 // is optional and confined to this Playwright context. Never log saves.
 import { chromium } from '@playwright/test'
+import { observeTerrain } from './terrain-coverage.mjs'
 import { writeFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 
-const [base, out, list='3,4', cycles='24', tierArg='0', mode='timing', warmArg='64'] = process.argv.slice(2)
-if(!base||!out)throw Error('node frame-cost.mjs <local-url> <out> [views] [frames] [tier] [timing|trace] [warmup-frames]')
+const [base, out, list='3,4', cycles, tierArg='0', mode='timing', warmArg='64'] = process.argv.slice(2)
+if(!base||!out)throw Error('node frame-cost.mjs <local-url> <out> [views] [frames] [tier] [timing|trace|coverage] [warmup-frames]')
 const url = new URL(base)
 assert.ok(['localhost','127.0.0.1'].includes(url.hostname) && url.pathname.endsWith('/'))
-const count=Number(cycles), tier=Number(tierArg), warmup=Number(warmArg)
+const count=Number(cycles??(mode==='coverage'?8:24)), tier=Number(tierArg), warmup=Number(warmArg)
 assert.ok(Number.isInteger(warmup) && warmup>=1 && warmup<=300)
 assert.ok(Number.isInteger(tier) && tier>=0 && tier<=3)
 assert.ok(Number.isInteger(count) && count>=5 && count<=300)
-assert.ok(mode==='timing'||mode==='trace')
+assert.ok(['timing','trace','coverage'].includes(mode))
+if(mode==='coverage')assert.ok(count<=16 && list.split(',').every(id=>['3','4'].includes(id)))
 await mkdir(out,{recursive:true})
 const browser=await chromium.launch({channel:'chromium',args:['--headless=new','--use-angle=swiftshader','--enable-unsafe-swiftshader']})
 const settings={viewport:{width:360,height:720}, deviceScaleFactor:1, hasTouch:true, isMobile:true}
@@ -48,10 +50,21 @@ try {
     const errors=[]
     page.on('pageerror',e=>{errors.push(e.message);console.error(view.name,e.message)})
     page.on('console',m=>{if(m.type()==='error')console.error(view.name,m.text().slice(0,140))})
+    if(mode==='coverage')await page.addInitScript(observeTerrain)
     if(mode==='trace')await page.addInitScript(()=>{
       const proto=WebGL2RenderingContext.prototype
       const ids=new WeakMap()
-      let program=0, next=1, viewport='?', totals={}, patches=0
+      let program=0, next=1, viewport='?', totals={}, patches=0, terrainIndices=0
+      // Independent WebGL inspection. Each combination contains the
+      // original six indices of 16² surface quads + two outer skirts per bit.
+      const quarters=new Map()
+      let byteOffset=0
+      for(let bits=1;bits<16;bits++){
+        const n=(16*16+16*2)*6*(bits.toString(2).match(/1/g)?.length??0)
+        quarters.set(byteOffset,n)
+        byteOffset+=2*n
+      }
+      if(byteOffset!==110592)throw Error('terrain table')
       const wrap=(name,observe)=>{
         const invoke=proto[name]
         proto[name]=function(...a){observe(...a);return invoke.apply(this,a)}
@@ -61,21 +74,24 @@ try {
         program=p?ids.get(p):0
       })
       wrap('viewport',(_x,_y,w,h)=>{viewport=w+'x'+h})
-      const add=(mode,n,m,indexed=false)=>{
-        // 32² quads and four skirts, six indices each. Verify the total
-        // against the independent renderer counter when it is available.
-        if(indexed && mode===4 && n===(32*32+4*32)*6 && m===1)patches++
+      const add=(mode,n,m,type=0,offset=-1)=>{
+        // Also recognise the 6,912-index, offset-zero combination on
+        // builds preceding the introduction of the range table.
+        if(type===5123 && mode===4 && m===1 && (quarters.get(offset)===n || (offset===0 && n===6912))){
+          patches++
+          terrainIndices+=n
+        }
         const key=viewport+' / '+program+' / '+mode
         const t=totals[key]??={calls:0,instances:0,vertices:0}
         t.calls++
         t.instances+=m
         t.vertices+=n*m
       }
-      wrap('drawElements',(mode,n)=>add(mode,n,1,true))
+      wrap('drawElements',(mode,n,type,offset)=>add(mode,n,1,type,offset))
       wrap('drawArrays',(mode,_,n)=>add(mode,n,1))
-      wrap('drawElementsInstanced',(mode,n,_t,_offset,m)=>add(mode,n,m,true))
+      wrap('drawElementsInstanced',(mode,n,t,offset,m)=>add(mode,n,m,t,offset))
       wrap('drawArraysInstanced',(mode,_first,n,m)=>add(mode,n,m))
-      window.traceGL=()=>{const result={draw:totals,patches};totals={};patches=0;return result}
+      window.traceGL=()=>{const result={draw:totals,patches,terrainIndices};totals={};patches=terrainIndices=0;return result}
     })
     const address=new URL('?lab=1&tier='+tier+'&gpu=webgl',url)
     if(view.code)address.hash='w='+view.code
@@ -105,7 +121,8 @@ try {
           const now=performance.now()
           if(window.infinity!==app)reject(Error('engine restarted'))
           const draw=window.traceGL?.()
-          if(k===skip-1)began=now
+          if(k===skip-1){began=now;window.terrainCoverage?.start()}
+          if(k>=skip)window.terrainCoverage?.mark()
           if(k>=skip)samples.push({dt:now-last,frameMs:cpu,stats:stats(),...draw})
           cpu=0
           last=now
@@ -118,6 +135,11 @@ try {
           }
         }
       })
+      if(window.terrainCoverage){
+        const frames=await window.terrainCoverage.finish()
+        if(frames.length!==samples.length)throw Error('query frame count')
+        samples.forEach((s,i)=>{s.queries=frames[i]})
+      }
       return {build:app.build,warm,samples}
     },{n:count,skip:warmup})
     await page.screenshot({path:join(out,id+'.png')})
@@ -131,17 +153,41 @@ try {
       assert.ok(r.dt>0 && r.frameMs>=0)
       if(mode==='trace'){
         assert.ok(Object.keys(r.draw).length)
-        if(r.stats.terrainDrawn!==undefined && (id===3||id===4))assert.equal(r.patches,r.stats.terrainDrawn)
+        if(r.stats.terrainDrawn!==undefined && (id===3||id===4)){
+          assert.equal(r.patches,r.stats.terrainDrawn)
+          assert.equal(r.terrainIndices,r.stats.terrainIndices??r.patches*6912)
+          if(r.stats.pieces!==undefined)assert.equal(r.terrainIndices,r.stats.pieces*1728)
+          assert.ok(r.terrainIndices>=r.patches*1728 && r.terrainIndices<=r.patches*6912)
+        }
       }
+    }
+    if(mode==='coverage'){
+      // Never report timing from a run that adds diagnostic draws.
+      const frames=rows.map(({stats,queries})=>({stats,queries}))
+      entries.push({id,name:view.name,build:result.build,frames})
+      await writeFile(join(out,'coverage.json'),JSON.stringify({browser:browser.version(),settings,count,warmup,tier,mode,entries})+'\n')
+      for(const {stats:s,queries:q} of frames){
+        assert.equal(q.length,s.terrainDrawn)
+        const parts=q.reduce((sum,[m])=>sum+m.toString(2).replaceAll('0','').length,0)
+        assert.equal(parts,s.pieces)
+        assert.equal(1728*parts,s.terrainIndices)
+        assert.ok(q.some(([,visible])=>visible),'no visible terrain')
+        assert.ok(q.some(([m])=>m!==15),'no skipped quarters to test')
+        for(const [m,,visible] of q)assert.equal(visible,m===15?null:false,'removed terrain reached the framebuffer')
+      }
+      const q=frames.flatMap(f=>f.queries)
+      console.log(id,view.name,result.build,'real draws',q.length,'visible',q.filter(row=>row[1]).length,
+        'partial tiles tested',q.filter(row=>row[2]!==null).length,'skipped hits',q.filter(row=>row[2]).length)
+      continue
     }
     const totals=rows.map(t=>Object.values(t.draw||{}).reduce((v,w)=>v+w.vertices,0))
     const median=a=>[...a].sort((a,b)=>a-b)[Math.floor((a.length-1)/2)]
     const entry={id,name:view.name,backend:rows[0].stats.backend,mean:rows.reduce((a,x)=>a+x.dt,0)/count,
       median:median(rows.map(t=>t.dt)),frame:median(rows.map(t=>t.frameMs)),
-      ...(mode==='trace'?{vertices:median(totals),patches:median(rows.map(r=>r.patches))}:{}),...result}
+      ...(mode==='trace'?{vertices:median(totals),patches:median(rows.map(r=>r.patches)),terrainIndices:median(rows.map(r=>r.terrainIndices))}:{}),...result}
     entries.push(entry)
     console.log(id,entry.name,entry.build,'median ms',entry.median,'frame call',entry.frame,
-      ...(mode==='trace'?['vertices',entry.vertices,'terrain',entry.patches]:[]))
+      ...(mode==='trace'?['vertices',entry.vertices,'terrain',entry.patches,'indices',entry.terrainIndices]:[]))
     await writeFile(join(out,'profile.json'),JSON.stringify({browser:browser.version(),settings,count,warmup,tier,mode,entries},null,2)+'\n')
   }
 }finally{await browser.close()}

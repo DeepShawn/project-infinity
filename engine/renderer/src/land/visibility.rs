@@ -8,6 +8,7 @@ use inf_universe::planet::Tile;
 
 /// Relative to the same centre as the uploaded positions. Half-edges
 /// rather than an inverse transform keep the per-frame test small.
+#[derive(Clone, Copy)]
 pub(super) struct Bounds {
     center: V3,
     half: [V3; 3],
@@ -26,6 +27,12 @@ fn xyz(a: [f32; 4]) -> V3 {
 
 impl Bounds {
     pub(super) fn new(tile: &Tile) -> Self {
+        Self::over(tile, &tile.verts)
+    }
+    pub(super) fn over<'a>(
+        tile: &Tile,
+        vertices: impl IntoIterator<Item = &'a inf_universe::planet::Vert>,
+    ) -> Self {
         let up = tile.center.norm();
         // In planet::cube_dir, increasing u varies Z on the two X
         // faces, and X on the other four. Either sign gives the same box.
@@ -40,7 +47,7 @@ impl Bounds {
         let mut hi = -lo;
         // All vertices, including the skirts used to cover LOD transitions
         // and the water vertices moved up to the surface at generation time.
-        for v in &tile.verts {
+        for v in vertices {
             let [x, y, z] = v.pos.map(f64::from);
             let q = v3(x, y, z);
             let p = v3(q.dot(right), q.dot(side), q.dot(up));

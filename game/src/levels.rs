@@ -868,7 +868,13 @@ fn one_bot(b: &mut Bot) -> Try {
 /// Side of a maze cell.
 pub const CELL: f64 = 2.3;
 pub(crate) const MAZE_PLATE: f64 = 0.02;
-pub(crate) fn cell_at(m: &Maze, c: Cell) -> V4 { v4((c[0] as f64 - 0.5 * (m.size[0] - 1) as f64) * CELL, 0.0, -(c[1] as f64) * CELL, c[2] as f64 * CELL) }
+pub(crate) fn cell_at(m: &Maze, c: Cell) -> V4 {
+    // Reverse the row in integer space. Negating 0.0 here would produce
+    // -0.0 at spawn and +0.0 after the first idle step, changing the
+    // coordinate reported by the game on a frame with no movement.
+    let z = -i64::from(c[1]);
+    v4((c[0] as f64 - 0.5 * (m.size[0] - 1) as f64) * CELL, 0.0, z as f64 * CELL, c[2] as f64 * CELL)
+}
 /// A four-dimensional maze that cannot be solved in three dimensions.
 pub fn maze_level(seed: u64, size: Cell) -> (Level, Maze) {
     let m = Maze::generate(seed, size, 0.04, true);

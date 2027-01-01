@@ -152,6 +152,8 @@ impl Renderer {
     }
     fn render_sized(&mut self, f: &Frame, out: &TextureView, used: (u32, u32), extent: (u32, u32)) {
         self.land.submitted = (0, 0);
+        self.land.ground_indices = 0;
+        self.land.quarters = (0,0);
         let replace_copy = self.lens_size() != extent;
         let q = self.quality;
         let g = &self.gpu;

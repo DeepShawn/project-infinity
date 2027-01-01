@@ -266,7 +266,15 @@ test('纸上星海 · 实验室六个场景按实测接口记账',async({page,br
     expect(p.fps).toBeCloseTo(1000*p.frames/p.elapsed,6)
     expect(Math.max(p.width,p.height)).toBeLessThanOrEqual(480)
   }
-  expect(data['4 0']!.terrainDrawn).toBeGreaterThan(0)
+  for(const key of ['3 0','4 0']){
+    const ground=data[key]!
+    expect(ground.terrainDrawn).toBeGreaterThan(0)
+    expect(ground.pieces).toBeGreaterThan(0)
+    expect(ground.pieces).toBeLessThanOrEqual(ground.pieceLimit)
+    expect(ground.terrainIndices).toBe(0)
+    await expect(page.locator('#pace')).toContainText(`分区 ${ground.pieces}/${ground.pieceLimit}`)
+    await expect(page.locator('#words')).toContainText(`分区保留 ${ground.pieces}/${ground.pieceLimit}，按距离选网格步长`)
+  }
   const hole=data['5 0']!
   expect(hole.lensBytes).toBeGreaterThan(0)
   expect(hole.lensBytes).toBe(4*hole.lensWidth*hole.lensHeight)

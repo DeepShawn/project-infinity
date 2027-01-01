@@ -8,9 +8,9 @@ export type Pace = {
   lead: number; tail: number; stall: number
   lensWidth: number; lensHeight: number; lensBytes: number; lensIdle: number
   frames: number; elapsed: number; tier: number; scale: number; width: number; height: number
-  warnings: number; webs: number; galaxies: number; terrain: number; terrainDrawn: number; backend: string
+  warnings: number; webs: number; galaxies: number; terrain: number; terrainDrawn: number; terrainIndices: number; pieces: number; pieceLimit: number; backend: string
 }
-type Stats = Pick<Pace, 'backend' | 'width' | 'height' | 'tier' | 'scale' | 'warnings' | 'webs' | 'galaxies' | 'terrain' | 'terrainDrawn' | 'lensWidth' | 'lensHeight' | 'lensBytes' | 'lensIdle'> & { gpu: string }
+type Stats = Pick<Pace, 'backend' | 'width' | 'height' | 'tier' | 'scale' | 'warnings' | 'webs' | 'galaxies' | 'terrain' | 'terrainDrawn' | 'terrainIndices' | 'pieces' | 'pieceLimit' | 'lensWidth' | 'lensHeight' | 'lensBytes' | 'lensIdle'> & { gpu: string; transitioning: boolean }
 type Inside = Window & { infinity?: { frames: number; memory(): number; onPicture?: () => void; game: { screen(): string; home(): void; open(c: string): boolean; stats(): string; spot(key: string): Float32Array | undefined; peek(): string } } }
 export class Stopped extends Error {}
 
@@ -45,11 +45,16 @@ export class Film {
     await this.loaded(v)
   }
   private async loaded(v: View): Promise<void> {
-    if (!v.ready) return
+    // The plain surface has no city marker. Both surface views still
+    // need an actual terrain submission before the warmup can begin.
+    if (!v.ready && v.screen !== 'explore') return
     const g = this.inside.infinity!.game
     await this.until(() => {
-      if (!g.spot(v.ready!)) return false
-      if (v.screen === 'explore') return (JSON.parse(g.peek()) as { solid: boolean }).solid
+      if (v.ready && !g.spot(v.ready)) return false
+      if (v.screen === 'explore') {
+        const s = this.stats()
+        return !s.transitioning && s.terrainDrawn > 0 && (JSON.parse(g.peek()) as { solid: boolean }).solid
+      }
       if (v.ready === 'photon-clock') {
         const stats = this.stats()
         return stats.lensBytes > 0 && stats.lensIdle === 0
@@ -90,13 +95,13 @@ export class Film {
       if (hidden) throw new Error('页面已离开前台，请保持亮屏重测')
       if (this.inside.infinity !== current) throw new Error('测量期间引擎发生重载')
       const end = performance.now(), elapsed = end - from, tail = end - last, frames = current.frames - first
-      const { tier, scale, width, height, warnings, webs, galaxies, terrain, terrainDrawn, backend, lensWidth, lensHeight, lensBytes, lensIdle } = this.stats()
+      const { tier, scale, width, height, warnings, webs, galaxies, terrain, terrainDrawn, terrainIndices, pieces, pieceLimit, backend, lensWidth, lensHeight, lensBytes, lensIdle } = this.stats()
       gaps.sort((a, b) => a - b)
       return {
         lead, tail, stall: Math.max(lead, tail, gaps.at(-1)!),
         frames, elapsed, fps: frames * 1000 / elapsed, slow: gaps[Math.ceil(gaps.length * 0.95) - 1]!,
         median: gaps[Math.floor((gaps.length - 1) / 2)]!, max: gaps.at(-1)!, memory: current.memory(),
-        tier, scale, width, height, warnings, webs, galaxies, terrain, terrainDrawn, backend, lensWidth, lensHeight, lensBytes, lensIdle,
+        tier, scale, width, height, warnings, webs, galaxies, terrain, terrainDrawn, terrainIndices, pieces, pieceLimit, backend, lensWidth, lensHeight, lensBytes, lensIdle,
       }
     } finally {
       delete current.onPicture

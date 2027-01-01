@@ -16,6 +16,8 @@
 
 **[网页黑屏时](https://deepshawn.github.io/project-infinity/wiki.html#softdraw)**　[用纸上星海开始](https://deepshawn.github.io/project-infinity/?gpu=paper)。不用清空网站数据。仍在原来的浏览器里打开，沙盒恢复后轻点右侧时间杆的圆钮继续。软件绘制采用省电画质，性能测试请看[实验室](https://deepshawn.github.io/project-infinity/lab.html?gpu=paper#film)。
 
+**[地表裁剪](https://deepshawn.github.io/project-infinity/lab.html#film)**　选一档画质，点「开始放映」。比较地面和两生街的分区数，看看转身时有多少地形可以省去绘制。[怎么看](https://deepshawn.github.io/project-infinity/wiki.html#rates)
+
 **[画中迷城](https://deepshawn.github.io/project-infinity/wiki.html#inkwalk)**　跟朋友轮流画一封信，沿着你们的笔迹进去走一圈。找到两处双环，从第四维绕到河对岸。一个人可以用两次样字。
 
 **[寄画接笔](https://deepshawn.github.io/project-infinity/wiki.html#airmail)**　把一半月亮画在信纸上。点「寄画」，等对方找回月亮，再画上另一半寄回来。一个人也可以轮流用两支笔。

@@ -133,9 +133,13 @@ fn the_first_idle_frame_after_restart_is_already_on_the_brass_plate() {
     let map = sample(3);
     let mut s = Session::new(map.level());
     let start = s.me().unwrap().feet;
+    // The browser can observe either side of the first tick on restart.
+    // A distance check alone cannot detect a change of sign at zero.
+    assert_eq!(start.z.to_bits(), 0.0_f64.to_bits());
     for tick in 1..=120 {
         s.step(Input::default());
         let a = s.me().unwrap();
+        assert_eq!(a.feet.z.to_bits(), start.z.to_bits(), "idle Z at tick {tick}");
         assert!(
             a.ground && (a.feet - start).len() < 1e-12,
             "tick {tick}: {start:?} → {:?}",

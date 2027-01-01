@@ -6,7 +6,7 @@ use super::{
     raster::{Projection, f3, rgba},
 };
 use crate::{
-    land::LandView,
+    land::{LandView, quarters},
     wild::{ROW, Set, WildView},
 };
 use inf_core::{
@@ -82,70 +82,81 @@ impl Paper {
         let tiles = self.land.visible_local(v, size, near);
         let mut cells = Vec::with_capacity(VERTS);
         let mut grass = Vec::new();
-        for id in tiles {
+        for (id, mask) in tiles {
             let Some((center, points, turf)) = self.land.local(v.planet, id) else {
                 continue;
             };
             if points.len() < VERTS {
                 continue;
             }
-            let span = id.span() * v.radius;
-            let gap = (center - v.cam.eye).len().max(0.1);
-            let extent = p.scale[1] as f64 * span / gap;
-            let stride = if extent < 16. {
-                8
-            } else if extent < 54. {
-                4
-            } else if extent < 128. {
-                2
-            } else {
-                1
-            };
-            let surface = Tile {
-                center,
-                v,
-                p,
-                air,
-                life: &self.life,
-            };
-            cells.clear();
-            cells.resize(VERTS, Cell::default());
-            for y in (0..=GRID).step_by(stride) {
-                for x in (0..=GRID).step_by(stride) {
-                    let i = y * (GRID + 1) + x;
+            if mask != 0 {
+                let span = id.span() * v.radius;
+                let gap = (center - v.cam.eye).len().max(0.1);
+                let extent = p.scale[1] as f64 * span / gap;
+                let stride = if extent < 16. {
+                    8
+                } else if extent < 54. {
+                    4
+                } else if extent < 128. {
+                    2
+                } else {
+                    1
+                };
+                let surface = Tile {
+                    center,
+                    v,
+                    p,
+                    air,
+                    life: &self.life,
+                };
+                cells.clear();
+                cells.resize(VERTS, Cell::default());
+                for y in (0..=GRID).step_by(stride) {
+                    for x in (0..=GRID).step_by(stride) {
+                        if mask != quarters::FULL && mask & quarters::touching(x, y) == 0 {
+                            continue;
+                        }
+                        let i = y * (GRID + 1) + x;
+                        cells[i] = surface.cell(points[i])
+                    }
+                }
+                for i in (GRID + 1) * (GRID + 1)..VERTS {
                     cells[i] = surface.cell(points[i])
                 }
-            }
-            for i in (GRID + 1) * (GRID + 1)..VERTS {
-                cells[i] = surface.cell(points[i])
-            }
-            let mut quad = |a: usize, b: usize, c: usize, d: usize| {
-                for tri in [[a, b, c], [c, b, d]] {
-                    let [i, j, k] = tri;
-                    let color = std::array::from_fn(|m| {
-                        (cells[i].color[m] + cells[j].color[m] + cells[k].color[m]) / 3.
-                    });
-                    self.scene
-                        .fill(p, tri.map(|i| cells[i].view), rgba(color, 1., v.fade))
-                }
-            };
-            for y in (0..GRID).step_by(stride) {
-                for x in (0..GRID).step_by(stride) {
-                    let a = y * (GRID + 1) + x;
-                    let b = a + stride * (GRID + 1);
-                    quad(a, a + stride, b, b + stride)
-                }
-            }
-            for side in 0..4 {
-                let rim = |k| match side {
-                    0 => k,
-                    1 => (GRID + 1) * GRID + k,
-                    2 => k * (GRID + 1),
-                    _ => k * (GRID + 1) + GRID,
+                let mut quad = |a: usize, b: usize, c: usize, d: usize| {
+                    for tri in [[a, b, c], [c, b, d]] {
+                        let [i, j, k] = tri;
+                        let color = std::array::from_fn(|m| {
+                            (cells[i].color[m] + cells[j].color[m] + cells[k].color[m]) / 3.
+                        });
+                        self.scene
+                            .fill(p, tri.map(|i| cells[i].view), rgba(color, 1., v.fade))
+                    }
                 };
-                for i in (0..GRID).step_by(stride) {
-                    let s = (GRID + 1) * (GRID + 1 + side) + i;
-                    quad(rim(i), rim(i + stride), s, s + stride)
+                for y in (0..GRID).step_by(stride) {
+                    for x in (0..GRID).step_by(stride) {
+                        if mask & quarters::bit(x, y) == 0 {
+                            continue;
+                        }
+                        let a = y * (GRID + 1) + x;
+                        let b = a + stride * (GRID + 1);
+                        quad(a, a + stride, b, b + stride)
+                    }
+                }
+                for side in 0..4 {
+                    let rim = |k| match side {
+                        0 => k,
+                        1 => (GRID + 1) * GRID + k,
+                        2 => k * (GRID + 1),
+                        _ => k * (GRID + 1) + GRID,
+                    };
+                    for i in (0..GRID).step_by(stride) {
+                        if mask & quarters::edge_bit(side, i) == 0 {
+                            continue;
+                        }
+                        let s = (GRID + 1) * (GRID + 1 + side) + i;
+                        quad(rim(i), rim(i + stride), s, s + stride)
+                    }
                 }
             }
             if let Some(w) = v.wild

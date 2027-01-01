@@ -3,11 +3,12 @@
 use crate::{deep::{Cam, Camera}, gpu::*, wild::{self, Place, Wild, WildView}};
 use bytemuck::{Pod, Zeroable};
 use inf_core::{Quat, V3, mesh::Prop};
-use inf_universe::planet::{self, Tile, TileId, Vert};
+use inf_universe::planet::{Tile, TileId, Vert};
 use std::collections::HashMap;
 use wgpu::*;
 
 mod visibility;
+pub(crate) mod quarters;
 #[cfg(test)]
 pub(crate) mod suncheck;
 use visibility::{Bounds, Frustum};
@@ -37,17 +38,24 @@ static VERT: [VertexAttribute; 4] = vertex_attr_array![0 => Float32x3, 1 => Floa
 static TILE: [VertexAttribute; 2] = vertex_attr_array![4 => Float32x4, 5 => Float32x4];
 
 enum Geometry { Device(Buffer), Memory { verts: Box<[Vert]>, grass: Box<[Prop]> } }
-struct Mesh { buf: Geometry, center: V3, bounds: Bounds, used: std::cell::Cell<u64> }
+struct Mesh { buf: Geometry, center: V3, bounds: Bounds, quarters: quarters::Quarters, used: std::cell::Cell<u64> }
 struct Pipes { land: RenderPipeline, sky: RenderPipeline, cloud: RenderPipeline, clear: RenderPipeline, samples: u32 }
 pub struct Land {
     /// Loaded patches considered and actually submitted during the last render.
     pub(crate) submitted: (usize, usize),
-    module: Option<ShaderModule>, pipes: Option<Pipes>, index: Option<(Buffer, u32)>, tiles: HashMap<(u64, TileId), Mesh>, frame: u64, life: Option<(Texture, (u32, u32))>, pub wild: Wild }
-pub struct Ready { off: u32, tiles: Vec<((u64, TileId), u32, f64)>, cloud: bool, sky: bool, wild: Option<wild::Ready> }
+    pub(crate) ground_indices: u32,
+    /// Kept/considered quarters of the tiles that pass the coarse cull.
+    pub(crate) quarters: (u32,u32),
+    module: Option<ShaderModule>, pipes: Option<Pipes>, index: Option<Buffer>, tiles: HashMap<(u64, TileId), Mesh>, frame: u64, life: Option<(Texture, (u32, u32))>, pub wild: Wild }
+struct Draw { key:(u64, TileId), base:u32, distance:f64, mask:u8 }
+pub struct Ready { off: u32, tiles: Vec<Draw>, cloud: bool, sky: bool, wild: Option<wild::Ready> }
 
 impl Land {
     pub fn terrain_counts(&self) -> (usize, usize) { self.submitted }
-    pub fn new() -> Land { Land { submitted: (0,0), module: None, pipes: None, index: None, tiles: HashMap::new(), frame: 0, life: None, wild: Wild::default() } }
+    /// Number of hardware triangle indices issued for the ground in this frame.
+    pub fn indices_submitted(&self) -> u32 { self.ground_indices }
+    pub fn quarter_counts(&self) -> (u32,u32) { self.quarters }
+    pub fn new() -> Land { Land { submitted: (0,0), ground_indices:0, quarters:(0,0), module: None, pipes: None, index: None, tiles: HashMap::new(), frame: 0, life: None, wild: Wild::default() } }
     /// Whether a tile is loaded. Asking keeps it: pieces that wait for their neighbours, or that
     /// have been split further, are needed as much as those that are drawn.
     pub fn has(&self, planet: u64, id: TileId) -> bool { self.tiles.get(&(planet, id)).is_some_and(|t| { t.used.set(self.frame); true }) }
@@ -58,7 +66,7 @@ impl Land {
         self.install(planet, t, Geometry::Device(g.buffer("tile", bytemuck::cast_slice::<Vert, u8>(&t.verts), BufferUsages::VERTEX)))
     }
     fn install(&mut self, planet: u64, t: &Tile, buf: Geometry) {
-        self.tiles.insert((planet, t.id), Mesh { buf, center: t.center, bounds: Bounds::new(t), used: std::cell::Cell::new(self.frame) });
+        self.tiles.insert((planet, t.id), Mesh { buf, center: t.center, bounds: Bounds::new(t), quarters: quarters::Quarters::new(t), used: std::cell::Cell::new(self.frame) });
     }
     pub(crate) fn add_local(&mut self, planet: u64, t: &Tile) {
         self.install(planet, t, Geometry::Memory { verts: t.verts.clone().into_boxed_slice(), grass: Box::default() })
@@ -68,7 +76,7 @@ impl Land {
     }
     /// The same conservative tile bounds and maximum tide displacement
     /// as the hardware path. Looking up a tile keeps it resident.
-    pub(crate) fn visible_local(&mut self, v: &LandView, size: (u32, u32), near: f64) -> Vec<TileId> {
+    pub(crate) fn visible_local(&mut self, v: &LandView, size: (u32, u32), near: f64) -> Vec<(TileId, u8)> {
         let c = v.cam.gpu(size, 1.0, near, 4.0 * v.radius);
         let frustum = Frustum::new(&c).displaced(v.tide.bound());
         let mut tiles = Vec::with_capacity(v.tiles.len());
@@ -78,9 +86,17 @@ impl Land {
             self.submitted.0 += 1;
             let offset = t.center - v.cam.eye;
             let [x,y,z] = offset.f32();
-            if !frustum.misses(&t.bounds, [x,y,z,1.0]) { tiles.push(*id) }
+            let o = [x,y,z,1.0];
+            if !frustum.misses(&t.bounds, o) {
+                // Keep the old list for vegetation, including patches with
+                // no visible ground and a crown still in the picture.
+                let mask = t.quarters.mask(&frustum, o);
+                self.quarters.0 += mask.count_ones();
+                self.quarters.1 += 4;
+                tiles.push((*id, mask));
+                self.submitted.1 += usize::from(mask != 0);
+            }
         }
-        self.submitted.1 += tiles.len();
         tiles
     }
     pub(crate) fn local(&self, planet: u64, id: TileId) -> Option<(V3, &[Vert], &[Prop])> {
@@ -125,7 +141,7 @@ impl Land {
         let b = [vertex(&VERT, size_of::<Vert>(), false), vertex(&TILE, 32, true)];
         let le = CompareFunction::LessEqual;
         let f = Some(g.caps.hdr);
-        self.index.get_or_insert_with(|| { let v = planet::indices(); (g.buffer("tile index", bytemuck::cast_slice(&v), BufferUsages::INDEX), v.len() as u32) });
+        self.index.get_or_insert_with(|| g.buffer("tile quarters", bytemuck::cast_slice(&quarters::indices()), BufferUsages::INDEX));
         self.pipes = Some(Pipes {
             land: Pipe { buffers: &b, format: f, samples, blend: Blend::Over, depth: Some((true, CompareFunction::Less)), ..Pipe::new("land", m, "vs", "fs_land") }.build(g, s),
             sky: Pipe { format: f, samples, depth: Some((false, le)), ..Pipe::new("land sky", m, "vs_full", "fs_sky") }.build(g, s),
@@ -176,12 +192,18 @@ impl Land {
             let relative = m.center - v.cam.eye;
             let o = f(relative, 1.0);
             if frustum.misses(&m.bounds, o) { continue }
+            let mask = m.quarters.mask(&frustum, o);
+            self.quarters.0 += mask.count_ones();
+            self.quarters.1 += 4;
+            if mask == 0 { continue }
+            self.ground_indices += quarters::range(mask).len() as u32;
             // The finest detail noise repeats every 8192 m.
             let b = |x: f64| x.rem_euclid(8192.0);
-            tiles.push((k, s.stream.push(&[[o, [b(m.center.x) as f32, b(m.center.y) as f32, b(m.center.z) as f32, id.level as f32]]]), relative.len2()));
+            let base = s.stream.push(&[[o, [b(m.center.x) as f32, b(m.center.y) as f32, b(m.center.z) as f32, id.level as f32]]]);
+            tiles.push(Draw { key: k, base, distance: relative.len2(), mask });
         }
         // Near things first, so that hidden ones cost nothing.
-        tiles.sort_by(|a, b| a.2.total_cmp(&b.2));
+        tiles.sort_by(|a, b| a.distance.total_cmp(&b.distance));
         self.submitted.1 += tiles.len();
         let wild = w.map(|w| self.wild.prepare(g, s, v.planet, &w, samples, off, &|t| t.dir(0.5, 0.5).dot(v.cam.eye.norm()) > 1.0 - 0.5 * (7.0 / v.radius + 0.62 * t.span()).powi(2), &mut |s, p| s.uniform(&match p {
             Place::Eye => u,
@@ -194,17 +216,17 @@ impl Land {
     /// Renders what has to be there before the picture is begun.
     pub fn shadows(&self, s: &Shared, e: &mut CommandEncoder, r: &Ready) { if let Some(w) = &r.wild { self.wild.shadows(s, e, w) } }
     pub fn draw(&self, s: &Shared, p: &mut RenderPass, r: &Ready) {
-        let (Some(pp), Some((ib, n))) = (&self.pipes, &self.index) else { return };
+        let (Some(pp), Some(ib)) = (&self.pipes, &self.index) else { return };
         p.set_bind_group(0, &s.main, &[r.off]);
         p.set_pipeline(&pp.clear);
         p.draw(0..3, 0..1);
         p.set_pipeline(&pp.land);
         p.set_index_buffer(ib.slice(..), IndexFormat::Uint16);
-        for (k, o, _) in &r.tiles {
-            let Geometry::Device(buf) = &self.tiles[k].buf else { continue };
+        for t in &r.tiles {
+            let Geometry::Device(buf) = &self.tiles[&t.key].buf else { continue };
             p.set_vertex_buffer(0, buf.slice(..));
-            p.set_vertex_buffer(1, s.stream.at(*o));
-            p.draw_indexed(0..*n, 0, 0..1);
+            p.set_vertex_buffer(1, s.stream.at(t.base));
+            p.draw_indexed(quarters::range(t.mask), 0, 0..1);
         }
         if let Some(w) = &r.wild { self.wild.draw(s, p, w); p.set_bind_group(0, &s.main, &[r.off]) }
         if r.sky { p.set_pipeline(&pp.sky); p.draw(0..3, 0..1) }
