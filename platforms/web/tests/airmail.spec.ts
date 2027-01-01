@@ -1,7 +1,7 @@
 import {expect,test} from '@playwright/test'
 import {readFile} from 'node:fs/promises'
 import {Game} from './game'
-import {begin,check,paper,read,requireCorrection,top} from './letter'
+import {begin,check,paper,read,solve,top} from './letter'
 
 const envelope=['back','ink-copy','ink-share','ink-file']
 async function mail(g:Game,name:string){
@@ -23,17 +23,9 @@ async function mail(g:Game,name:string){
 }
 async function forbidden(g:Game){
   await g.fits(['back','wind-left','wind-right','wind-invert'])
-  const leaks=await g.page.evaluate(()=>['wind-head','wind-reset','wind-add','wind-post','wind-paper']
+  const leaks=await g.page.evaluate(()=>['wind-head','wind-reset','wind-add','wind-post','wind-paper','wind-walk']
     .filter(k=>(window as {infinity?:{game:{spot(name:string):unknown}}}).infinity!.game.spot(k)))
   expect(leaks).toEqual([])
-}
-async function solve(g:Game){
-  const s=await check(g,{phase:'Lock',time:120,shift:0})
-  const n=requireCorrection(s)
-  for(let i=0;i<Math.min(n,8-n);i++)await g.tap(n>4?'wind-right':'wind-left')
-  await check(g,{matches:8,shift:n})
-  await g.tap('wind-invert')
-  return check(g,{phase:'Result',solved:true,hit:s.ink,blue:s.blue})
 }
 async function colour(g:Game,key:string,r:{x:number,y:number,w:number,h:number},gold:boolean){
   await g.capture(key,async image=>{
@@ -87,7 +79,7 @@ test('寄画接笔 · 同一格落两笔，清青与分色都保住金笔 @layou
   await g.capture('meeting')
   const result=await solve(g)
   expect(result).toMatchObject({state:doubled.state,dye:doubled.dye,shift:2,view:0,hit:2052})
-  await g.fits([...top,'wind-post','wind-reset'])
+  await g.fits([...top,'wind-post','wind-reset','wind-walk'])
   await g.capture('together')
   await g.tap('wind-head')
   expect(await check(g,{view:1})).toEqual({...result,view:1})

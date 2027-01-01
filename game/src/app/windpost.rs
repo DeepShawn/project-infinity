@@ -3,6 +3,7 @@
 mod envelope;
 mod panel;
 mod paper;
+mod walk;
 use super::{Cx, Go, Reply, Screen};
 use crate::windpost::{Phase, Street, TURN, Wind};
 use inf_audio::Kind;
@@ -25,6 +26,7 @@ enum Act {
     Retry,
     Answer,
     Layers,
+    Walk,
     Post,
     Copy,
     File,
@@ -120,6 +122,14 @@ impl Letter {
             Act::Step => {
                 self.paused = true;
                 self.one(cx);
+            }
+            Act::Walk => {
+                if self.wind.solved()
+                    && let Some(card) = self.wind.postcard()
+                    && let Some(walk) = walk::Gallery::open(&card, self.guest)
+                {
+                    return Go::Push(Box::new(walk));
+                }
             }
             Act::Wipe => self.wind.clear(),
             Act::Other => {

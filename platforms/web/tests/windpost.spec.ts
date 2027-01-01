@@ -1,6 +1,6 @@
 import {expect,test} from '@playwright/test'
 import {Game} from './game'
-import {read,check,begin,requireCorrection,top,dial,moving} from './letter'
+import {read,check,begin,requireCorrection,top,dial,moving,article} from './letter'
 
 test('风写回信 · 样字错门，再回门口对齐八列 @layout @gpu',async({page},info)=>{
   const g=await new Game(page,info).open()
@@ -68,26 +68,7 @@ test('风写回信 · 清空后写一笔，暂停逐拍看，随手查不动原�
   const tick=await check(g,{time:pause.time+1,paused:true})
   await g.settle(0.25)
   expect(await read(g)).toEqual(tick)
-  const back=await g.spot('back')
-  const at={id:1,x:back.x+back.w/2,y:back.y+back.h/2}
-  if(browserName==='chromium'){
-    const c=await page.context().newCDPSession(page)
-    try{
-      await c.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[at]})
-      await page.waitForTimeout(850)
-      await c.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
-    }finally{await c.detach()}
-  }else{
-    await page.mouse.move(at.x,at.y)
-    await page.mouse.down()
-    await page.waitForTimeout(850)
-    await page.mouse.up()
-  }
-  const handbook=page.locator('dialog.handbook')
-  await expect(handbook).toBeVisible()
-  await expect(page.frameLocator('dialog.handbook iframe').locator('#windpost .path')).toBeInViewport()
-  await handbook.locator('button').click()
-  await expect(handbook).not.toBeVisible()
+  await article(g,browserName,'windpost')
   expect(await read(g)).toEqual(tick)
   await g.tap('wind-pause')
   const data=await check(g,{phase:'Lock',time:120})

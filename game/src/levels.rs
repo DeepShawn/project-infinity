@@ -867,22 +867,31 @@ fn one_bot(b: &mut Bot) -> Try {
 
 /// Side of a maze cell.
 pub const CELL: f64 = 2.3;
-fn cell_at(m: &Maze, c: Cell) -> V4 { v4((c[0] as f64 - 0.5 * (m.size[0] - 1) as f64) * CELL, 0.0, -(c[1] as f64) * CELL, c[2] as f64 * CELL) }
+pub(crate) const MAZE_PLATE: f64 = 0.02;
+pub(crate) fn cell_at(m: &Maze, c: Cell) -> V4 { v4((c[0] as f64 - 0.5 * (m.size[0] - 1) as f64) * CELL, 0.0, -(c[1] as f64) * CELL, c[2] as f64 * CELL) }
 /// A four-dimensional maze that cannot be solved in three dimensions.
 pub fn maze_level(seed: u64, size: Cell) -> (Level, Maze) {
     let m = Maze::generate(seed, size, 0.04, true);
+    let mood = [Mood::Day, Mood::Dusk, Mood::Dawn, Mood::Night, Mood::Deep, Mood::Mist, Mood::Ember][(seed % 7) as usize];
+    (maze_walls(&m, mood), m)
+}
+
+/// Construct the collision geometry from the open faces. Keep the original
+/// order of the blocks for old maze replays and for the software renderer.
+pub(crate) fn maze_walls(m: &Maze, mood: Mood) -> Level {
+    let size = m.size;
     let mut l = Level::new("四维迷宫");
     l.intro = "在你的切面里，它没有出口。\n这是证明过的。".into();
     l.four = true;
     l.powers |= power::TURN;
-    l.places[0].mood = [Mood::Day, Mood::Dusk, Mood::Dawn, Mood::Night, Mood::Deep, Mood::Mist, Mood::Ember][(seed % 7) as usize];
+    l.places[0].mood = mood;
     let (r, t, h) = (0.5 * CELL, 0.09, 2.5);
-    let (lo, hi) = (cell_at(&m, [0, size[1] - 1, 0]), cell_at(&m, [size[0] - 1, 0, size[2] - 1]));
+    let (lo, hi) = (cell_at(m, [0, size[1] - 1, 0]), cell_at(m, [size[0] - 1, 0, size[2] - 1]));
     l.block4(0, v4(lo.x - r, -0.8, lo.z - r, lo.w - r), v4(hi.x + r, 0.0, hi.z + r, hi.w + r), Ivory);
     let mut wall = |c: V4, k: usize, stuff: Stuff| { let mut e = v4(r + t, 0.5 * h, r + t, r + t); e[k] = t; let c = v4(c.x, 0.5 * h, c.z, c.w); l.block4(0, c - e, c + e, stuff); };
     for w in 0..size[2] { for z in 0..size[1] { for x in 0..size[0] {
         let c = [x, z, w];
-        let p = cell_at(&m, c);
+        let p = cell_at(m, c);
         for (k, ax) in [(0, V4::X), (2, neg(V4::Z)), (3, V4::W)].into_iter().enumerate() {
             let (i, d) = ax;
             let last = c[k] + 1 >= size[k];
@@ -890,11 +899,11 @@ pub fn maze_level(seed: u64, size: Cell) -> (Level, Maze) {
             if c[k] == 0 { wall(p - d * r, i, Ivory) }
         }
     } } }
-    l.start.pos = cell_at(&m, m.start);
-    l.goal.pos = cell_at(&m, m.goal) + UP * 0.9;
+    l.start.pos = cell_at(m, m.start);
+    l.goal.pos = cell_at(m, m.goal) + UP * 0.9;
     l.goal.reach = 0.8;
-    for c in [m.start, m.goal] { let p = cell_at(&m, c); l.block4(0, v4(p.x - 0.7, 0.0, p.z - 0.7, p.w - 0.7), v4(p.x + 0.7, 0.02, p.z + 0.7, p.w + 0.7), Brass); }
-    (l, m)
+    for c in [m.start, m.goal] { let p = cell_at(m, c); l.block4(0, v4(p.x - 0.7, 0.0, p.z - 0.7, p.w - 0.7), v4(p.x + 0.7, MAZE_PLATE, p.z + 0.7, p.w + 0.7), Brass); }
+    l
 }
 pub fn maze_bot(b: &mut Bot, m: &Maze) -> Try {
     for p in m.path.windows(2) {

@@ -1,6 +1,7 @@
 //! Send a drawing into a street as a gas. The journey back contains no
 //! replay data: each tick really undoes one permutation of velocity slots.
 pub mod airmail;
+pub mod walk;
 use crate::{fix::Pair, foldway::Crossings};
 use inf_core::V3;
 use inf_life::town::Town;

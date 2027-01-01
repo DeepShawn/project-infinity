@@ -194,7 +194,7 @@ try {
     const articles=await book.locator('article:visible').count()
     const stations=await book.locator('.stations a').count()
     const answers=await book.locator('details.answer[open]').count()
-    assert.ok(articles>=77)
+    assert.ok(articles>=78)
     assert.equal(stations,24)
     assert.equal(answers,0)
     assert.equal(await book.locator('#edition').textContent(),result.build)
@@ -2298,6 +2298,51 @@ try {
         await picture('offline-ink-'+label)
       }
       result.airmail={blank,two,shared,together,views}
+      // Only moves visible on the pad are sent. Check the continuous
+      // position as well as both survey maps after every stop.
+      await tap('wind-walk')
+      await enter('inkwalk')
+      await ready('walk-help')
+      const trail=[await read()]
+      const signature=[0,4,8,9,25,26,27,23,7,11,15]
+      assert.deepEqual(trail[0].shafts,[9,7])
+      assert.deepEqual(trail[0].cell,[0,0,0])
+      assert.ok(trail[0].steps===0 && trail[0].shortest===10 && trail[0].hint===-1)
+      await picture('offline-inkwalk-gold')
+      await tap('walk-help')
+      await page.waitForFunction(()=>JSON.parse(window.infinity.game.peek()).hint===0)
+      await unreachable('inkwalk')
+      let trace=1,crossed=0
+      for(const [i,k] of signature.entries()){
+        if(!i)continue
+        const prev=trail[i-1],delta=k-signature[i-1]
+        const action=Math.abs(delta)===16?4:[4,1,-4,-1].indexOf(delta)
+        assert.equal(prev.allowed[action],true)
+        await tap(['walk-n','walk-e','walk-s','walk-w','walk-cross'][action])
+        await page.waitForFunction(i=>{
+          const s=JSON.parse(window.infinity.game.peek())
+          return s.steps===i && s.moving===-1
+        },i)
+        const cur=await read()
+        const x=k&3,z=(k>>2)&3,w=k>>4
+        trace=(trace|(1<<k))>>>0
+        if(action===4)crossed++
+        assert.deepEqual(cur.cell,[x,z,w])
+        assert.ok(cur.crossed===crossed && cur.trace===trace && cur.hint===-1
+          && cur.landed>prev.landed && cur.solved===(i===10) && !cur.blocked)
+        const [a,b,c,d]=cur.pos
+        assert.ok(Math.hypot(a-2.3*(x-1.5),b,c+2.3*z,d-2.3*w)<(cur.solved?1:0.09))
+        assert.ok(Math.abs(Math.abs(cur.hiddenW)-(action===4?0:1))<0.0001)
+        if(i===5)await picture('offline-inkwalk-blue')
+        trail.push(cur)
+      }
+      await ready('walk-return')
+      await picture('offline-inkwalk-end')
+      await tap('walk-return')
+      await enter('windpost')
+      await ready('wind-walk')
+      assert.deepEqual(await read(),together)
+      result.inkwalk={trail}
       await tap('back')
       await enter('fix')
       await ready('call-wind')
@@ -2591,7 +2636,8 @@ try {
   assert.equal(result.trials.find(t=>t.id==='infall')?.hash,'b5eee45d76ecf3f7')
   assert.equal(result.trials.find(t=>t.id==='windpost')?.hash,'9f3bc582b2be8e61')
   assert.equal(result.trials.find(t=>t.id==='airmail')?.hash,'e517e339a6ec9bb5')
-  assert.ok(result.trials.length >= 72 && result.trials.every(t => t.ok && t.same))
+  assert.equal(result.trials.find(t=>t.id==='inkwalk')?.hash,'68004ff3f5b70584')
+  assert.ok(result.trials.length >= 73 && result.trials.every(t => t.ok && t.same))
   assert.ok((await page.locator('#words').textContent()).includes(result.build))
   await picture('lab')
   assert.deepEqual(result.errors, [])

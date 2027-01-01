@@ -4,6 +4,8 @@
 //! with a proof, checked while generating: a being confined to the starting slice cannot reach
 //! the goal, and one that can move along w can.
 
+pub mod weave;
+
 use inf_core::Rng;
 use std::collections::VecDeque;
 

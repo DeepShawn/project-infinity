@@ -140,10 +140,11 @@ impl Play {
         }
         exact
     }
-    fn hear(&mut self, cx: &mut Cx, budget:&mut usize) {
+    // Both ordinary walks and picture mazes hear the same chamber events.
+    pub(crate) fn listen_to(s:&Session, cx: &mut Cx, budget:&mut usize, shake:&mut f32, flash:&mut f32) {
         use inf_physics::rigid::acoustics::{Point,listen};
-        let c = self.s.now();
-        let Some(a) = self.s.me() else { return };
+        let c = s.now();
+        let Some(a) = s.me() else { return };
         let (e, right, sp) = (a.eye(), a.frame.c[0], a.space);
         let mut buzz = 0;
         for ev in &c.events {
@@ -151,7 +152,7 @@ impl Play {
             let own = ev.space==sp && (ev.pos-e).len() < 2.2*a.size;
             let (kind, g, p) = match ev.kind {
                 What2::Step => (Kind::Step, 0.30, 1.0 / (f.max(0.05)).sqrt()),
-                What2::Land => { self.shake = (f * 0.012).min(0.25); (Kind::Land, (f * 0.12).clamp(0.2, 1.0), 1.0) }
+                What2::Land => { *shake = (f * 0.012).min(0.25); (Kind::Land, (f * 0.12).clamp(0.2, 1.0), 1.0) }
                 What2::Grab => { buzz = buzz.max(12); (Kind::Grab, 0.8, 1.0) }
                 What2::Drop => (Kind::Drop, 0.8, 1.0),
                 What2::Throw => (Kind::Throw, 0.8, 1.0),
@@ -162,16 +163,16 @@ impl Play {
                 What2::Lever => { buzz = buzz.max(18); (Kind::Lever, 0.9, 1.0) }
                 What2::Sew => { buzz = buzz.max(24); (Kind::Sew, 0.7, 1.0) }
                 What2::Unsew => (Kind::Unsew, 0.7, 1.0),
-                What2::Cross => { if own { self.flash = 0.35 } (Kind::Cross, if own { 0.6 } else { 0.25 }, 1.0 / (f.max(0.05)).sqrt()) }
+                What2::Cross => { if own { *flash = 0.35 } (Kind::Cross, if own { 0.6 } else { 0.25 }, 1.0 / (f.max(0.05)).sqrt()) }
                 What2::Break => { buzz = buzz.max(30); (Kind::Shatter, 0.9, 1.0) }
                 What2::Arrive => (Kind::Arrive, 0.7, 1.0),
                 What2::Vanish => (Kind::Vanish, 0.7, 1.0),
-                What2::Paradox => { self.flash = 1.0; buzz = 60; (Kind::Paradox, 0.9, 1.0) }
-                What2::Fall => { self.flash = 0.8; (Kind::Fall, 0.7, 1.0) }
+                What2::Paradox => { *flash = 1.0; buzz = 60; (Kind::Paradox, 0.9, 1.0) }
+                What2::Fall => { *flash = 0.8; (Kind::Fall, 0.7, 1.0) }
                 What2::Goal => { buzz = 40; (Kind::Goal, 0.9, 1.0) }
-                What2::Deny => { self.shake = 0.10; (Kind::Deny, 0.8, 1.0) }
+                What2::Deny => { *shake = 0.10; (Kind::Deny, 0.8, 1.0) }
                 What2::Pick => { buzz = buzz.max(10); (Kind::Choose, 0.8, 1.0) }
-                What2::Hop => { self.flash = 0.6; (Kind::Turn, 0.8, 1.4) }
+                What2::Hop => { *flash = 0.6; (Kind::Turn, 0.8, 1.4) }
             };
             if matches!(ev.kind, What2::Goal | What2::Paradox | What2::Fall | What2::Sew | What2::Pick | What2::Hop | What2::Deny) {
                 // Feedback for the player is immediate, even in a disconnected sheet.
@@ -852,7 +853,7 @@ impl Screen for Play {
                 let i = Input { walk: input, look, turn, tilt: self.tilt.map(small), act, tap, cmds: std::mem::take(&mut self.cmds) };
                 if self.s.now().tick % 60 == 0 { self.still = 0.0 }
                 self.s.step(i);
-                self.hear(cx, &mut acoustic_budget);
+                Self::listen_to(&self.s, cx, &mut acoustic_budget, &mut self.shake, &mut self.flash);
                 if self.s.now().done { break }
             }
             if self.s.now().done && self.over.is_none() {

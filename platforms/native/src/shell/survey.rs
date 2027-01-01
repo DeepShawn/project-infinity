@@ -113,6 +113,14 @@ impl Survey {
             "chamber" if self.freight => {
                 if app.spot("next").is_some() { "next" } else { "seal-walk" }
             }
+            "inkwalk" if self.fix => {
+                // The movement keys exist during a stride, but they cannot
+                // be acted on until physical braking has finished.
+                if app.spot("walk-return").is_some() { "walk-return" }
+                else if app.spot("walk-help").is_some() { "walk-help" }
+                else if app.spot("walk-go").is_some() { "walk-go" }
+                else { return }
+            }
             "windpost" if self.fix => {
                 let Some(k)=["wind-send", "wind-invert", "wind-retry", "wind-reset", "ink-copy"].into_iter().find(|k|app.spot(k).is_some()) else {return};
                 k
@@ -262,7 +270,7 @@ impl Survey {
                 let Some(status) = app.freight_measure() else { return };
                 Some(status)
             }
-            "fix" | "windpost" if self.fix => Some(app.peek()),
+            "fix" | "windpost" | "inkwalk" if self.fix => Some(app.peek()),
             "explore" if self.fix => {
                 let status = app.peek();
                 if !status.contains("\"local\":{") { return }
@@ -415,6 +423,7 @@ impl Survey {
                     }
                 }
                 for tag in ["call-pick:1","call-post:0","call-next","call-mail","call-hint","call-bridge","seal-pick","drop","back",
+                    "walk-n","walk-e","walk-s","walk-w","walk-cross","walk-again","walk-return","pause","wind-walk",
                     "wind-head","wind-wipe","wind-sign","wind-send","wind-left","wind-right","wind-invert","wind-reset","wind-retry","wind-add","wind-post","ink-copy","ink-file","ink-share",
                     "call-seal","hand-turn:0","hand-turn:4","hand-hint","hand-undo","hand-exit"] {
                     if tag != control && let Some([i,j]) = app.spot(tag).and_then(|r|center(r,size,scale)) {

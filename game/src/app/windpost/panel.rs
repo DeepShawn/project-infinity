@@ -214,7 +214,7 @@ impl Letter {
             Phase::Lock if self.matches() == MARKS => "两排读数吻合，试着让墨点沿原路回来",
             Phase::Lock => "金色是离纸数，蓝色是入城数。对齐上下两排",
             Phase::Result if split => [
-                "点「分色」看金笔，再点看青笔",
+                "「分色」看笔迹，「进画」走进两层迷宫",
                 "金笔 · 先寄的画",
                 "青笔 · 后添的画",
             ][self.view as usize],
@@ -272,10 +272,11 @@ impl Letter {
                 }
             }
             Phase::Result if wind.solved() => {
+                let n = if split { 3 } else { 2 };
                 if key(
                     p,
                     0,
-                    2,
+                    n,
                     "wind-reset",
                     if self.received && split {
                         "另起一封"
@@ -289,14 +290,16 @@ impl Letter {
                 if key(
                     p,
                     1,
-                    2,
+                    n,
                     if split { "wind-post" } else { "wind-add" },
                     if split { "寄画" } else { "添青笔" },
-                    true,
+                    !split,
                 ) {
                     a = if split { Act::Post } else { Act::Answer }
                 }
-                if go {
+                if split && (key(p, 2, n, "wind-walk", "进画", true) || go) {
+                    a = Act::Walk
+                } else if go {
                     a = Act::Reset
                 }
             }

@@ -36,3 +36,36 @@ export function requireCorrection(s:Ink) {
   expect(matches).toHaveLength(1)
   return matches[0]!
 }
+export async function solve(g:Game){
+  const s=await check(g,{phase:'Lock',time:120,shift:0})
+  const n=requireCorrection(s)
+  for(let i=0;i<Math.min(n,8-n);i++)await g.tap(n>4?'wind-right':'wind-left')
+  await check(g,{matches:8,shift:n})
+  await g.tap('wind-invert')
+  return check(g,{phase:'Result',solved:true,hit:s.ink,blue:s.blue})
+}
+
+
+export async function article(g:Game,browserName:string,key:string){
+  const page=g.page
+  const back=await g.spot('back')
+  const at={id:1,x:back.x+back.w/2,y:back.y+back.h/2}
+  if(browserName==='chromium'){
+    const c=await page.context().newCDPSession(page)
+    try{
+      await c.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[at]})
+      await page.waitForTimeout(850)
+      await c.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+    }finally{await c.detach()}
+  }else{
+    await page.mouse.move(at.x,at.y)
+    await page.mouse.down()
+    await page.waitForTimeout(850)
+    await page.mouse.up()
+  }
+  const handbook=page.locator('dialog.handbook')
+  await expect(handbook).toBeVisible()
+  await expect(page.frameLocator('dialog.handbook iframe').locator('#'+key+' .path')).toBeInViewport()
+  await handbook.locator('button').click()
+  await expect(handbook).not.toBeVisible()
+}

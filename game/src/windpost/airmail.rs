@@ -47,7 +47,7 @@ impl Postcard {
             bitmap: bitmap.to_vec(),
         })
     }
-    fn at(&self, i: usize) -> u8 {
+    pub(super) fn at(&self, i: usize) -> u8 {
         (self.bitmap[i / 4] >> ((i % 4) * 2)) & 3
     }
     /// Both pens are deterministic. A slot in the shared cell can belong

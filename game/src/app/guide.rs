@@ -346,12 +346,58 @@ mod tests {
                 ("parallax", "explore"),
                 ("library", "explore"),
                 ("fix", "fix"),
+                // The receiver reconstructs the city before it can open the painted letter.
+                ("inkwalk", "fix"),
                 ("seal", "seal"),
                 ("cast", "imprint"),
                 ("reef", "reef"),
                 ("loom", "loom"),
             ]
         );
+    }
+
+    #[test]
+    fn the_guide_comet_decodes_as_a_guest_and_both_inks_reach_the_maze() {
+        use crate::{
+            app::Save,
+            fix::Pair,
+            foldway::Crossings,
+            parallax::VISITS,
+            windpost::{Street, TURN, airmail::Postcard, walk::Map},
+        };
+
+        let book = Book::new();
+        let page = &book.pages[book.find("inkwalk")];
+        let code = page
+            .items
+            .iter()
+            .find_map(|item| match item.ink {
+                Ink::Card(code) => Some(code),
+                _ => None,
+            })
+            .unwrap();
+        let screen = inbox::letter(code, 0).unwrap();
+        assert!(screen.guest_attempt());
+        let card = Postcard::read(&Save::from_code(code, &[]).unwrap()).unwrap();
+        let site = card.call().site;
+        let (visit, history, _) = VISITS[site].reconstruct().unwrap();
+        let land = visit.here.land.as_ref().unwrap();
+        let pair = Pair::find(site, land.seed, land.radius, &history).unwrap();
+        let roads = Crossings::at(&pair, &history).unwrap();
+        let mut wind = card.unfold(Street::pair(&pair, &roads)).unwrap();
+        assert_eq!(wind.street().name, "希比港");
+        assert_eq!((wind.mass(), wind.blue()), (1884, 858));
+        for _ in 0..TURN {
+            assert!(wind.tick());
+        }
+        assert!(wind.set(2) && wind.invert());
+        for _ in 0..TURN {
+            assert!(wind.tick());
+        }
+        assert!(wind.solved());
+        assert_eq!(wind.postcard().as_ref(), Some(&card));
+        let maze = Map::from_letter(&card).unwrap().weave.maze;
+        assert_eq!((maze.path.len() - 1, maze.w_steps), (14, 2));
     }
 
     #[test]
