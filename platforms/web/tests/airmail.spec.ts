@@ -27,27 +27,42 @@ async function forbidden(g:Game){
     .filter(k=>(window as {infinity?:{game:{spot(name:string):unknown}}}).infinity!.game.spot(k)))
   expect(leaks).toEqual([])
 }
-async function colour(g:Game,key:string,r:{x:number,y:number,w:number,h:number},gold:boolean){
+async function colour(g:Game,key:'together'|'gold'|'blue',r:{x:number,y:number,w:number,h:number}){
+  // The view flag can change before WebKit presents it. Wait for new submissions,
+  // then sample exactly once. Never retry a frame based on its colours.
+  const view={together:0,gold:1,blue:2}[key]
+  const state=await read(g)
+  expect(state).toMatchObject({phase:'Result',solved:true,view})
+  const start=(await g.stats()).submitted
+  await expect.poll(async()=>(await g.stats()).submitted,{timeout:45_000}).toBeGreaterThanOrEqual(start+3)
+  expect(await read(g)).toEqual(state)
   await g.capture(key,async image=>{
-    const dots=await g.page.evaluate(async({r,png})=>{
+    const sample=await g.page.evaluate(async({r,png})=>{
       const i=await createImageBitmap(new Blob([Uint8Array.from(atob(png),c=>c.charCodeAt(0))]))
       const d=document.createElement('canvas')
       d.width=i.width;d.height=i.height
       const c=d.getContext('2d')!
       c.drawImage(i,0,0)
       const kx=d.width/innerWidth,ky=d.height/innerHeight
-      const b=c.getImageData((r.x+r.w*0.08)*kx,(r.y+r.h*0.15)*ky,r.w*0.84*kx,r.h*0.7*ky).data
+      i.close()
+      const box=[(r.x+r.w*0.08)*kx,(r.y+r.h*0.15)*ky,r.w*0.84*kx,r.h*0.7*ky] as const
+      const b=c.getImageData(...box).data
       let a=0,t=0
       for(let j=0;j<b.length;j+=4){
         const v=b[j]!-b[j+2]!
         if(v>27&&b[j]!>120)a++
         if(v< -27&&b[j+2]!>120)t++
       }
-      return [a,t] as const
+      return {gold:a,blue:t,box:box.map(Math.trunc)}
     },{r,png:image.toString('base64')})
-    expect(dots[gold?0:1]).toBeGreaterThan(200)
-    expect(dots[gold?1:0]).toBeLessThan(100)
+    const end=(await g.stats()).submitted
+    console.log('Ink exposure',JSON.stringify({key,view,start,end,...sample}))
+    if(key==='blue')expect(sample.gold).toBeLessThan(100)
+    else expect(sample.gold).toBeGreaterThan(200)
+    if(key==='gold')expect(sample.blue).toBeLessThan(100)
+    else expect(sample.blue).toBeGreaterThan(200)
   })
+  expect(await read(g)).toEqual(state)
 }
 
 test('寄画接笔 · 同一格落两笔，清青与分色都保住金笔 @layout @gpu',async({page},info)=>{
@@ -80,13 +95,13 @@ test('寄画接笔 · 同一格落两笔，清青与分色都保住金笔 @layou
   const result=await solve(g)
   expect(result).toMatchObject({state:doubled.state,dye:doubled.dye,shift:2,view:0,hit:2052})
   await g.fits([...top,'wind-post','wind-reset','wind-walk'])
-  await g.capture('together')
+  await colour(g,'together',r)
   await g.tap('wind-head')
   expect(await check(g,{view:1})).toEqual({...result,view:1})
-  await colour(g,'gold',r,true)
+  await colour(g,'gold',r)
   await g.tap('wind-head')
   expect(await check(g,{view:2})).toEqual({...result,view:2})
-  await colour(g,'blue',r,false)
+  await colour(g,'blue',r)
   await g.tap('wind-head')
   expect(await check(g,{view:0})).toEqual(result)
   g.clean()
