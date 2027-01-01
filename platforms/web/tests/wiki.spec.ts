@@ -17,6 +17,7 @@ test('玩家 Wiki · 按星盘找路，保留谜底，查词后能继续读 @lay
   await expect(page.locator('h1')).toHaveText('从第一颗星出发')
   const count = await page.locator('article').count()
   expect(count).toBeGreaterThanOrEqual(79)
+  await expect(page.locator('#offline')).toContainText('外圈每亮一格，表示一段引擎已解压并通过校验')
   await expect(page.locator('#airmail a[href="#inkwalk"]')).toHaveText('画中迷城')
   await expect(page.locator('#inkwalk .path')).toHaveText('谜题 → 一信两城 → 换信 → 风写回信 → 进画')
   await expect(page.locator('#inkwalk details[open]')).toHaveCount(0)

@@ -206,7 +206,9 @@ jobs:
       - run: npm run build
         working-directory: platforms/web
       - name: 逐帧损坏与流式编译回归
-        run: node --experimental-strip-types benchmarks/parcel.mjs platforms/web/src/wasm/infinity_bg.wasm
+        run: node --experimental-strip-types benchmarks/parcel.mjs platforms/web/src/wasm/infinity_bg.wasm --built
+      - name: 从发布文件独立重建引擎
+        run: python3 -B benchmarks/stow_verify.py platforms/web/dist/assets/infinity_bg-*.zst --check platforms/web/src/wasm/infinity_bg.wasm
       - name: 枚举未分片的浏览器测试
         working-directory: platforms/web
         run: |

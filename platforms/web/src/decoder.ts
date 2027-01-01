@@ -19,9 +19,9 @@ export function decoder() {
 
   const prefix: Chunk[] = []
   const read = reader()
-  const decode: Decoder = async (packed, raw, first, last) => {
+  const decode: Decoder = async (packed, raw, first, last, mask) => {
     if (first) prefix.length = 0
-    const chunk = { packed, raw, first, last }
+    const chunk = { packed, raw, first, last, mask }
     if (worker) {
       const plain = await new Promise<Uint8Array<ArrayBuffer> | undefined>(resolve => {
         const current = worker!

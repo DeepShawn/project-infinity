@@ -3,6 +3,7 @@ import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { gzipSync, zstdDecompressSync } from 'node:zlib'
 import { join } from 'node:path'
+import { moduleBytes } from './stow.ts'
 
 const out = join(import.meta.dirname, 'dist')
 const walk = (d) => readdirSync(d).flatMap((f) => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : [p] })
@@ -26,7 +27,7 @@ const packed = files.filter(f => f.endsWith('.zst'))
 if (packed.length !== 1 || !/^assets\/infinity_bg-[\w-]+\.zst$/.test(packed[0].slice(out.length + 1).replaceAll('\\', '/'))) fail.push('只应包含一份分段压缩的引擎')
 else {
   const raw = readFileSync(join(import.meta.dirname, 'src/wasm/infinity_bg.wasm'))
-  const restored = zstdDecompressSync(readFileSync(packed[0]), { maxOutputLength: raw.byteLength })
+  const restored = moduleBytes(zstdDecompressSync(readFileSync(packed[0]), { maxOutputLength: raw.byteLength }))
   if (!restored.equals(raw) || !WebAssembly.validate(restored)) fail.push('解包后的 Wasm 引擎与原件不符')
   console.log('Wasm bytes', { gzip: gzipSync(raw).length, packed: statSync(packed[0]).size, raw: raw.byteLength })
 }

@@ -16,21 +16,7 @@ echo no | "$sdk/avdmanager" --silent create avd --name infinity --package "$imag
 "$ANDROID_HOME/emulator/emulator" -avd infinity -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores "$(nproc)" >"$out/emulator.txt" 2>&1 &
 adb=$ANDROID_HOME/platform-tools/adb
 timeout 240 "$adb" wait-for-device || { cat "$out/emulator.txt"; exit 1; }
-for _ in $(seq 180); do [ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
-"$adb" shell settings put global window_animation_scale 0
-"$adb" shell settings put secure immersive_mode_confirmations confirmed
-# Keep the lockscreen away from the virtual display during the GPU tests.
-"$adb" shell svc power stayon true
-actual=$("$adb" shell getprop ro.build.version.sdk | tr -d '\r')
-[[ $actual == "$api" ]] || { echo "需要 Android API $api，实际为 $actual" >&2; exit 1; }
-printf '%s\n' "$actual" > "$out/sdk.txt"
-if [[ $api == 26 ]]; then
-    # WindowManager's newer rotation commands don't exist on Android 8.
-    "$adb" shell settings put system accelerometer_rotation 0
-    "$adb" shell settings put system user_rotation 0
-else
-    "$adb" shell wm user-rotation lock 0
-fi
+python3 tools/android_boot.py "$adb" "$api" "$out"
 if [[ -n ${INFINITY_PAIR_DIR:-} ]]; then
     app=$(python3 tools/android_pair.py install "$adb" "$INFINITY_PAIR_DIR" "$apk" "$out/pair.json")
 else

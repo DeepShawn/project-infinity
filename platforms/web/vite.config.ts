@@ -1,4 +1,4 @@
-import { pack } from './pack.ts'
+import { packEngine } from './stow.ts'
 import { manifest } from './offline-build.ts'
 import { copyFileSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
@@ -27,7 +27,7 @@ function offline(): Plugin {
 }
 function parts() {
   const name = join(import.meta.dirname, 'src/wasm/infinity_bg')
-  const {body, parts} = pack(readFileSync(name + '.wasm'))
+  const {body, parts} = packEngine(readFileSync(name + '.wasm'))
   writeFileSync(name + '.zst', body)
   return parts
 }

@@ -1,13 +1,14 @@
-// node --experimental-strip-types benchmarks/parcel.mjs path/to/infinity_bg.wasm [--compare]
+// node --experimental-strip-types benchmarks/parcel.mjs path/to/infinity_bg.wasm [--compare|--built]
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { constants as k, brotliCompressSync, gzipSync, zstdCompressSync, zstdDecompressSync } from 'node:zlib'
 import { pack } from '../platforms/web/pack.ts'
+import { packEngine } from '../platforms/web/stow.ts'
 import { unpack } from '../platforms/web/src/parcels.ts'
 
 const [file, option] = process.argv.slice(2)
-assert(file && (!option || option === '--compare'))
+assert(file && (!option || option === '--compare' || option === '--built'))
 const input = readFileSync(file)
 assert(WebAssembly.validate(input))
 const hash = b => createHash('sha256').update(b).digest('hex')
@@ -39,15 +40,18 @@ function compare() {
   return {gzip6, gzip9, br10, windows}
 }
 
-async function validate() {
-  const {parts, body} = pack(input)
+async function validate({parts, body}) {
   const trials = []
   // Only one frame is available per pull during a fault trial. This lets
   // us detect any read past the damaged frame, including speculative reads.
-  async function trial(chunk, fault = -1) {
+  async function trial(chunk, fault = -1, maskFault = false) {
     let at = 0, pulls = 0, last = 0, cancelled = false, raw = 0, spans = 0
     const wire = Buffer.from(body)
-    if (fault >= 0) {
+    // Removing a selector leaves every compressed byte and its CRC
+    // untouched. The restored Wasm checksum must catch the mismatch.
+    const table = maskFault ? structuredClone(parts) : parts
+    if (maskFault) table[fault].pop()
+    else if (fault >= 0) {
       const offset = parts.slice(0, fault).reduce((s, p) => s + p[0], 0)
       wire[offset + (parts[fault][0] >> 1)] ^= 4
     }
@@ -63,12 +67,14 @@ async function validate() {
       cancel() { cancelled = true }
     }, {highWaterMark: 0})
     const t0 = performance.now()
-    const stream = unpack(source, parts, v => { assert(v >= last && v <= .90); last = v })
+    const stream = unpack(source, table, v => { assert(v >= last && v <= .90); last = v })
     const reader = stream.getReader()
     let firstReadBytes = 0, firstMs = 0
     for (;;) {
       if (spans === fault) {
-        await assert.rejects(reader.read(), /无法读取引擎分段/)
+        await assert.rejects(reader.read(), error =>
+          /无法读取引擎分段/.test(error.message) &&
+          (!maskFault || /引擎展开校验失败/.test(error.cause?.message)))
         assert(cancelled)
         assert.equal(pulls, fault + 1)
         return
@@ -94,7 +100,14 @@ async function validate() {
     trials.push({chunk, pulls, parts: spans, firstReadBytes, firstMs, endMs})
   }
   for (const q of [65536, 253, 'frame', body.length, 5157, 1009, 'frame', 32768]) await trial(q)
-  for (let j = 0; j < parts.length; j++) await trial('frame', j)
+  let wrongSelectors = 0
+  for (let j = 0; j < parts.length; j++) {
+    await trial('frame', j)
+    if (parts[j][4]) {
+      await trial('frame', j, true)
+      wrongSelectors++
+    }
+  }
   const from = () => unpack(new Response(body).body, parts)
   const parsed = await WebAssembly.compileStreaming(new Response(from(), {headers: {'Content-Type': 'application/wasm'}}))
   const expected = await WebAssembly.compile(input)
@@ -104,7 +117,19 @@ async function validate() {
   assert.equal(hash(whole), hash(input))
   const fallback = WebAssembly.validate(whole)
   assert(fallback)
-  return {packed: body.length, wire: hash(body), parts, trials, damaged: parts.length, fallback}
+  return {packed: body.length, wire: hash(body), parts, trials, damaged: parts.length, wrongSelectors, fallback}
 }
 
-console.log(JSON.stringify({...summary, ...(option ? compare() : await validate())}, null, 2))
+async function regression() {
+  const original = await validate(pack(input))
+  if (option !== '--built') return original
+  assert(file.endsWith('.wasm'))
+  const candidate = packEngine(input)
+  assert(candidate.body.equals(readFileSync(file.slice(0,-5)+'.zst')), 'test the actual deployment bytes')
+  const checked = await validate(candidate)
+  assert(checked.wrongSelectors > 1, 'release engine must exercise filtered code')
+  assert(checked.packed < original.packed, 'no transport size gain')
+  return { original, ...checked, saved:original.packed - checked.packed }
+}
+
+console.log(JSON.stringify({...summary, ...(option === '--compare' ? compare() : await regression())}, null, 2))

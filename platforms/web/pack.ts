@@ -1,10 +1,11 @@
 import { constants, crc32, zstdCompressSync } from 'node:zlib'
 import { Decompress } from 'fzstd'
+import { slab } from './src/lanes.ts'
 import { frameHeader, type Part } from './src/parcels.ts'
 
 // The transport's retry unit is smaller than the compressor's history.
 // The first group is at most one Zstandard block's worth of plain code.
-export const first = 128 * 1024
+export const first = slab
 export const limit = 2 * first
 export function pack(input: Uint8Array, level = 19) {
   const body = zstdCompressSync(input, { params: {

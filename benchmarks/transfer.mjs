@@ -1,6 +1,6 @@
 // Compare two actual web builds with byte-identical decoded Rust modules.
 // Only the engine response is paced. Everything else comes from localhost.
-// node benchmarks/transfer.mjs path/to/baseline/dist path/to/packed/dist [chromium|webkit] [pairs] [identity|gzip] [KiB/s]
+// node --experimental-strip-types benchmarks/transfer.mjs path/to/baseline/dist path/to/packed/dist [chromium|webkit] [pairs] [identity|gzip] [KiB/s]
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
@@ -10,6 +10,7 @@ import { createRequire } from 'node:module'
 import { extname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { gzipSync, zstdDecompressSync } from 'node:zlib'
+import { moduleBytes } from '../platforms/web/stow.ts'
 
 const [baseline, packed, family='chromium', count='3', encoding='identity', rate='512'] = process.argv.slice(2)
 assert(['gzip','identity'].includes(encoding))
@@ -42,9 +43,9 @@ function edition(path, extension) {
 }
 const builds=[edition(baseline),edition(packed,'.zst')]
 const original=builds[0].extension==='.zst'
-  ? zstdDecompressSync(builds[0].module.raw,{maxOutputLength:64*1024*1024})
+  ? moduleBytes(zstdDecompressSync(builds[0].module.raw,{maxOutputLength:64*1024*1024}))
   : builds[0].module.raw
-const unpacked=zstdDecompressSync(builds[1].module.raw,{maxOutputLength:original.length})
+const unpacked=moduleBytes(zstdDecompressSync(builds[1].module.raw,{maxOutputLength:original.length}))
 assert.equal(hash(original),hash(unpacked),'The two builds must use the same engine')
 assert(WebAssembly.validate(original))
 

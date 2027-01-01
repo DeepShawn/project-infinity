@@ -1,5 +1,11 @@
 # 更新记录
 
+## 0.53.0 · 轻装启程
+
+- 网页首次下载和离线安装使用更小的引擎包。内圈显示接收进度，外圈每亮一格代表一段已经还原并通过校验。[玩家 Wiki](platforms/web/wiki.html#offline)说明了两圈不同步时该怎么做。
+- 保留旧版世界、画信、旅程、低端绘制与断线续传。引擎使用[可逆的字节排列](docs/architecture/stow.md)。开发者可从发布文件独立提取和[核对原始 Wasm](docs/benchmark/stow-0.53.0/README.md)。
+- 为 Android 模拟器增加[安装前的启动诊断](docs/research/android-boot.md)，保留每次准备命令的结果。
+
 ## 0.52.0 · 画中追影
 
 - 走到[画中迷城](platforms/web/wiki.html#inkwalk)出口，点「画中追影」。你每迈一步，红环就沿刚才的足迹走一步。赶在指定的两拍，和过去的自己站在两层纸的同一位置。

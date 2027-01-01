@@ -1,11 +1,12 @@
 import { Decompress } from 'fzstd'
+import { restorer, slab } from './lanes.ts'
 
 // Only the build-time table supplies output lengths. An incoming frame
 // never decides how big a buffer to give the decompressor.
-export type Part = readonly [bytes: number, raw: number, crc: number, expanded: number]
+export type Part = readonly [bytes: number, raw: number, crc: number, expanded: number, mask?: number]
 export type Unpacked = (count: number, total: number) => void
 export type Resume = (at: number, total: number, signal: AbortSignal) => Promise<ReadableStream<Uint8Array>>
-export type Decoder = (packed: Uint8Array, raw: number, first: boolean, last: boolean) => Promise<Uint8Array<ArrayBuffer>>
+export type Decoder = (packed: Uint8Array, raw: number, first: boolean, last: boolean, mask?: number) => Promise<Uint8Array<ArrayBuffer>>
 const table = Uint32Array.from({length: 256}, (_, n) => {
   for (let i = 0; i < 8; ++i) n = n & 1 ? (n >>> 1) ^ 0xedb88320 : n >>> 1
   return n
@@ -33,11 +34,12 @@ export function frameHeader(data: Uint8Array) {
   return end
 }
 
-export type Chunk = { packed: Uint8Array; raw: number; first: boolean; last: boolean }
+export type Chunk = { packed: Uint8Array; raw: number; first: boolean; last: boolean; mask?: number }
 export function reader() {
+  const restore = restorer()
   let stream: Decompress | undefined
   let target: Uint8Array, written = 0, done = false
-  return ({packed, raw, first, last}: Chunk) => {
+  return ({packed, raw, first, last, mask}: Chunk) => {
     if (first) {
       frameHeader(packed)
       done = false
@@ -47,12 +49,13 @@ export function reader() {
         done = end === true
       })
     }
-    if (!stream || done || raw < 0 || raw > 262144) throw new TypeError('引擎分段异常')
+    if (!stream || done || !Number.isSafeInteger(raw) || raw < 0 || raw > 2 * slab) throw new TypeError('引擎分段异常')
     const plain = new Uint8Array(raw)
     target = plain
     written = 0
     stream.push(packed, last)
     if (written !== raw || done !== last) throw new TypeError('引擎分段长度异常')
+    if (mask !== undefined) restore(plain, mask, first)
     if (last) stream = undefined
     return plain
   }
@@ -102,7 +105,7 @@ export function unpack(input: ReadableStream<Uint8Array>, parts: readonly Part[]
           if (!stopped) { release(); out.close() }
           return
         }
-        const [length, raw, crc, expanded] = parts[frame]
+        const [length, raw, crc, expanded, mask] = parts[frame]
         const packed = new Uint8Array(length)
         let start = 0
         while (start < length) {
@@ -135,7 +138,7 @@ export function unpack(input: ReadableStream<Uint8Array>, parts: readonly Part[]
         if (stopped) return
         if (check(packed) !== crc) throw new TypeError('引擎分段校验失败')
         const first = frame === 0, last = frame + 1 === parts.length
-        const decoded = decode ? await decode(packed, raw, first, last) : local({packed, raw, first, last})
+        const decoded = decode ? await decode(packed, raw, first, last, mask) : local({packed, raw, first, last, mask})
         if (stopped) return
         if (decoded.byteLength !== raw || check(decoded) !== expanded) throw new TypeError('引擎展开校验失败')
         out.enqueue(decoded)

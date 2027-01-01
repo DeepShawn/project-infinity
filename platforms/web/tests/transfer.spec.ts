@@ -105,15 +105,26 @@ test('实际下载一半时进度可见，断开 HTTP 连接后只重新下载�
     const lit=page.locator('#ticks .lit')
     const count=await ring.count()
     await expect.poll(()=>lit.count()).toBeGreaterThan(0)
-    expect(await lit.count()).toBeLessThan(count)
     await expect(page.locator('#loading')).toHaveCSS('opacity','1')
-    await expect(page.locator('#frame-count')).toHaveText(String(await lit.count()).padStart(2,'0')+' / '+count)
+    // The decoder can finish another frame between two Playwright calls
+    // while the HTTP stream is held. Read the marks and caption in one turn.
+    const snapshot=()=>page.locator('#frame-count').evaluate(label=>({
+      marks:Array.from(document.querySelectorAll('#ticks path'),p=>p.classList.contains('lit')),
+      text:label.textContent,
+    }))
+    const half=await snapshot()
+    const done=half.marks.filter(Boolean).length
+    expect(done).toBeGreaterThan(0)
+    expect(done).toBeLessThan(count)
+    expect(half.marks).toEqual(Array.from({length:count},(_,i)=>i<done))
+    expect(half.text).toBe(String(done).padStart(2,'0')+' / '+count)
     await page.screenshot({path:info.outputPath('half.png')})
     server.disconnectEngine()
     await page.waitForFunction(()=>((window as unknown as {infinity?:{frames:number}}).infinity?.frames??0)>3,
       undefined,{timeout:75000})
     await game.reaches('home')
     await expect(lit).toHaveCount(count)
+    expect(await snapshot()).toEqual({marks:Array<boolean>(count).fill(true),text:String(count).padStart(2,'0')+' / '+count})
     // The faded caption must not intercept touches on the playable screen.
     expect(await page.locator('#note').evaluate(p=>{
       const b=p.getBoundingClientRect()
@@ -163,6 +174,9 @@ test('实际下载中断后只接收上一个完整分段之后的字节 @range'
     const reader=page.frameLocator('dialog.handbook iframe')
     await reader.locator('#q').fill('续传')
     await expect(reader.locator('#offline')).toBeVisible()
+    await reader.locator('#q').fill('刻度')
+    await expect(reader.locator('#offline')).toBeVisible()
+    await expect(reader.locator('#offline')).toContainText('两圈进度可以不同')
     await page.getByRole('button',{name:'返回游戏'}).tap()
     await game.tap('letter')
     await game.reaches('letter')
@@ -195,6 +209,8 @@ test('解压线程不可用或中途退出仍能启动，完成后释放 @range'
   // substitute decoded bytes or stub any Wasm or graphics functions.
   await page.addInitScript(()=>{
       const state={created:0,requests:0,done:0,retired:0}
+      const masks:number[]=[]
+      ;(window as unknown as {masks:number[]}).masks=masks
       const selected=new URL(location.href).searchParams.get('inflate')
       ;(window as unknown as {inflation:typeof state}).inflation=state
       window.Worker=new Proxy(Worker,{
@@ -206,6 +222,7 @@ test('解压线程不可用或中途退出仍能启动，完成后释放 @range'
           task.addEventListener('message',()=>state.done++)
           const post=task.postMessage.bind(task)
           task.postMessage=(m:unknown)=>{
+            masks.push((m as {mask?:number}).mask ?? 0)
             state.requests++
             if((state.requests===2 && selected==='exit') || (state.requests===19 && selected==='late')){
               stop()
@@ -226,6 +243,16 @@ test('解压线程不可用或中途退出仍能启动，完成后释放 @range'
     const n=await page.locator('#ticks path').count()
     await expect(page.locator('#ticks .lit')).toHaveCount(n)
     const state=await page.evaluate(()=>(window as unknown as {inflation:unknown}).inflation)
+    const sent=await page.evaluate(()=>(window as unknown as {masks:number[]}).masks)
+    if (mode==='blocked') expect(sent).toEqual([])
+    else {
+      // The first group restores magic. Worker failures at groups 2
+      // and 19 exercise both an early and a long filtered prefix.
+      expect(sent[0]).toBe(4)
+      expect(sent[1]).toBe(3)
+      if (mode==='late') expect(sent[18]).toBe(3)
+      if (mode==='normal') expect(sent.at(-1)).toBe(0)
+    }
     expect(state).toEqual(mode==='blocked'?{created:1,requests:0,done:0,retired:0}:
       mode==='exit'?{created:1,requests:2,done:1,retired:1}:
       mode==='late'?{created:1,requests:19,done:18,retired:1}:{created:1,requests:n,done:n,retired:1})
